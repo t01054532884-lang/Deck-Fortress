@@ -1,0 +1,466 @@
+// 준비/전투 화면(기획서 13장). 상태는 Game.view()/이벤트로만 그리고, 변경은 Game.execute로만 한다.
+import type { Cell, DomainEvent, Game, GameFactory, GameView, PlacementPreview, Rotation, SaveData } from '../core/api';
+import type { Platform } from '../platform';
+import { BoardRenderer, STRUCT_STYLE, type Fx } from './boardRenderer';
+import { canRotate, cardInfo, enemyName, enemyRole, needsCell, needsHandTarget } from './cardInfo';
+
+const SAVE_KEY = 'run';
+const VERSION = '0.0.1-p0';
+let cmdSeq = 0;
+const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  const { cls, ...rest } = props;
+  if (cls) el.className = cls;
+  Object.assign(el, rest);
+  for (const k of kids) el.append(k);
+  return el;
+}
+
+export class GameApp {
+  private game: Game | null = null;
+  private view: GameView | null = null;
+  private renderer = new BoardRenderer();
+  private sel: { inst: string; cardId: string } | null = null;
+  private cand: Cell | null = null;
+  private rot: Rotation = 0;
+  private handTarget: string | null = null;
+  private ghost: PlacementPreview | null = null;
+  private speed: 1 | 2 = 1;
+  private userPaused = false;
+  private fx: Fx[] = [];
+  private lastFrame = performance.now();
+  private savedAt = '';
+  private hudKey = '';
+  private overlay: HTMLElement | null = null;
+  private notice = '';
+
+  // DOM
+  private root = h('div', { cls: 'root' });
+  private top = h('div', { cls: 'top' });
+  private boardWrap = h('div', { cls: 'boardWrap' });
+  private side = h('div', { cls: 'side' });
+  private handbar = h('div', { cls: 'handbar' });
+
+  constructor(private host: HTMLElement, private platform: Platform, private factory: GameFactory) {
+    this.boardWrap.append(this.renderer.canvas);
+    this.root.append(this.top, this.boardWrap, this.side, this.handbar);
+    host.append(this.root);
+    new ResizeObserver(() => this.layout()).observe(this.boardWrap);
+    this.renderer.canvas.addEventListener('pointerup', (e) => this.onBoardTap(e));
+    window.addEventListener('keydown', (e) => this.onKey(e));
+    platform.onPause(() => this.onAppPause());
+    platform.onBack(() => this.onBack());
+    requestAnimationFrame((t) => this.frame(t));
+    (window as unknown as { __df: unknown }).__df = this; // 자동 검증용
+    void this.showTitle();
+  }
+
+  // ───────── 타이틀·저장 ─────────
+  private async showTitle(): Promise<void> {
+    const r = await this.platform.loadChecked(SAVE_KEY);
+    const where = await this.platform.describeStorage();
+    if (r.status === 'corrupt') return this.showCorrupt(r.error, r.backup);
+    const has = r.status === 'ok';
+    const cont = h('button', { cls: 'primary', textContent: '이어하기', disabled: !has, onclick: () => r.status === 'ok' && this.continueFrom(r.text) });
+    const fresh = h('button', {
+      textContent: '새 게임',
+      onclick: () => has ? this.confirm('새 게임을 시작하면 현재 진행이 사라집니다.', '새 게임 시작', () => this.newGame()) : this.newGame(),
+    });
+    this.showOverlay(h('div', { cls: 'dialog' },
+      h('h1', { textContent: 'DECK FORTRESS' }),
+      h('p', { textContent: '덱 구성 × 공간 설계 × 자동 전투 — P0 시제품' }),
+      cont, fresh,
+      h('div', { cls: 'meta', textContent: `버전 ${VERSION} · ${this.platform.kind} · 저장: ${where}` }),
+    ));
+  }
+
+  private showCorrupt(code: string, backup: string | null): void {
+    const kids: (Node | string)[] = [
+      h('h2', { textContent: '저장 파일이 손상되었습니다' }),
+      h('p', { textContent: backup ? '최근 정상 백업으로 복구할 수 있습니다.' : '사용할 수 있는 백업이 없습니다.' }),
+    ];
+    if (backup)
+      kids.push(h('button', {
+        cls: 'primary', textContent: '최근 백업으로 복구',
+        onclick: async () => { await this.platform.store.restoreBackup(SAVE_KEY, backup); this.toast('백업에서 복구했습니다'); this.continueFrom(backup); },
+      }));
+    kids.push(h('button', { textContent: '새 게임(손상본 버림)', onclick: () => this.confirm('손상된 저장을 버리고 새 게임을 시작합니다.', '새 게임', () => this.newGame()) }));
+    kids.push(h('div', { cls: 'meta', textContent: `오류 코드 ${code} · 버전 ${VERSION}` }));
+    this.showOverlay(h('div', { cls: 'dialog' }, ...kids));
+  }
+
+  private confirm(msg: string, ok: string, fn: () => void): void {
+    const back = this.overlay?.firstElementChild ?? null;
+    this.showOverlay(h('div', { cls: 'dialog' },
+      h('h2', { textContent: '확인' }), h('p', { textContent: msg }),
+      h('div', { cls: 'btnrow2' },
+        h('button', { textContent: '취소', onclick: () => back ? this.showOverlay(back as HTMLElement) : this.hideOverlay() }),
+        h('button', { cls: 'primary', textContent: ok, onclick: fn }))));
+  }
+
+  private continueFrom(text: string): void {
+    try {
+      const save = JSON.parse(text) as SaveData;
+      this.game = this.factory.restore(save);
+      this.afterLoad(save.checkpointType === 'CombatStartCheckpoint');
+    } catch (e) {
+      this.showCorrupt(`E_RESTORE ${(e as Error).message}`, null);
+    }
+  }
+
+  private newGame(): void {
+    this.game = this.factory.newGame((Date.now() & 0x7fffffff) >>> 0);
+    void this.save();
+    this.afterLoad(false);
+  }
+
+  private afterLoad(combatCheckpoint: boolean): void {
+    this.hideOverlay();
+    this.clearSel();
+    this.fx = [];
+    this.refresh();
+    if (combatCheckpoint) {
+      this.game!.setPaused(true);
+      this.userPaused = true;
+      this.notice = '전투 중 종료되어 이번 웨이브 시작 시점부터 다시 진행합니다.';
+      this.showResume('전투 재시작 지점', this.notice);
+    }
+  }
+
+  private async save(): Promise<void> {
+    if (!this.game) return;
+    try {
+      await this.platform.saveText(SAVE_KEY, JSON.stringify(this.game.snapshot()));
+      this.savedAt = new Date().toLocaleTimeString();
+    } catch (e) {
+      this.savedAt = `저장 실패(${(e as Error).message})`;
+    }
+    this.hudKey = '';
+  }
+
+  // ───────── 입력 ─────────
+  private onKey(e: KeyboardEvent): void {
+    if (this.overlay) return;
+    const k = e.key.toLowerCase();
+    if (k === 'r' && !e.ctrlKey) this.rotate();
+    else if (k === 'escape') this.clearSel();
+    else if (k === 'z' && (e.ctrlKey || e.metaKey)) this.undo();
+    else if (k === ' ') { e.preventDefault(); this.spaceAction(); }
+    else if (k === 'enter') this.confirmPlay();
+    else return;
+    e.preventDefault();
+  }
+
+  private onBack(): void {
+    if (this.overlay) return;
+    if (this.sel) this.clearSel();
+    else if (this.view?.phase === 'combat') this.togglePause();
+  }
+
+  private onAppPause(): void {
+    // 중단: 전투면 시뮬레이션을 멈추고 복귀 때 자동 진행하지 않는다(기획서 18장)
+    if (this.game && this.view && (this.view.phase === 'combat' || this.view.phase === 'paused') && !this.overlay) {
+      this.game.setPaused(true);
+      this.userPaused = true;
+      this.showResume('일시정지됨', '앱이 백그라운드로 전환되어 전투를 멈췄습니다.');
+    }
+  }
+
+  private spaceAction(): void {
+    const p = this.view?.phase;
+    if (p === 'prep') this.startCombat();
+    else if (p === 'combat' || p === 'paused') this.togglePause();
+  }
+
+  private onBoardTap(e: PointerEvent): void {
+    if (!this.view || this.overlay) return;
+    const { width, height, core } = this.view.board;
+    const cell = this.renderer.cellAt(e.clientX, e.clientY, width, height);
+    if (!cell || this.view.phase !== 'prep') return;
+    if (!this.sel) { this.inspect(cell); return; }
+    if (!needsCell(this.sel.cardId)) {
+      if (this.sel.cardId === 'C07' && cell[0] === core[0] && cell[1] === core[1]) this.cand = cell;
+      this.hudKey = '';
+      return;
+    }
+    // 마우스는 같은 칸 두 번 클릭으로도 확정(터치는 반드시 확정 버튼)
+    if (e.pointerType === 'mouse' && this.cand && this.cand[0] === cell[0] && this.cand[1] === cell[1] && this.ghost?.valid) {
+      this.confirmPlay();
+      return;
+    }
+    this.cand = cell;
+    this.updateGhost();
+  }
+
+  private inspect(cell: Cell): void {
+    const st = this.view!.structures.find((s) => s.cells.some((c) => c[0] === cell[0] && c[1] === cell[1]));
+    this.notice = st ? `${cardInfo(st.cardId).name} · ${cardInfo(st.cardId).effect}` : `칸 (${cell[0]},${cell[1]})`;
+    this.hudKey = '';
+  }
+
+  private selectCard(inst: string, cardId: string): void {
+    if (this.view?.phase !== 'prep') return;
+    // 재정비 대상 선택 중이면 다른 카드를 대상으로
+    if (this.sel && needsHandTarget(this.sel.cardId) && inst !== this.sel.inst) {
+      this.handTarget = this.handTarget === inst ? null : inst;
+      this.hudKey = '';
+      return;
+    }
+    if (this.sel?.inst === inst) { this.clearSel(); return; }
+    this.sel = { inst, cardId };
+    this.cand = null;
+    this.rot = 0;
+    this.handTarget = null;
+    this.ghost = null;
+    this.notice = '';
+    this.hudKey = '';
+  }
+
+  private clearSel(): void {
+    this.sel = null; this.cand = null; this.ghost = null; this.handTarget = null; this.rot = 0; this.hudKey = '';
+  }
+
+  private rotate(): void {
+    if (!this.sel || !canRotate(this.sel.cardId)) return;
+    this.rot = ((this.rot + 90) % 360) as Rotation;
+    this.updateGhost();
+  }
+
+  private updateGhost(): void {
+    this.ghost = this.sel && this.cand && this.game && needsCell(this.sel.cardId)
+      ? this.game.preview(this.sel.inst, this.cand, this.rot) : null;
+    this.hudKey = '';
+  }
+
+  private canConfirm(): boolean {
+    if (!this.sel || !this.view) return false;
+    const hc = this.view.hand.find((c) => c.instanceId === this.sel!.inst);
+    if (!hc?.playable) return false;
+    if (needsCell(this.sel.cardId)) return !!this.ghost?.valid;
+    if (needsHandTarget(this.sel.cardId)) return !!this.handTarget;
+    return true;
+  }
+
+  private confirmPlay(): void {
+    if (!this.game || !this.sel || !this.canConfirm()) return;
+    const res = this.game.execute({
+      kind: 'playCard', commandId: newId(), cardInstanceId: this.sel.inst,
+      ...(this.cand && needsCell(this.sel.cardId) ? { cell: this.cand, rotation: this.rot } : {}),
+      ...(this.handTarget ? { targetCardInstanceId: this.handTarget } : {}),
+    });
+    if (!res.ok) { this.toast(`설치 실패: ${res.reason}`); this.updateGhost(); return; }
+    this.handleEvents(res.events); // 성공 이벤트를 받은 뒤에만 설치 연출
+    this.clearSel();
+    this.refresh();
+    void this.save();
+  }
+
+  private undo(): void {
+    if (!this.game || !this.view?.canUndo) return;
+    const res = this.game.execute({ kind: 'undo', commandId: newId() });
+    if (!res.ok) { this.toast(res.reason); return; }
+    this.clearSel();
+    this.refresh();
+    void this.save();
+  }
+
+  private startCombat(): void {
+    if (!this.game || this.view?.phase !== 'prep') return;
+    const res = this.game.execute({ kind: 'startCombat', commandId: newId() });
+    if (!res.ok) { this.toast(`시작 불가: ${res.reason}`); return; }
+    this.clearSel();
+    this.userPaused = false;
+    this.game.setPaused(false);
+    this.refresh();
+    void this.save(); // 전투 시작 체크포인트
+  }
+
+  private togglePause(): void {
+    if (!this.game) return;
+    this.userPaused = !this.userPaused;
+    this.game.setPaused(this.userPaused);
+    this.refresh();
+  }
+
+  private showResume(title: string, msg: string): void {
+    this.showOverlay(h('div', { cls: 'dialog' }, h('h2', { textContent: title }), h('p', { textContent: msg }),
+      h('button', { cls: 'primary', textContent: '계속', onclick: () => { this.hideOverlay(); this.userPaused = false; this.game?.setPaused(false); this.notice = ''; this.refresh(); } })));
+  }
+
+  // ───────── 진행 ─────────
+  private frame(t: number): void {
+    const dt = (t - this.lastFrame) / 1000;
+    this.lastFrame = t;
+    if (this.game && this.view && this.view.phase === 'combat' && !this.overlay) {
+      const ev = this.game.advance(dt, this.speed);
+      if (ev.length) this.handleEvents(ev);
+      this.refresh();
+    }
+    this.fx = this.fx.filter((f) => t - f.t < f.dur);
+    if (this.view) this.renderHud(); // 키 캐시로 바뀐 경우에만 다시 그림
+    if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07');
+    requestAnimationFrame((n) => this.frame(n));
+  }
+
+  private handleEvents(ev: DomainEvent[]): void {
+    const now = performance.now();
+    for (const e of ev) {
+      switch (e.type) {
+        case 'structurePlaced':
+          for (const c of (e.cells as Cell[]) ?? []) this.fx.push({ kind: 'place', a: [c[0], c[1]], t: now, dur: 450, color: STRUCT_STYLE[e.cardId as string]?.color ?? '#fff' });
+          break;
+        case 'towerFired':
+          this.fx.push({ kind: 'shot', a: e.from as [number, number], b: e.to as [number, number], t: now, dur: 120, color: STRUCT_STYLE[e.cardId as string]?.color ?? '#fff' });
+          break;
+        case 'shellImpact':
+          this.fx.push({ kind: 'boom', a: [e.x as number, e.y as number], r: e.r as number, t: now, dur: 350, color: '#e6c84a' });
+          break;
+        case 'enemyDied':
+          this.fx.push({ kind: 'die', a: e.at as [number, number], t: now, dur: 400, color: '#c46bff' });
+          break;
+        case 'enemyLeaked':
+          if (this.view) this.fx.push({ kind: 'leak', a: [this.view.board.core[0], this.view.board.core[1]], t: now, dur: 300, color: 'rgba(255,90,90,.6)' });
+          break;
+        case 'coreRepaired':
+          this.toast(`기지 수리: ${e.hp as number}`);
+          break;
+        case 'waveWon':
+          this.toast(`웨이브 ${e.wave as number} 방어 성공!`);
+          queueMicrotask(() => { this.refresh(); void this.save(); });
+          break;
+        case 'defeat':
+          void this.platform.store.clear(SAVE_KEY);
+          this.showEnd('패배', `웨이브 ${e.wave as number}에서 기지가 무너졌습니다.`);
+          break;
+        case 'encounterWon':
+          void this.platform.store.clear(SAVE_KEY);
+          this.showEnd('승리', '모든 웨이브를 막아냈습니다.');
+          break;
+      }
+    }
+  }
+
+  private showEnd(title: string, msg: string): void {
+    this.showOverlay(h('div', { cls: 'dialog' }, h('h2', { textContent: title }), h('p', { textContent: msg }),
+      h('button', { cls: 'primary', textContent: '재도전(새 seed)', onclick: () => this.newGame() }),
+      h('button', { textContent: '타이틀', onclick: () => { this.game = null; this.view = null; void this.showTitle(); } })));
+  }
+
+  private refresh(): void {
+    if (!this.game) return;
+    this.view = this.game.view();
+    if (this.sel && !this.view.hand.some((c) => c.instanceId === this.sel!.inst)) this.clearSel();
+    this.renderHud();
+  }
+
+  // ───────── HUD ─────────
+  private layout(): void {
+    if (!this.view) return;
+    const r = this.boardWrap.getBoundingClientRect();
+    this.renderer.resize(r.width, r.height, this.view.board.width, this.view.board.height);
+  }
+
+  private renderHud(): void {
+    const v = this.view!;
+    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length]);
+    if (key === this.hudKey) return;
+    const first = this.hudKey === '';
+    this.hudKey = key;
+    if (first || this.renderer.canvas.width === 0) this.layout();
+    const prep = v.phase === 'prep';
+    const phaseName = prep ? '준비 단계' : v.phase === 'paused' ? '일시정지' : v.phase === 'combat' ? '전투 중' : v.phase;
+
+    this.top.replaceChildren(
+      h('span', { cls: 'phase', textContent: phaseName }),
+      h('span', { cls: 'stat', innerHTML: `웨이브 <b>${v.wave}</b>/${v.totalWaves}` }),
+      h('span', { cls: 'stat', innerHTML: `기지 <b>${Math.ceil(v.coreHp)}</b>/${v.coreMaxHp}` }),
+      h('span', { cls: 'stat', innerHTML: `보급 <b>${v.supply}</b>` }),
+      h('span', { cls: 'stat', textContent: `덱 ${v.pileCounts.draw} · 버림 ${v.pileCounts.discard} · 보류 ${v.pileCounts.pending}` }),
+      h('span', { cls: 'spacer' }),
+      h('span', { cls: 'saved', textContent: this.savedAt ? `저장 ${this.savedAt}` : '' }),
+    );
+
+    // 사이드: 다음 적 + 선택 패널 + 조작 버튼
+    const next = h('div', { cls: 'next' });
+    for (const n of v.nextWave) next.append(h('div', { textContent: `${enemyName(n.enemyId)} ×${n.count} · ${enemyRole(n.enemyId)}` }));
+    if (!v.nextWave.length) next.append(h('div', { cls: 'hint', textContent: prep ? '-' : `남은 적 ${v.enemies.length}` }));
+    else if (!prep) next.append(h('div', { cls: 'hint', textContent: `전장 ${v.enemies.length} · 미등장 ${v.nextWave.reduce((a, b) => a + b.count, 0)}` }));
+
+    const selBox = h('div', { cls: 'sel' });
+    if (this.sel) {
+      const ci = cardInfo(this.sel.cardId);
+      selBox.append(h('div', { cls: 'name', textContent: `${ci.name} · 보급 ${ci.cost}` }), h('div', { textContent: ci.effect }));
+      if (ci.damage) selBox.append(h('div', { cls: 'hint', textContent: `피해 ${ci.damage} / ${ci.interval}초 · 사거리 ${ci.range}칸` }));
+      let why: [string, boolean] | null = null;
+      if (needsCell(this.sel.cardId)) {
+        if (!this.cand) why = ['② 전장 칸을 탭하세요', true];
+        else if (this.ghost) why = this.ghost.valid ? ['✓ 설치 가능 — ③ 확정', true] : [`⊘ ${this.ghost.reason ?? '설치 불가'}`, false];
+      } else if (needsHandTarget(this.sel.cardId)) {
+        why = this.handTarget ? [`✓ 보낼 카드: ${cardInfo(v.hand.find((c) => c.instanceId === this.handTarget)?.cardId ?? '').name} — 확정`, true] : ['② 보류로 보낼 손패 카드를 탭하세요', true];
+      } else why = ['대상: 기지 — 확정', true];
+      const hc = v.hand.find((c) => c.instanceId === this.sel!.inst);
+      if (hc && !hc.playable) why = [`⊘ ${hc.reason ?? '사용 불가'}`, false];
+      if (why) selBox.append(h('div', { cls: `why ${why[1] ? 'ok' : 'bad'}`, textContent: why[0] }));
+    } else {
+      selBox.append(h('div', { cls: 'hint', textContent: prep ? '① 카드 탭 → ② 칸 탭 → ③ 확정' : '전투 중에는 건설할 수 없습니다.' }));
+      if (this.notice) selBox.append(h('div', { textContent: this.notice }));
+    }
+
+    const rotBtn = h('button', { textContent: '회전 (R)', disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() });
+    const cancelBtn = h('button', { textContent: '취소 (Esc)', disabled: !this.sel, onclick: () => this.clearSel() });
+    const okBtn = h('button', { cls: 'ok', textContent: '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
+    const undoBtn = h('button', { textContent: '실행 취소 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
+    this.side.replaceChildren(
+      h('h3', { cls: 'nextH', textContent: prep ? '다음 적' : '적' }), next,
+      h('h3', { textContent: '선택' }), selBox,
+      ...(prep ? [h('div', { cls: 'btnrow' }, cancelBtn, rotBtn, okBtn), undoBtn] : []),
+      h('div', { cls: 'hint', textContent: 'PC: R 회전 · Esc 취소 · Ctrl+Z 실행 취소 · Space 시작/일시정지 · Enter 확정' }),
+    );
+
+    // 손패 + 큰 버튼
+    const hand = h('div', { cls: 'hand' });
+    if (prep)
+      for (const c of v.hand) {
+        const ci = cardInfo(c.cardId);
+        const cls = ['card'];
+        if (this.sel?.inst === c.instanceId) cls.push('sel-card');
+        if (this.handTarget === c.instanceId) cls.push('target-card');
+        if (!c.playable) cls.push('unplayable');
+        const b = h('button', { cls: cls.join(' '), onclick: () => this.selectCard(c.instanceId, c.cardId) },
+          h('span', { cls: 'cost', textContent: `◆${ci.cost}` }), h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
+        if (c.reason) b.append(h('span', { cls: 'cr', textContent: c.reason }));
+        b.dataset.inst = c.instanceId;
+        hand.append(b);
+      }
+    else hand.append(h('div', { cls: 'hint', textContent: '전투 중 — 카드 영역 접힘' }));
+
+    const actions = h('div', { cls: 'actions' });
+    if (prep) actions.append(h('button', { cls: 'primary big', textContent: '전투 시작 (Space)', onclick: () => this.startCombat() }));
+    else if (v.phase === 'combat' || v.phase === 'paused') {
+      actions.append(h('button', { cls: 'big', textContent: this.userPaused ? '▶ 계속 (Space)' : '⏸ 일시정지 (Space)', onclick: () => this.togglePause() }));
+      actions.append(h('div', { cls: 'speedrow' },
+        h('button', { cls: this.speed === 1 ? 'on' : '', textContent: '1x', onclick: () => { this.speed = 1; this.hudKey = ''; this.renderHud(); } }),
+        h('button', { cls: this.speed === 2 ? 'on' : '', textContent: '2x', onclick: () => { this.speed = 2; this.hudKey = ''; this.renderHud(); } })));
+    }
+    this.handbar.replaceChildren(hand, actions);
+    requestAnimationFrame(() => this.layout());
+  }
+
+  // ───────── 오버레이·토스트 ─────────
+  private showOverlay(content: HTMLElement): void {
+    this.hideOverlay();
+    this.overlay = h('div', { cls: 'overlay' }, content);
+    document.body.append(this.overlay);
+  }
+  private hideOverlay(): void {
+    this.overlay?.remove();
+    this.overlay = null;
+  }
+  private toast(msg: string): void {
+    const t = h('div', { cls: 'toast', textContent: msg });
+    document.body.append(t);
+    setTimeout(() => t.remove(), 1800);
+  }
+}

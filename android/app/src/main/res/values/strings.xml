@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Deck Fortress</string>
+    <string name="title_activity_main">Deck Fortress</string>
+    <string name="package_name">com.deckfortress.prototype</string>
+    <string name="custom_url_scheme">com.deckfortress.prototype</string>
+</resources>
