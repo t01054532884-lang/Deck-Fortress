@@ -67,27 +67,28 @@ describe('피해 판정', () => {
     expect([a.hp, b.hp, c.hp]).toEqual([29, 29, 32]);
   });
 
-  it('QA-024 서리탑 2기 → 감속 25%, 50%로 중첩 안 됨, 만료 후 해제', () => {
+  const FROST = content.cards.get('C06')!.tower!;
+  it('QA-024 서리탑 2기 → 감속이 2배로 중첩되지 않음(데이터 감속값 1번만)', () => {
     const { s, cs } = arena([tower(1, 'C06', [4, 2]), tower(2, 'C06', [4, 4])]);
     const e = enemy(cs, 1, 'E03', [4, 3], [5, 3], 0, { hp: 10000, maxHp: 10000 });
     const before = enemyPos(e)[0];
     const ev = step(s, cs);
     expect(of(ev, 'enemyHit')).toHaveLength(2);
-    expect(e.slowAmount).toBeCloseTo(0.25, 12);
-    expect(enemyPos(e)[0] - before).toBeCloseTo(0.65 * 0.75 / 20, 12);
-    // 쿨다운 1초 동안 재적중 없음 → 2초 지속은 다음 적중(20틱 후)에서 갱신되므로 계속 25%
+    expect(e.slowAmount).toBeCloseTo(FROST.slow!, 12);
+    expect(enemyPos(e)[0] - before).toBeCloseTo((0.65 * (1 - FROST.slow!)) / 20, 12);
+    // 재적중 간격(interval) < 지속시간이라 계속 같은 감속 유지
     for (let i = 0; i < 60; i++) step(s, cs);
-    expect(e.slowAmount).toBeCloseTo(0.25, 12);
+    expect(e.slowAmount).toBeCloseTo(FROST.slow!, 12);
   });
 
-  it('감속 만료: 서리탑 사거리 밖으로 나가면 2초 뒤 해제', () => {
+  it('감속 만료: 서리탑이 없어지면 slowTicks 뒤 해제', () => {
     const { s, cs } = arena([tower(1, 'C06', [1, 2])]);
     const e = enemy(cs, 1, 'E01', [1, 3], [2, 3], 0, { speed: 0 });
     step(s, cs);
-    expect(e.slowAmount).toBe(0.25);
+    expect(e.slowAmount).toBe(FROST.slow);
     cs.towers = [];
-    for (let i = 0; i < 39; i++) step(s, cs);
-    expect(e.slowAmount).toBe(0.25);
+    for (let i = 0; i < FROST.slowTicks! - 1; i++) step(s, cs);
+    expect(e.slowAmount).toBe(FROST.slow);
     step(s, cs);
     expect(e.slowAmount).toBe(0);
   });
