@@ -4,16 +4,21 @@ import type { Content, DeckEntry } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { cloneState, type DomainState } from './state';
 import { cardIdOf, initialState, prepStart } from './deck';
-import { cardUsability, demolish, mulligan, playCard, type Applied } from './commands';
+import { cardUsability, demolish, mulligan, playCard, redrawDrawCount, type Applied } from './commands';
 import { checkPlacement, currentPath } from './placement';
 import { pathFrom } from './grid';
 import { seedToState } from './prng';
 import { makeSave, parseSave, type CheckpointType, type DeckFortressSave } from './save';
 import { createCombat, enemyPos, stepTick, type CombatState } from '../sim/combat';
 
-/** 한 번의 advance로 처리할 최대 실시간(초). 백그라운드 복귀 등 큰 프레임 간격에서 폭주 방지. */
-const MAX_FRAME_SECONDS = 0.25;
+/** R-08: advance() 한 번에 처리하는 최대 틱. 남은 시간은 누적값으로 다음 호출에 넘긴다. */
+const MAX_TICKS_PER_ADVANCE = 10;
 const FRACTION_EPS = 1e-9;
+
+export interface GameOptions {
+  /** R-14: 이 웨이브를 이기면 encounterWon. 기본은 콘텐츠 웨이브 수(8). 첫 시제품 빌드는 1. */
+  maxWave?: number;
+}
 
 export class DeckFortressGame implements Game {
   private combat: CombatState | null = null;
@@ -27,10 +32,12 @@ export class DeckFortressGame implements Game {
     private committed: Set<string>,
   ) {}
 
-  static create(content: Content, seed: number, deck: readonly DeckEntry[] = content.starterDeck): DeckFortressGame {
+  static create(content: Content, seed: number, deck: readonly DeckEntry[] = content.starterDeck, opts: GameOptions = {}): DeckFortressGame {
     const check = checkDeck(content, deck);
     if (!check.canDepart) throw new Error('출발할 수 없는 덱: ' + check.issues.map((i) => i.message).join(', '));
-    const s = initialState(content, seed, deck, seedToState(seed));
+    const maxWave = opts.maxWave ?? content.waves.length;
+    if (!Number.isInteger(maxWave) || maxWave < 1 || maxWave > content.waves.length) throw new Error(`maxWave는 1~${content.waves.length}`);
+    const s = initialState(content, seed, deck, seedToState(seed), maxWave);
     prepStart(content, s);
     return new DeckFortressGame(content, s, [], new Set());
   }
@@ -57,7 +64,7 @@ export class DeckFortressGame implements Game {
     const upcoming = s.phase === 'prep' && wave ? wave.groups.map((g) => ({ enemyId: g.enemyId, count: g.count })) : [];
     return {
       wave: s.wave,
-      totalWaves: c.waves.length,
+      totalWaves: s.maxWave,
       phase: s.phase,
       coreHp: s.coreHp,
       coreMaxHp: s.coreMaxHp,
@@ -70,8 +77,12 @@ export class DeckFortressGame implements Game {
       }),
       path: cs ? pathFrom(c.board, cs.dist, c.board.spawn) : currentPath(c, s),
       hand: s.zones.hand.map((instanceId) => {
+        const cardId = cardIdOf(s, instanceId)!;
         const reason = cardUsability(c, s, instanceId);
-        return reason ? { instanceId, cardId: cardIdOf(s, instanceId)!, playable: false, reason } : { instanceId, cardId: cardIdOf(s, instanceId)!, playable: true };
+        const h: GameView['hand'][number] = reason ? { instanceId, cardId, playable: false, reason } : { instanceId, cardId, playable: true };
+        const t = c.cards.get(cardId)?.tactic;
+        if (t?.kind === 'redraw') h.drawCount = redrawDrawCount(c, s, t.draw);
+        return h;
       }),
       pileCounts: { draw: s.zones.draw.length, discard: s.zones.discard.length, pending: s.zones.pending.length },
       nextWave: upcoming,
@@ -85,7 +96,7 @@ export class DeckFortressGame implements Game {
     const def = c.cards.get(cardIdOf(this.s, cardInstanceId) ?? '');
     const path = currentPath(c, this.s);
     if (!def || (def.kind !== 'construction' && def.kind !== 'tower')) {
-      return { valid: false, reason: blocked ?? 'cell_required', cells: [], path };
+      return { valid: false, reason: blocked ?? 'INVALID_TARGET', cells: [], path };
     }
     const check = checkPlacement(c, this.s, def, cell, rotation);
     const out: PlacementPreview = { valid: !blocked && check.ok, cells: check.cells, path: check.ok ? check.path : path };
@@ -97,13 +108,16 @@ export class DeckFortressGame implements Game {
 
   // ── 명령 ──
   execute(cmd: Command): CommandResult {
-    if (!cmd || typeof cmd !== 'object' || typeof cmd.commandId !== 'string' || cmd.commandId === '') return { ok: false, reason: 'invalid_command' };
-    if (this.committed.has(cmd.commandId)) return { ok: false, reason: 'duplicate_command' };
-    if (this.s.phase !== 'prep') return { ok: false, reason: 'not_prep' };
+    if (!cmd || typeof cmd !== 'object' || typeof cmd.commandId !== 'string' || cmd.commandId === '') return { ok: false, reason: 'INVALID_COMMAND' };
+    // R-12 순서: NOT_PREP > DUPLICATE_COMMAND
+    if (this.s.phase !== 'prep') return { ok: false, reason: 'NOT_PREP' };
+    if (this.committed.has(cmd.commandId)) return { ok: false, reason: 'DUPLICATE_COMMAND' };
 
     if (cmd.kind === 'undo') {
       const prev = this.undoStack.pop();
-      if (!prev) return { ok: false, reason: 'nothing_to_undo' };
+      if (!prev) return { ok: false, reason: 'NOTHING_TO_UNDO' };
+      // R-04: 한 번이라도 다른 명령을 하면 첫 손패 교체는 되살아나지 않는다
+      prev.openingMulliganUsed ||= this.s.openingMulliganUsed;
       this.s = prev;
       this.committed.add(cmd.commandId);
       return { ok: true, events: [{ type: 'undone', supply: prev.supply }] };
@@ -116,17 +130,22 @@ export class DeckFortressGame implements Game {
       case 'playCard': r = playCard(this.content, draft, cmd); break;
       case 'demolish': r = demolish(this.content, draft, cmd); break;
       case 'mulligan': r = mulligan(this.content, draft, cmd); break;
-      default: return { ok: false, reason: 'invalid_command' };
+      default: return { ok: false, reason: 'INVALID_COMMAND' };
     }
     if (!r.ok) return r;
-    this.undoStack.push(this.s);
+    // R-04: 교체는 실행 취소 대상이 아니고, 다른 명령을 하면 교체 기회가 사라진다
+    if (cmd.kind === 'mulligan') this.undoStack = [];
+    else {
+      draft.openingMulliganUsed = true;
+      this.undoStack.push(this.s);
+    }
     this.s = draft;
     this.committed.add(cmd.commandId);
     return r;
   }
 
   private startCombat(commandId: string): CommandResult {
-    if (currentPath(this.content, this.s).length === 0) return { ok: false, reason: 'no_path' };
+    if (currentPath(this.content, this.s).length === 0) return { ok: false, reason: 'NO_PATH_CORRUPT' };
     const s = this.s;
     const handToPending = [...s.zones.hand];
     s.zones.pending.push(...handToPending);
@@ -148,9 +167,9 @@ export class DeckFortressGame implements Game {
 
   advance(realSeconds: number, speed: 1 | 2): DomainEvent[] {
     if (this.s.phase !== 'combat' || !this.combat) return [];
-    const sec = Math.min(MAX_FRAME_SECONDS, Math.max(0, Number.isFinite(realSeconds) ? realSeconds : 0));
+    const sec = Math.max(0, Number.isFinite(realSeconds) ? realSeconds : 0);
     this.tickAcc += sec * (speed === 2 ? 2 : 1) * this.combat.hz;
-    const ticks = Math.floor(this.tickAcc + FRACTION_EPS);
+    const ticks = Math.min(MAX_TICKS_PER_ADVANCE, Math.floor(this.tickAcc + FRACTION_EPS));
     this.tickAcc = Math.max(0, this.tickAcc - ticks);
     return this.advanceTicks(ticks);
   }
@@ -186,11 +205,14 @@ export class DeckFortressGame implements Game {
       return;
     }
     events.push({ type: 'waveWon', wave: s.wave, killed: cs.killed, leaked: cs.leaked, coreHp: s.coreHp });
+    // R-02: 준비 단계에 들어갈 때 필드 위 적은 0
+    if (cs.enemies.length !== 0) throw new Error('불변 조건 위반: 웨이브 승리 시 남은 적이 있음');
     s.zones.discard.push(...s.zones.pending);
     s.zones.pending = [];
     this.combat = null;
     this.checkpoint = null;
-    if (s.wave >= this.content.waves.length) {
+    this.tickAcc = 0;
+    if (s.wave >= s.maxWave) {
       s.phase = 'encounterWon';
       events.push({ type: 'encounterWon', coreHp: s.coreHp });
       return;
@@ -216,10 +238,24 @@ export class DeckFortressGame implements Game {
   }
 }
 
-export function createGameFactory(content: Content): GameFactory & { newGameWithDeck(seed: number, deck: readonly DeckEntry[]): DeckFortressGame } {
+export interface DeckFortressFactory extends GameFactory {
+  newGame(seed: number): DeckFortressGame;
+  /** 편집한 덱 또는 content.starterDecks의 덱으로 시작. */
+  newGameWithDeck(seed: number, deck: readonly DeckEntry[] | string): DeckFortressGame;
+  restore(save: SaveData | string): DeckFortressGame;
+}
+
+/** opts.maxWave = 1 이면 첫 시제품(1웨이브 승리 → encounterWon). */
+export function createGameFactory(content: Content, opts: GameOptions = {}): DeckFortressFactory {
+  const deckOf = (d: readonly DeckEntry[] | string) => {
+    if (typeof d !== 'string') return d;
+    const found = content.starterDecks.get(d);
+    if (!found) throw new Error(`없는 덱 ${d}`);
+    return found.cards;
+  };
   return {
-    newGame: (seed) => DeckFortressGame.create(content, seed),
-    newGameWithDeck: (seed, deck) => DeckFortressGame.create(content, seed, deck),
+    newGame: (seed) => DeckFortressGame.create(content, seed, content.starterDeck, opts),
+    newGameWithDeck: (seed, deck) => DeckFortressGame.create(content, seed, deckOf(deck), opts),
     restore: (save) => DeckFortressGame.restore(content, save),
   };
 }

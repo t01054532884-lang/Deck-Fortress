@@ -4,6 +4,7 @@ import type {
   BalanceConfig, BoardDef, CardDef, CardKind, Content, ContentPhase, DamageType,
   DeckEntry, EnemyDef, RawContent, TacticEffect, WaveDef, WaveGroup,
 } from './types';
+import { checkDeck } from './deckRules';
 
 export class ContentError extends Error {
   constructor(public readonly issues: string[]) {
@@ -64,11 +65,21 @@ export function loadContent(raw: RawContent): Content {
     },
     economy: { carryMax: num('economy.carryMax', true), totalCap: num('economy.totalCap', true), demolitionRefundRatio: num('economy.demolitionRefundRatio') },
     construction: { attackTowerCap: num('construction.attackTowerCap', true), supportCap: num('construction.supportCap', true) },
-    combat: { tickHz: num('combat.tickHz', true), firstSpawnDelay: num('combat.firstSpawnDelay'), groupGapSeconds: num('combat.groupGapSeconds'), slowStacks: bool('combat.slowStacks') },
+    combat: { tickHz: num('combat.tickHz', true), firstSpawnDelay: num('combat.firstSpawnDelay'), firstSpawnDelayTicks: 0, groupGapSeconds: num('combat.groupGapSeconds'), slowStacks: bool('combat.slowStacks') },
     scope: { P0CardIds: strArr('scope.P0CardIds'), P0EnemyIds: strArr('scope.P0EnemyIds') },
   };
   if (balance.core.startHp > balance.core.maxHp) err('balance-config: core.startHp > maxHp');
   if (balance.combat.tickHz <= 0) err('balance-config: combat.tickHz ≤ 0');
+  /** R-08: 초 → 틱 정수. 나눠떨어지지 않으면 로드 오류. */
+  const toTicks = (sec: number, where: string): number => {
+    const exact = sec * balance.combat.tickHz;
+    const ticks = Math.round(exact);
+    if (Math.abs(exact - ticks) > 1e-6) err(`${where}: ${sec}초가 ${balance.combat.tickHz}Hz 틱으로 나눠떨어지지 않음`);
+    return ticks;
+  };
+  balance.combat.firstSpawnDelayTicks = toTicks(balance.combat.firstSpawnDelay, 'balance-config: combat.firstSpawnDelay');
+  const supplyFormula = parseSupplyFormula(get('economy.supplyFormula'));
+  if (!supplyFormula) err('balance-config: economy.supplyFormula 형식을 해석할 수 없음(min(A,B+floor((wave-1)/C)) 형태만 지원)');
   if (balance.combat.slowStacks) warnings.push('balance-config: slowStacks=true는 P0에서 지원하지 않음(비중첩으로 처리)');
 
   const boardRaw = get('board');
@@ -122,16 +133,19 @@ export function loadContent(raw: RawContent): Content {
       if (!isNum(c.damage) || !isNum(c.interval) || c.interval <= 0 || !isNum(c.range) || !DAMAGE_TYPES.includes(dt)) {
         err(`${where}: 타워 수치(damage/interval/range/damageType) 누락`);
       } else {
-        def.tower = { damage: c.damage, interval: c.interval, range: c.range, damageType: dt };
+        def.tower = { damage: c.damage, interval: c.interval, range: c.range, damageType: dt, intervalTicks: toTicks(c.interval, `${where}: interval`) };
+        if (def.tower.intervalTicks < 1) err(`${where}: interval이 1틱보다 짧음`);
         if (isNum(c.coneDegrees)) def.tower.coneDegrees = c.coneDegrees;
         if (isNum(c.aoeRadius)) {
           def.tower.aoeRadius = c.aoeRadius;
           if (isNum(c.impactDelay)) def.tower.impactDelay = c.impactDelay;
           else { def.tower.impactDelay = TEXT_ONLY_DEFAULTS.mortarImpactDelay; warnings.push(`${where}: impactDelay 필드 없음 → 기획서 값 ${TEXT_ONLY_DEFAULTS.mortarImpactDelay}초 사용`); }
+          def.tower.impactDelayTicks = toTicks(def.tower.impactDelay, `${where}: impactDelay`);
         }
         if (isNum(c.slow)) {
           def.tower.slow = c.slow;
-          if (isNum(c.slowSeconds)) def.tower.slowSeconds = c.slowSeconds; else err(`${where}: slow는 있는데 slowSeconds 없음`);
+          if (isNum(c.slowSeconds)) { def.tower.slowSeconds = c.slowSeconds; def.tower.slowTicks = toTicks(c.slowSeconds, `${where}: slowSeconds`); }
+          else err(`${where}: slow는 있는데 slowSeconds 없음`);
         }
       }
     }
@@ -182,15 +196,17 @@ export function loadContent(raw: RawContent): Content {
       if (!Array.isArray(g) || typeof g[0] !== 'string' || !isInt(g[1]) || g[1] <= 0 || !isNum(g[2]) || g[2] < 0) { err(`${where}: 그룹 형식 [enemyId,count,interval] 오류`); continue; }
       if (!enemies.has(g[0])) err(`${where}: 없는 적 ${g[0]} 참조`);
       else if (!balance.scope.P0EnemyIds.includes(g[0])) err(`${where}: P0 범위 밖 적 ${g[0]}`);
-      groups.push({ enemyId: g[0], count: g[1], interval: g[2] });
+      groups.push({ enemyId: g[0], count: g[1], interval: g[2], intervalTicks: toTicks(g[2], `${where}: 그룹 간격`) });
     }
     if (groups.length === 0) err(`${where}: 그룹 없음`);
     const sum = groups.reduce((s, g) => s + g.count, 0);
     if (isInt(w.count) && w.count !== sum) err(`${where}: count ${w.count} ≠ 그룹 합 ${sum}`);
     if (!isInt(w.supplyIncome) || w.supplyIncome < 0) err(`${where}: supplyIncome`);
+    else if (supplyFormula && supplyFormula(w.wave) !== w.supplyIncome) err(`${where}: supplyIncome ${w.supplyIncome} ≠ 공식 값 ${supplyFormula(w.wave)} (R-03)`);
+    const groupGapSeconds = isNum(w.groupGapSeconds) ? w.groupGapSeconds : balance.combat.groupGapSeconds;
     waves.push({
       wave: w.wave, groups, supplyIncome: isInt(w.supplyIncome) ? w.supplyIncome : 0,
-      groupGapSeconds: isNum(w.groupGapSeconds) ? w.groupGapSeconds : balance.combat.groupGapSeconds, count: sum,
+      groupGapSeconds, groupGapTicks: toTicks(groupGapSeconds, `${where}: groupGapSeconds`), count: sum,
     });
   }
   if (waves.length === 0) err('waves: 웨이브가 없음');
@@ -203,18 +219,30 @@ export function loadContent(raw: RawContent): Content {
   }
   for (const id of balance.scope.P0EnemyIds) if (!enemies.has(id)) err(`balance-config.scope: 없는 적 ${id} 참조`);
 
-  // ── starter deck ──
-  const sd = isObj(raw.starterDeck) ? raw.starterDeck : (err('starter-deck: 객체가 아님'), {} as Obj);
-  const starterDeck: DeckEntry[] = [];
-  const seenDeck = new Set<string>();
-  for (const e of Array.isArray(sd.cards) ? sd.cards : (err('starter-deck: cards 배열 없음'), [])) {
-    if (!isObj(e) || typeof e.cardId !== 'string' || !isInt(e.count) || e.count <= 0) { err('starter-deck: 항목 형식 오류'); continue; }
-    if (!cards.has(e.cardId)) err(`starter-deck: 없는 카드 ${e.cardId} 참조`);
-    else if (!balance.scope.P0CardIds.includes(e.cardId)) err(`starter-deck: P0 범위 밖 카드 ${e.cardId}`);
-    if (seenDeck.has(e.cardId)) err(`starter-deck: ${e.cardId} 중복 항목`);
-    seenDeck.add(e.cardId);
-    starterDeck.push({ cardId: e.cardId, count: e.count });
-  }
+  // ── starter decks ──
+  const starterDecks = new Map<string, { name: string; cards: DeckEntry[] }>();
+  const parseDeck = (rawDeck: unknown, label: string): string | undefined => {
+    const sd = isObj(rawDeck) ? rawDeck : (err(`${label}: 객체가 아님`), {} as Obj);
+    const id = typeof sd.id === 'string' ? sd.id : (err(`${label}: id 없음`), undefined);
+    const cardsOut: DeckEntry[] = [];
+    const seen = new Set<string>();
+    for (const e of Array.isArray(sd.cards) ? sd.cards : (err(`${label}: cards 배열 없음`), [])) {
+      if (!isObj(e) || typeof e.cardId !== 'string' || !isInt(e.count) || e.count <= 0) { err(`${label}: 항목 형식 오류`); continue; }
+      if (!cards.has(e.cardId)) err(`${label}: 없는 카드 ${e.cardId} 참조`);
+      else if (!balance.scope.P0CardIds.includes(e.cardId)) err(`${label}: P0 범위 밖 카드 ${e.cardId}`);
+      if (seen.has(e.cardId)) err(`${label}: ${e.cardId} 중복 항목`);
+      seen.add(e.cardId);
+      cardsOut.push({ cardId: e.cardId, count: e.count });
+    }
+    if (id === undefined) return undefined;
+    if (starterDecks.has(id)) err(`${label}: 덱 id ${id} 중복`);
+    starterDecks.set(id, { name: String(sd.name ?? id), cards: cardsOut });
+    return id;
+  };
+  const defaultDeckId = parseDeck(raw.starterDeck, 'starter-deck') ?? '';
+  (raw.extraDecks ?? []).forEach((d, i) => parseDeck(d, `extraDecks[${i}]`));
+  const starterDeck = starterDecks.get(defaultDeckId)?.cards ?? [];
+  const seenDeck = new Set([...starterDecks.values()].flatMap((d) => d.cards.map((e) => e.cardId)));
 
   // ── 미참조(정의만 있고 아무 데서도 쓰지 않음) → 경고 ──
   const usedEnemies = new Set(waves.flatMap((w) => w.groups.map((g) => g.enemyId)));
@@ -222,5 +250,22 @@ export function loadContent(raw: RawContent): Content {
   for (const [id, c] of cards) if (c.phase === 'P0' && !seenDeck.has(id)) warnings.push(`cards ${id}: P0 카드인데 시작 덱에 없음`);
 
   if (issues.length) throw new ContentError(issues);
-  return { contentVersion, balance, board, encounterId, cards, enemies, waves, starterDeck, warnings };
+  const content: Content = { contentVersion, balance, board, encounterId, cards, enemies, waves, starterDeck, starterDecks, defaultDeckId, warnings };
+  // 시작 덱은 출발 규칙(6장)을 통과해야 한다
+  for (const [id, d] of starterDecks) {
+    const r = checkDeck(content, d.cards);
+    if (!r.canDepart) issues.push(`시작 덱 ${id}: ${r.issues.map((i) => i.message).join(', ')}`);
+  }
+  if (issues.length) throw new ContentError(issues);
+  return content;
+}
+
+/** "min(A,B+floor((wave-1)/C))" 형태만 해석한다(임의 코드 실행 없음). */
+export function parseSupplyFormula(f: unknown): ((wave: number) => number) | null {
+  if (typeof f !== 'string') return null;
+  const m = /^min\((\d+),(\d+)\+floor\(\(wave-1\)\/(\d+)\)\)$/.exec(f.replace(/\s+/g, ''));
+  if (!m) return null;
+  const [cap, base, step] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (step <= 0) return null;
+  return (wave) => Math.min(cap, base + Math.floor((wave - 1) / step));
 }

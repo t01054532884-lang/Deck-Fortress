@@ -26,6 +26,7 @@ export interface DomainState {
   seed: number;
   rng: number;
   wave: number; // 1부터
+  maxWave: number; // R-14: 이 웨이브 승리 시 encounterWon
   phase: Phase;
   preparedWave: number; // 보급·드로우를 마친 웨이브(중복 지급 방지)
   coreHp: number;

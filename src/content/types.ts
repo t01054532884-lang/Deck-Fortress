@@ -15,6 +15,10 @@ export interface TowerStats {
   impactDelay?: number; // 박격 착탄 지연(초)
   slow?: number; // 서리 감속 비율
   slowSeconds?: number;
+  /** R-08: 20Hz 틱으로 정수화한 시간 값(로더가 계산·검증). */
+  intervalTicks: number;
+  impactDelayTicks?: number;
+  slowTicks?: number;
 }
 
 export type TacticEffect =
@@ -50,6 +54,7 @@ export interface WaveGroup {
   enemyId: string;
   count: number;
   interval: number; // 그룹 안 개체 간격(초)
+  intervalTicks: number;
 }
 
 export interface WaveDef {
@@ -57,6 +62,7 @@ export interface WaveDef {
   groups: WaveGroup[];
   supplyIncome: number;
   groupGapSeconds: number;
+  groupGapTicks: number;
   count: number;
 }
 
@@ -88,7 +94,7 @@ export interface BalanceConfig {
   };
   economy: { carryMax: number; totalCap: number; demolitionRefundRatio: number };
   construction: { attackTowerCap: number; supportCap: number };
-  combat: { tickHz: number; firstSpawnDelay: number; groupGapSeconds: number; slowStacks: boolean };
+  combat: { tickHz: number; firstSpawnDelay: number; firstSpawnDelayTicks: number; groupGapSeconds: number; slowStacks: boolean };
   scope: { P0CardIds: string[]; P0EnemyIds: string[] };
 }
 
@@ -106,6 +112,9 @@ export interface Content {
   enemies: ReadonlyMap<string, EnemyDef>;
   waves: WaveDef[];
   starterDeck: DeckEntry[];
+  /** 모든 시작 덱(id → 카드 목록). 기본 덱 + G1 비교용 밀집형 덱 등. */
+  starterDecks: ReadonlyMap<string, { name: string; cards: DeckEntry[] }>;
+  defaultDeckId: string;
   /** 데이터에 없어 기획서 본문 값으로 보충한 항목 등 경고. */
   warnings: string[];
 }
@@ -116,5 +125,7 @@ export interface RawContent {
   waves: unknown;
   balance: unknown;
   starterDeck: unknown;
+  /** 추가 시작 덱(선택). */
+  extraDecks?: unknown[];
   map: unknown;
 }

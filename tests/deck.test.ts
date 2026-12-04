@@ -32,7 +32,7 @@ describe('첫 손패', () => {
     const arrow = findInHand(g, 'C03')!;
     const before = g.debugState();
     const r = g.execute({ kind: 'mulligan', commandId: cid(), cardInstanceIds: [arrow] });
-    expect(r).toEqual({ ok: false, reason: 'mulligan_keep_attack' });
+    expect(r).toEqual({ ok: false, reason: 'MULLIGAN_KEEPS_LAST_ATTACK' });
     expect(g.debugState()).toEqual(before);
   });
 
@@ -48,13 +48,13 @@ describe('첫 손패', () => {
       expect(s.zones.pending).toContain(id);
     }
     const again = g.execute({ kind: 'mulligan', commandId: cid(), cardInstanceIds: [s.zones.hand[0]!] });
-    expect(again).toEqual({ ok: false, reason: 'mulligan_not_available' });
+    expect(again).toEqual({ ok: false, reason: 'MULLIGAN_UNAVAILABLE' });
   });
 
   it('교체는 최대 2장', () => {
     const g = newGame(3);
     const r = g.execute({ kind: 'mulligan', commandId: cid(), cardInstanceIds: handOf(g).slice(0, 3) });
-    expect(r).toEqual({ ok: false, reason: 'mulligan_count' });
+    expect(r).toEqual({ ok: false, reason: 'INVALID_TARGET' });
   });
 });
 
@@ -88,9 +88,9 @@ describe('드로우·재정비', () => {
   it('재정비 대상이 자신·없음·손패 밖이면 거절', () => {
     const g = gameFromState((s) => arrange(s, { hand: [instancesOf(s, 'C08')[0]!, instancesOf(s, 'C01')[0]!] }));
     const redraw = findInHand(g, 'C08')!;
-    expect(play(g, redraw)).toEqual({ ok: false, reason: 'redraw_target_required' });
-    expect(play(g, redraw, undefined, { targetCardInstanceId: redraw })).toEqual({ ok: false, reason: 'redraw_target_invalid' });
-    expect(play(g, redraw, undefined, { targetCardInstanceId: 'card-999' })).toEqual({ ok: false, reason: 'redraw_target_invalid' });
+    expect(play(g, redraw)).toEqual({ ok: false, reason: 'INVALID_TARGET' });
+    expect(play(g, redraw, undefined, { targetCardInstanceId: redraw })).toEqual({ ok: false, reason: 'INVALID_TARGET' });
+    expect(play(g, redraw, undefined, { targetCardInstanceId: 'card-999' })).toEqual({ ok: false, reason: 'INVALID_TARGET' });
   });
 
   it('재정비 웨이브당 1회', () => {
@@ -98,11 +98,12 @@ describe('드로우·재정비', () => {
       arrange(s, { hand: [instancesOf(s, 'C08')[0]!, instancesOf(s, 'C01')[0]!] });
       s.redrawUsedThisWave = 1;
     });
-    expect(g.view().hand.find((h) => h.cardId === 'C08')).toMatchObject({ playable: false, reason: 'redraw_used' });
+    expect(g.view().hand.find((h) => h.cardId === 'C08')).toMatchObject({ playable: false, reason: 'REDRAW_USED' });
   });
 
   it('QA-009 재정비 후 실행 취소: 손패 순서·더미·보급·PRNG·사용 횟수 완전 복구', () => {
     const g = gameFromState((s) => {
+      s.openingMulliganUsed = true;
       arrange(s, { hand: [instancesOf(s, 'C03')[0]!, instancesOf(s, 'C08')[0]!, instancesOf(s, 'C01')[0]!], draw: [], discard: s.cards.map((c) => c.instanceId).filter((id) => !['card-005', 'card-012', 'card-001'].includes(id)) });
     });
     const before = g.debugState();
@@ -119,8 +120,8 @@ describe('드로우·재정비', () => {
       const hand = [instancesOf(s, 'C08')[0]!, instancesOf(s, 'C01')[0]!];
       arrange(s, { hand, draw: [], discard: [], pending: all.filter((id) => !hand.includes(id)) });
     });
-    expect(zero.view().hand.find((h) => h.cardId === 'C08')).toMatchObject({ playable: false, reason: 'redraw_nothing_to_draw' });
-    expect(play(zero, findInHand(zero, 'C08')!, undefined, { targetCardInstanceId: findInHand(zero, 'C01')! })).toEqual({ ok: false, reason: 'redraw_nothing_to_draw' });
+    expect(zero.view().hand.find((h) => h.cardId === 'C08')).toMatchObject({ playable: false, reason: 'REDRAW_NOTHING_TO_DRAW' });
+    expect(play(zero, findInHand(zero, 'C08')!, undefined, { targetCardInstanceId: findInHand(zero, 'C01')! })).toEqual({ ok: false, reason: 'REDRAW_NOTHING_TO_DRAW' });
 
     const one = gameFromState((s) => {
       const all = s.cards.map((c) => c.instanceId);

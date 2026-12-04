@@ -22,21 +22,21 @@ export type PlacementCheck =
 /** 면적·점유·경로만 본다(보급·손패·상한은 commands에서). */
 export function checkPlacement(content: Content, s: DomainState, card: CardDef, anchor: Cell, rotation: Rotation = 0): PlacementCheck {
   const b = content.board;
-  if (!isRotation(rotation)) return { ok: false, reason: 'invalid_rotation', cells: [], path: [] };
+  if (!isRotation(rotation)) return { ok: false, reason: 'INVALID_TARGET', cells: [], path: [] };
   const rot: Rotation = card.rotatable ? rotation : 0;
   const cells = footprintCells(anchor, card.footprint, rot);
   const occupied = makeBlocked({ ...b, obstacles: [] }, occupiedCells(s.structures));
   const obstacle = makeBlocked({ ...b }, []);
   for (const c of cells) {
     let reason: ReasonCode | undefined;
-    if (!inBoard(b, c[0], c[1])) reason = 'out_of_board';
-    else if (sameCell(c, b.spawn)) reason = 'on_spawn';
-    else if (sameCell(c, b.core)) reason = 'on_core';
-    else if (obstacle[cellIndex(b, c[0], c[1])]) reason = 'on_obstacle';
-    else if (occupied[cellIndex(b, c[0], c[1])]) reason = 'occupied';
+    if (!inBoard(b, c[0], c[1])) reason = 'OUT_OF_BOUNDS';
+    else if (sameCell(c, b.spawn)) reason = 'ON_SPAWN';
+    else if (sameCell(c, b.core)) reason = 'ON_CORE';
+    else if (obstacle[cellIndex(b, c[0], c[1])]) reason = 'OCCUPIED';
+    else if (occupied[cellIndex(b, c[0], c[1])]) reason = 'OCCUPIED';
     if (reason) return { ok: false, reason, cells, path: [] };
   }
   const dist = distanceField(b, makeBlocked(b, [...occupiedCells(s.structures), ...cells]));
-  if (distAt(b, dist, b.spawn) === UNREACHABLE) return { ok: false, reason: 'blocks_path', cells, path: [] };
+  if (distAt(b, dist, b.spawn) === UNREACHABLE) return { ok: false, reason: 'BLOCKS_PATH', cells, path: [] };
   return { ok: true, cells, rotation: rot, path: pathFrom(b, dist, b.spawn) };
 }
