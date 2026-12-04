@@ -15,6 +15,10 @@ export interface DeckFortressSave extends SaveData {
   state: DomainState;
   undoStack: DomainState[];
   committedCommandIds: string[];
+  /** R-15: 승리·패배로 끝난 저장(타이틀 "이어하기" 비활성). */
+  finished: boolean;
+  /** R-16: PRNG 알고리즘·시드(상태는 state.rng). */
+  rng: { algorithm: 'mulberry32'; seed: number };
   checksum: string;
 }
 
@@ -48,13 +52,19 @@ export function makeSave(content: Content, checkpointType: CheckpointType, state
     undoStack: JSON.parse(JSON.stringify(undoStack)) as DomainState[],
     committedCommandIds: [...committed],
   };
-  return { schemaVersion: SCHEMA_VERSION, contentVersion: content.contentVersion, ...body, checksum: fnv1a(payloadOf(body)) };
+  return {
+    schemaVersion: SCHEMA_VERSION, contentVersion: content.contentVersion, ...body,
+    finished: state.phase === 'encounterWon' || state.phase === 'defeat',
+    rng: { algorithm: 'mulberry32', seed: state.seed },
+    checksum: fnv1a(payloadOf(body)),
+  };
 }
 
 function checkState(content: Content, s: DomainState, label: string): void {
   const bad = (d: string) => { throw new SaveError('invalid_state', `${label}: ${d}`); };
   if (typeof s !== 'object' || s === null) bad('상태 없음');
-  if (!Number.isInteger(s.wave) || s.wave < 1 || s.wave > content.waves.length) bad(`wave ${s.wave}`);
+  if (!Number.isInteger(s.maxWave) || s.maxWave < 1 || s.maxWave > content.waves.length) bad(`maxWave ${s.maxWave}`);
+  if (!Number.isInteger(s.wave) || s.wave < 1 || s.wave > s.maxWave) bad(`wave ${s.wave}`);
   if (!Number.isInteger(s.supply) || s.supply < 0 || s.supply > content.balance.economy.totalCap) bad(`supply ${s.supply}`);
   if (!Number.isInteger(s.rng)) bad('rng');
   if (!Array.isArray(s.cards) || !s.zones || !Array.isArray(s.structures)) bad('필드 누락');
@@ -64,7 +74,7 @@ function checkState(content: Content, s: DomainState, label: string): void {
   if (zone.length) bad(zone.join('; '));
 }
 
-/** 형식·버전·체크섬·불변식을 검사해 통과한 저장만 돌려준다. 실패 시 SaveError. */
+/** 형식·버전·체크섬·불변식을 검사해 통과한 저장만 돌려준다. 실패 시 SaveError. 모르는 추가 필드는 무시한다. */
 export function parseSave(content: Content, raw: unknown): DeckFortressSave {
   if (typeof raw === 'string') {
     try { raw = JSON.parse(raw); } catch { throw new SaveError('malformed', 'JSON 파싱 실패'); }

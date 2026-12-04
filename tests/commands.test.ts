@@ -7,14 +7,15 @@ const buildGame = (supply = 12) =>
   gameFromState((s) => {
     arrange(s, { hand: [...instancesOf(s, 'C01'), instancesOf(s, 'C02')[0]!, instancesOf(s, 'C03')[0]!] });
     s.supply = supply;
+    s.openingMulliganUsed = true; // R-04: 명령 후 교체 불가는 undo로도 되살아나지 않으므로 처음부터 사용 처리
   });
 
 describe('배치 거절(QA-011·012)', () => {
   const cases: [string, Cell, string][] = [
-    ['입구', [0, 3], 'on_spawn'],
-    ['기지', [11, 3], 'on_core'],
-    ['보드 밖', [12, 0], 'out_of_board'],
-    ['보드 밖(음수)', [-1, 2], 'out_of_board'],
+    ['입구', [0, 3], 'ON_SPAWN'],
+    ['기지', [11, 3], 'ON_CORE'],
+    ['보드 밖', [12, 0], 'OUT_OF_BOUNDS'],
+    ['보드 밖(음수)', [-1, 2], 'OUT_OF_BOUNDS'],
   ];
   for (const [label, cell, reason] of cases) {
     it(`QA-011 ${label} → ${reason}, 소비 없음`, () => {
@@ -30,13 +31,13 @@ describe('배치 거절(QA-011·012)', () => {
     const g = buildGame();
     expect(play(g, findInHand(g, 'C01')!, [5, 5]).ok).toBe(true);
     const before = g.debugState();
-    expect(play(g, findInHand(g, 'C03')!, [5, 5])).toEqual({ ok: false, reason: 'occupied' });
+    expect(play(g, findInHand(g, 'C03')!, [5, 5])).toEqual({ ok: false, reason: 'OCCUPIED' });
     expect(g.debugState()).toEqual(before);
   });
 
   it('ㄴ자가 보드 끝에 걸치면 out_of_board', () => {
     const g = buildGame();
-    expect(play(g, findInHand(g, 'C02')!, [11, 7])).toEqual({ ok: false, reason: 'out_of_board' });
+    expect(play(g, findInHand(g, 'C02')!, [11, 7])).toEqual({ ok: false, reason: 'OUT_OF_BOUNDS' });
   });
 
   it('QA-012 입구 주변 마지막 통행 칸 차단 → 빨간 미리보기, 전장·카드·보급 불변', () => {
@@ -44,14 +45,14 @@ describe('배치 거절(QA-011·012)', () => {
     for (const cell of [[1, 3], [0, 2]] as Cell[]) expect(play(g, findInHand(g, 'C01')!, cell).ok).toBe(true);
     const before = g.debugState();
     const p = g.preview(findInHand(g, 'C01')!, [0, 4]);
-    expect(p).toMatchObject({ valid: false, reason: 'blocks_path', cells: [[0, 4]] });
-    expect(play(g, findInHand(g, 'C01')!, [0, 4])).toEqual({ ok: false, reason: 'blocks_path' });
+    expect(p).toMatchObject({ valid: false, reason: 'BLOCKS_PATH', cells: [[0, 4]] });
+    expect(play(g, findInHand(g, 'C01')!, [0, 4])).toEqual({ ok: false, reason: 'BLOCKS_PATH' });
     expect(g.debugState()).toEqual(before);
   });
 
   it('보급 부족·건설 단계 아님', () => {
     const g = buildGame(1);
-    expect(play(g, findInHand(g, 'C03')!, [4, 4])).toEqual({ ok: false, reason: 'not_enough_supply' });
+    expect(play(g, findInHand(g, 'C03')!, [4, 4])).toEqual({ ok: false, reason: 'NO_SUPPLY' });
   });
 });
 
@@ -74,7 +75,7 @@ describe('명령 트랜잭션', () => {
     const g = buildGame();
     const cmd = { kind: 'playCard' as const, commandId: 'double-tap', cardInstanceId: findInHand(g, 'C01')!, cell: [4, 4] as Cell };
     expect(g.execute(cmd).ok).toBe(true);
-    expect(g.execute(cmd)).toEqual({ ok: false, reason: 'duplicate_command' });
+    expect(g.execute(cmd)).toEqual({ ok: false, reason: 'DUPLICATE_COMMAND' });
     expect(g.view().structures).toHaveLength(1);
     expect(g.view().supply).toBe(11);
   });
@@ -91,7 +92,7 @@ describe('명령 트랜잭션', () => {
       expect(g.execute({ kind: 'undo', commandId: cid() }).ok).toBe(true);
       expect(g.debugState()).toEqual(states[i]);
     }
-    expect(g.execute({ kind: 'undo', commandId: cid() })).toEqual({ ok: false, reason: 'nothing_to_undo' });
+    expect(g.execute({ kind: 'undo', commandId: cid() })).toEqual({ ok: false, reason: 'NOTHING_TO_UNDO' });
     expect(g.view().canUndo).toBe(false);
   });
 
@@ -100,7 +101,7 @@ describe('명령 트랜잭션', () => {
     play(g, findInHand(g, 'C03')!, [4, 4]);
     const before = g.debugState();
     const id = g.view().structures[0]!.entityId;
-    expect(g.execute({ kind: 'demolish', commandId: cid(), entityId: id })).toEqual({ ok: false, reason: 'demolish_use_undo' });
+    expect(g.execute({ kind: 'demolish', commandId: cid(), entityId: id })).toEqual({ ok: false, reason: 'USE_UNDO_INSTEAD' });
     expect(g.debugState()).toEqual(before);
   });
 
@@ -131,9 +132,9 @@ describe('명령 트랜잭션', () => {
       arrange(s, { hand: [instancesOf(s, 'C05')[0]!, instancesOf(s, 'C07')[0]!] });
       s.supply = 1;
     });
-    expect(g.view().hand.map((h) => h.reason)).toEqual(['not_enough_supply', 'not_enough_supply']);
+    expect(g.view().hand.map((h) => h.reason)).toEqual(['NO_SUPPLY', 'NO_SUPPLY']);
     const full = gameFromState((s) => arrange(s, { hand: [instancesOf(s, 'C07')[0]!] }));
-    expect(full.view().hand[0]).toMatchObject({ playable: false, reason: 'core_full' });
+    expect(full.view().hand[0]).toMatchObject({ playable: false, reason: 'CORE_FULL_HP' });
     expect(g.execute({ kind: 'startCombat', commandId: cid() }).ok).toBe(true);
   });
 
@@ -170,7 +171,7 @@ describe('명령 트랜잭션', () => {
         { kind: 'demolish' as const, commandId: cid(), entityId: 'tower-001' },
         { kind: 'undo' as const, commandId: cid() },
         { kind: 'startCombat' as const, commandId: cid() },
-      ]) expect(g.execute(cmd)).toEqual({ ok: false, reason: 'not_prep' });
+      ]) expect(g.execute(cmd)).toEqual({ ok: false, reason: 'NOT_PREP' });
       expect(JSON.stringify(g.view())).toBe(before);
     }
   });

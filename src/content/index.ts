@@ -4,16 +4,17 @@ import enemies from '../../docs/gdd/data/enemies.json';
 import waves from '../../docs/gdd/data/waves.json';
 import balance from '../../docs/gdd/data/balance-config.json';
 import starterDeck from '../../docs/gdd/data/starter-deck.json';
+import starterDeckB from '../../docs/gdd/data/starter-deck-b.json';
 import map from '../../docs/gdd/data/map-prototype.json';
 import { loadContent } from './load';
 import type { Content, RawContent } from './types';
 
 export * from './types';
-export { loadContent, ContentError } from './load';
+export { loadContent, ContentError, parseSupplyFormula } from './load';
 export { checkDeck } from './deckRules';
 export type { DeckCheck, DeckIssue, DeckIssueCode, DeckSummary } from './deckRules';
 
-export const RAW_DEFAULT_CONTENT: RawContent = { cards, enemies, waves, balance, starterDeck, map };
+export const RAW_DEFAULT_CONTENT: RawContent = { cards, enemies, waves, balance, starterDeck, extraDecks: [starterDeckB], map };
 
 let cached: Content | undefined;
 export function defaultContent(): Content {

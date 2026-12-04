@@ -70,7 +70,7 @@ export function prepStart(content: Content, s: DomainState): PrepStartResult | n
 }
 
 /** 새 전투의 초기 상태(웨이브 1 준비 전). 카드 인스턴스는 card-001… 순서, 뽑기 더미는 시드로 섞음. */
-export function initialState(content: Content, seed: number, deck: readonly { cardId: string; count: number }[], rngState: number): DomainState {
+export function initialState(content: Content, seed: number, deck: readonly { cardId: string; count: number }[], rngState: number, maxWave = content.waves.length): DomainState {
   const cards = deck.flatMap((e) => Array.from({ length: e.count }, () => e.cardId))
     .map((cardId, i) => ({ instanceId: `card-${String(i + 1).padStart(3, '0')}`, cardId }));
   const s: DomainState = {
@@ -78,6 +78,7 @@ export function initialState(content: Content, seed: number, deck: readonly { ca
     seed,
     rng: rngState,
     wave: 1,
+    maxWave,
     phase: 'prep',
     preparedWave: 0,
     coreHp: content.balance.core.startHp,
