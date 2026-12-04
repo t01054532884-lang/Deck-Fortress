@@ -1,0 +1,36 @@
+// 거절 사유 코드 → 화면 문구(한국어). CommandResult.reason / PlacementPreview.reason 은 코드로 온다.
+export const REASON_TEXT = {
+  invalid_command: '명령 형식이 올바르지 않습니다',
+  duplicate_command: '이미 처리한 명령입니다',
+  not_prep: '준비 단계에서만 할 수 있습니다',
+  card_not_in_hand: '손패에 없는 카드입니다',
+  card_not_in_scope: '이번 버전에서 쓸 수 없는 카드입니다',
+  not_enough_supply: '보급이 부족합니다',
+  cell_required: '설치할 칸을 골라 주세요',
+  invalid_rotation: '회전 값이 올바르지 않습니다',
+  out_of_board: '보드 밖에는 설치할 수 없습니다',
+  on_spawn: '입구에는 설치할 수 없습니다',
+  on_core: '기지에는 설치할 수 없습니다',
+  on_obstacle: '장애물 칸에는 설치할 수 없습니다',
+  occupied: '이미 건물이 있는 칸입니다',
+  blocks_path: '입구에서 기지까지 길이 막힙니다',
+  tower_cap: '공격 타워는 최대 개수에 도달했습니다',
+  core_full: '기지 체력이 가득 찼습니다',
+  redraw_used: '재정비는 웨이브당 한 번만 쓸 수 있습니다',
+  redraw_no_other_card: '손패에 다른 카드가 없습니다',
+  redraw_target_required: '보류로 보낼 다른 손패 카드를 골라 주세요',
+  redraw_target_invalid: '재정비 대상은 손패의 다른 카드여야 합니다',
+  redraw_nothing_to_draw: '뽑을 카드가 없습니다',
+  unsupported_card: '아직 구현하지 않은 카드입니다',
+  structure_not_found: '건물을 찾을 수 없습니다',
+  demolish_use_undo: '이번 준비에서 지은 건물은 실행 취소로 되돌리세요',
+  nothing_to_undo: '되돌릴 행동이 없습니다',
+  mulligan_not_available: '첫 손패 교체는 첫 준비에서 한 번만 할 수 있습니다',
+  mulligan_count: '첫 손패 교체는 1~2장만 고를 수 있습니다',
+  mulligan_card_invalid: '교체할 카드는 손패에서 서로 다른 카드여야 합니다',
+  mulligan_keep_attack: '손패의 마지막 공격 타워는 교체할 수 없습니다',
+  no_path: '입구에서 기지까지 길이 없어 전투를 시작할 수 없습니다',
+} as const;
+
+export type ReasonCode = keyof typeof REASON_TEXT;
+export const reasonText = (code: string): string => (REASON_TEXT as Record<string, string>)[code] ?? code;
