@@ -1,6 +1,5 @@
 // QA-036 부하 장면 헤드리스 측정: 적 60(동시 유지)·공격 타워 20·2배속.
-// 기본 `npm test`에서는 건너뛴다. 실행:  PERF=1 npx vitest run tests/perf
-//   (PowerShell:  $env:PERF=1; npx vitest run tests/perf)
+// 기본 `npm test`에서는 건너뛴다. 실행:  npm run bench   (= vitest run tests/perf --mode bench)
 // 옵션: PERF_SECONDS(실시간 초, 기본 600 = 10분), PERF_FPS(기본 60), PERF_OUT(결과 JSON 경로)
 // 적은 삭제하지 않는다. 기지에 도달해 빠진 수만큼 즉시 다시 넣어 항상 60마리를 유지한다(체력·기지 HP는 충분히 크게).
 import { describe, expect, it } from 'vitest';
@@ -57,13 +56,15 @@ function topUp(cs: CombatState, ids: string[]) {
     const spawn: Cell = [b.spawn[0], b.spawn[1]];
     const e: EnemyRt = {
       spawnId: cs.nextSpawnId++, enemyId, hp: 1e9, maxHp: 1e9, speed: d.speed, armor: d.armor, leak: d.leak, slowMultiplier: d.slowMultiplier,
-      cell: spawn, next: nextStep(b, cs.dist, spawn) ?? spawn, progress: Math.random() * 0.99, slowAmount: 0, slowUntilTick: 0,
+      cell: spawn, next: nextStep(b, cs.dist, spawn) ?? spawn, progress: (cs.nextSpawnId * 0.37) % 0.99, slowAmount: 0, slowUntilTick: 0,
     };
     cs.enemies.push(e);
   }
 }
 
-describe.skipIf(!process.env.PERF)('QA-036 부하 측정', () => {
+const BENCH = import.meta.env.MODE === 'bench' || !!process.env.PERF;
+
+describe.skipIf(!BENCH)('QA-036 부하 측정', () => {
   it(`적 ${ENEMIES}·타워 20·2배속 ${SECONDS}초`, async () => {
     const g = buildScene();
     const cs = g.debugCombat() as CombatState;
@@ -96,6 +97,17 @@ describe.skipIf(!process.env.PERF)('QA-036 부하 측정', () => {
     }
     const wall = performance.now() - wall0;
     const ticks = cs.tick - tick0;
+
+    // 2단계: 같은 장면을 틱 하나씩 재며 10분(2배속 = 시뮬레이션 SECONDS×2초) 더 진행
+    const tickMs: number[] = [];
+    const heapTickStart = process.memoryUsage().heapUsed;
+    for (let i = 0; i < SECONDS * 2 * 20; i++) {
+      const t0 = performance.now();
+      g.advanceTicks(1);
+      tickMs.push(performance.now() - t0);
+      topUp(cs, ids);
+      if (i % 1200 === 0) heapPeak = Math.max(heapPeak, process.memoryUsage().heapUsed);
+    }
     const result = {
       scene: { enemies: ENEMIES, towers: 20, towerMix: TOWER_CARDS, speed: 2, simulatedSeconds: SECONDS, fps: FPS },
       env: { node: process.version, platform: process.platform, arch: process.arch },
@@ -103,6 +115,7 @@ describe.skipIf(!process.env.PERF)('QA-036 부하 측정', () => {
       advancePerFrame: stats(advanceMs),
       viewPerFrame: stats(viewMs),
       msPerTick: +(advanceMs.reduce((a, b) => a + b, 0) / ticks).toFixed(4),
+      perTick: { count: tickMs.length, ...stats(tickMs), heapStartMB: +(heapTickStart / 2 ** 20).toFixed(1) },
       wallSeconds: +(wall / 1000).toFixed(2),
       heapMB: { start: +(heapStart / 2 ** 20).toFixed(1), peak: +(heapPeak / 2 ** 20).toFixed(1), end: +(process.memoryUsage().heapUsed / 2 ** 20).toFixed(1) },
       budget: { frameMs60fps: 16.67, coreShareNote: 'advance+view 합이 프레임 예산의 일부만 써야 렌더에 여유가 있다' },
