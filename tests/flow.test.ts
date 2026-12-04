@@ -24,7 +24,7 @@ describe('웨이브 1 헤드리스 완주', () => {
   it('처음부터 끝까지: 준비 → 전투 → 승리 → 웨이브 2 준비', () => {
     const g = gameFactory.newGame(2026) as DeckFortressGame;
     expect(g.view()).toMatchObject({ wave: 1, totalWaves: 8, phase: 'prep', supply: 6, coreHp: 20 });
-    expect(g.view().nextWave).toEqual([{ enemyId: 'E01', count: 8 }]);
+    expect(g.view().nextWave).toEqual(content.waves[0]!.groups.map((x) => ({ enemyId: x.enemyId, count: x.count })));
     autoBuild(g);
     expect(g.view().structures.length).toBeGreaterThan(0);
     const start = g.execute({ kind: 'startCombat', commandId: cid() });
@@ -32,8 +32,8 @@ describe('웨이브 1 헤드리스 완주', () => {
     expect(g.view().hand).toEqual([]);
     const events = g.runUntilCombatEnds();
     const count = (t: string) => events.filter((e) => e.type === t).length;
-    expect(count('enemySpawned')).toBe(8);
-    expect(count('enemyKilled') + count('enemyLeaked')).toBe(8);
+    expect(count('enemySpawned')).toBe(content.waves[0]!.count);
+    expect(count('enemyKilled') + count('enemyLeaked')).toBe(content.waves[0]!.count);
     expect(events.find((e) => e.type === 'waveWon')).toBeTruthy();
     const v = g.view();
     expect(v).toMatchObject({ wave: 2, phase: 'prep' });

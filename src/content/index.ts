@@ -12,6 +12,7 @@ import type { Content, RawContent } from './types';
 export * from './types';
 export { loadContent, ContentError, parseSupplyFormula } from './load';
 export { checkDeck } from './deckRules';
+export { applyContentOverride, type ContentOverride } from './override';
 export type { DeckCheck, DeckIssue, DeckIssueCode, DeckSummary } from './deckRules';
 
 export const RAW_DEFAULT_CONTENT: RawContent = { cards, enemies, waves, balance, starterDeck, extraDecks: [starterDeckB], map };

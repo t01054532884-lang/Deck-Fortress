@@ -21,12 +21,44 @@ function coverage(cell: Cell, range: number, path: readonly Cell[]): number {
   for (const p of path) if (dist(cell, p) <= range + 1e-9) n++;
   return n;
 }
+/**
+ * M-3: 화염탑 배치 점수 = 사거리 안 경로 칸 중, 타워에서 본 방향이 부채꼴(coneDegrees) 하나에 함께 들어가는 칸 수의 최댓값.
+ */
+export function coneCoverage(cell: Cell, range: number, coneDegrees: number, path: readonly Cell[]): number {
+  const angles: number[] = [];
+  let overlap = 0;
+  for (const p of path) {
+    const d = dist(cell, p);
+    if (d > range + 1e-9) continue;
+    if (d < 1e-3) { overlap++; continue; }
+    angles.push(Math.atan2(p[1] - cell[1], p[0] - cell[0]));
+  }
+  const half = (coneDegrees / 2) * (Math.PI / 180);
+  let best = 0;
+  for (const a of angles) {
+    let n = 0;
+    for (const b of angles) {
+      let diff = Math.abs(a - b);
+      if (diff > Math.PI) diff = 2 * Math.PI - diff;
+      if (diff <= half + 1e-9) n++;
+    }
+    best = Math.max(best, n);
+  }
+  return best + overlap;
+}
+
+export interface BotOptions {
+  /** M-3 화염탑 부채꼴 배치 규칙(기본 true). false면 001과 같은 단순 덮는 칸 수. */
+  fireCone?: boolean;
+}
+
 const inZone = (path: readonly Cell[], center: Cell) => path.filter((p) => dist(p, center) <= KILLZONE_RADIUS + 1e-9).length;
 
 interface Option { instanceId: string; cell: Cell; rotation: Rotation; score: number }
 
 /** 준비 단계 한 번을 자동으로 진행(카드를 다 쓰거나 더 둘 곳이 없을 때까지). startCombat은 호출자가. */
-export function botPrep(game: BotGame, content: Content, kind: BotKind): void {
+export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: BotOptions = {}): void {
+  const fireCone = opts.fireCone ?? true;
   const v0 = game.view();
   const zoneCenter = v0.path[Math.floor(v0.path.length / 2)] ?? v0.board.core;
 
@@ -71,8 +103,10 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind): void {
               if (gain <= 0) continue;
               score = 1000 + gain * 10 - def.cost; // 경로 이득이 있을 때만, 타워보다 먼저
             } else {
-              const range = def.tower!.range;
-              score = coverage(cell, range, p.path) * 10 + def.cost;
+              const tw = def.tower!;
+              const cover = fireCone && tw.coneDegrees !== undefined ? coneCoverage(cell, tw.range, tw.coneDegrees, p.path) : coverage(cell, tw.range, p.path);
+              if (cover === 0) continue; // 경로를 하나도 못 덮는 칸에는 짓지 않음
+              score = cover * 10 + def.cost;
               if (kind === 'focus') score += Math.max(0, 30 - dist(cell, zoneCenter) * 10);
               if (score <= 0) continue;
             }

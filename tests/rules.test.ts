@@ -43,7 +43,8 @@ describe('콘텐츠(데이터 필드·덱 B·R-03·R-08)', () => {
     expect(content.cards.get('C03')!.tower!.intervalTicks).toBe(15);
     expect(content.cards.get('C06')!.tower!.slowTicks).toBe(40);
     expect(content.balance.combat.firstSpawnDelayTicks).toBe(20);
-    expect(content.waves.map((w) => w.groups.map((g) => g.intervalTicks))).toEqual([[18], [13], [13], [28, 14], [8], [10, 20], [18, 8], [9, 16, 8]]);
+    for (const w of content.waves) for (const g of w.groups) expect(g.intervalTicks).toBe(Math.round(g.interval * 20));
+    expect(content.cards.get('C05')!.tower!.intervalTicks).toBe(Math.round(content.cards.get('C05')!.tower!.interval * 20));
     expect(content.waves.every((w) => w.groupGapTicks === 30)).toBe(true);
   });
 
@@ -147,7 +148,9 @@ function enemyAt(cs: CombatState, spawnId: number, x: number, y: number, over: P
 const step = (s: DomainState, cs: CombatState) => { const ev: DomainEvent[] = []; stepTick(content, s, cs, ev); return ev; };
 
 describe('R-01 화염 부채꼴', () => {
-  it('각도 차 35°(경계)는 적중, 그 밖은 제외', () => {
+  const HALF = content.cards.get('C04')!.tower!.coneDegrees! / 2;
+  const RANGE = content.cards.get('C04')!.tower!.range;
+  it('각도 차 = 부채꼴 절반(경계)은 적중, 그 밖은 제외', () => {
     const { s, cs } = arena([tower(1, 'C04', [5, 3])]);
     // 목표: 오른쪽 (6,3) — 잔여 거리 가장 짧게 만들기 위해 진행률 부여
     const target = enemyAt(cs, 1, 6, 3, { progress: 0.5 });
@@ -155,9 +158,9 @@ describe('R-01 화염 부채꼴', () => {
     const pos = (e: EnemyRt, x: number, y: number) => { e.cell = [x, y]; e.next = [x, y]; e.progress = 0; };
     const edge = enemyAt(cs, 2, 0, 0); pos(edge, ...ang(17.5));
     // 목표가 (6.5,3)이므로 방향은 0°. 35° 경계, 36° 바깥
-    const at35 = enemyAt(cs, 3, 0, 0); pos(at35, ...ang(35));
-    const at36 = enemyAt(cs, 4, 0, 0); pos(at36, ...ang(36));
-    const far = enemyAt(cs, 5, 0, 0); pos(far, 7.01, 3);
+    const at35 = enemyAt(cs, 3, 0, 0); pos(at35, ...ang(HALF));
+    const at36 = enemyAt(cs, 4, 0, 0); pos(at36, ...ang(HALF + 1));
+    const far = enemyAt(cs, 5, 0, 0); pos(far, 5 + RANGE + 0.01, 3);
     step(s, cs);
     expect(target.hp).toBe(29);
     expect(edge.hp).toBe(29);
