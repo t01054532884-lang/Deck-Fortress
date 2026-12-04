@@ -66,7 +66,8 @@ export interface Game {
 export interface SaveData { schemaVersion: number; contentVersion: string; [k: string]: unknown }
 
 export interface GameFactory {
-  newGame(seed: number): Game;
+  /** deckId: 시작 덱 id(예: 'starter-default', 'starter-dense'). 생략하면 기본 덱. */
+  newGame(seed: number, deckId?: string): Game;
   restore(save: SaveData): Game;
 }
 
