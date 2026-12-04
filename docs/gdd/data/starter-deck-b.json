@@ -1,0 +1,34 @@
+{
+  "id": "starter-dense",
+  "name": "밀집형 시험 덱 (G1 비교용)",
+  "cards": [
+    {
+      "cardId": "C01",
+      "count": 2
+    },
+    {
+      "cardId": "C02",
+      "count": 2
+    },
+    {
+      "cardId": "C03",
+      "count": 2
+    },
+    {
+      "cardId": "C04",
+      "count": 2
+    },
+    {
+      "cardId": "C05",
+      "count": 2
+    },
+    {
+      "cardId": "C06",
+      "count": 1
+    },
+    {
+      "cardId": "C08",
+      "count": 1
+    }
+  ]
+}

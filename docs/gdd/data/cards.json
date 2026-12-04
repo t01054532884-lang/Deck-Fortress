@@ -125,7 +125,8 @@
       "physical",
       "area"
     ],
-    "rarity": "기본"
+    "rarity": "기본",
+    "impactDelay": 0.4
   },
   {
     "id": "C06",
@@ -169,7 +170,8 @@
       "tactic",
       "heal"
     ],
-    "rarity": "기본"
+    "rarity": "기본",
+    "heal": 4
   },
   {
     "id": "C08",
@@ -185,7 +187,8 @@
       "tactic",
       "draw"
     ],
-    "rarity": "기본"
+    "rarity": "기본",
+    "draw": 2
   },
   {
     "id": "C09",
