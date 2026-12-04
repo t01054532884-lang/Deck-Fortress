@@ -11,6 +11,7 @@ export { createGameFactory, DeckFortressGame, type GameOptions, type DeckFortres
 export { REASON_TEXT, REJECT_REASONS, reasonText, type ReasonCode } from './reasons';
 export { SaveError, SCHEMA_VERSION, type SaveErrorCode, type DeckFortressSave, type CheckpointType } from './save';
 export { rotateFootprint } from './grid';
+export { TelemetryRecorder, instrumentGame, TELEMETRY_SCHEMA_VERSION, type TelemetryContext, type TelemetryRecord } from './telemetry';
 export { defaultContent, checkDeck } from '../content';
 
 /** 기본 콘텐츠(docs/gdd/data)로 만든 팩토리(8웨이브). */
