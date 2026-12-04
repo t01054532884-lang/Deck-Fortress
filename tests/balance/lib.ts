@@ -139,7 +139,8 @@ export function evaluate(r: ExperimentResult): Criterion[] {
     { id: 'lossWave', label: '패배의 70%+가 W6~W8', pass: totalLoss > 0 && lateLoss / totalLoss >= 0.7, detail: totalLoss ? `${lateLoss}/${totalLoss} = ${pct(lateLoss / totalLoss)}` : '패배 없음' },
     { id: 'hp', label: '승리 시 남은 HP 평균 8~15', pass: all((m) => m.wonHpAvg !== null && m.wonHpAvg >= 8 && m.wonHpAvg <= 15), detail: list((m) => (m.wonHpAvg === null ? '-' : f1(m.wonHpAvg))) },
     { id: 'early', label: 'W1·W2 누출 ≤2.5', pass: all((m) => m.leaksPerWave[0]! <= 2.5 && m.leaksPerWave[1]! <= 2.5), detail: list((m) => `${f1(m.leaksPerWave[0]!)}/${f1(m.leaksPerWave[1]!)}`) },
-    { id: 'mortar', label: '박격 피해 비중 ≤50%', pass: all((m) => (m.tower.C05?.share ?? 0) <= 0.5), detail: list((m) => pct(m.tower.C05?.share ?? 0)) },
+    // 관리자팀 지침(12-06): 밀집형 덱(박격포 2장 콘셉트)은 ≤55%, 기본 덱 ≤50%
+    { id: 'mortar', label: '박격 피해 비중 ≤50%(밀집형 ≤55%)', pass: all((m) => (m.tower.C05?.share ?? 0) <= (m.deckId === 'starter-dense' ? 0.55 : 0.5)), detail: list((m) => pct(m.tower.C05?.share ?? 0)) },
     { id: 'eff', label: '화염·박격 보급당 효율 = 화살의 0.8~1.3배', pass: all((m) => ['C04', 'C05'].every((id) => !m.tower[id] || (ratio(m, id) >= 0.8 && ratio(m, id) <= 1.3))), detail: list((m) => `화염 ${f2(ratio(m, 'C04'))}·박격 ${f2(ratio(m, 'C05'))}`) },
     { id: 'hand', label: '손패 불능 0', pass: all((m) => m.firstNoAttack === 0 && m.zeroPlayable === 0), detail: list((m) => `${m.firstNoAttack}/${m.zeroPlayable}`) },
     { id: 'alive', label: '동시 적 ≤60(QA-036)', pass: all((m) => m.maxAlive <= 60), detail: `최대 ${Math.max(...c.map((m) => m.maxAlive))}` },

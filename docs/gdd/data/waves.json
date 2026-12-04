@@ -4,30 +4,30 @@
     "groups": [
       [
         "E01",
-        8,
-        0.9
+        6,
+        1.2
       ]
     ],
     "intro": "일반 적과 첫 경로 확인",
     "supplyIncome": 6,
     "groupGapSeconds": 1.5,
     "rewardAfter": "none",
-    "count": 8
+    "count": 6
   },
   {
     "wave": 2,
     "groups": [
       [
         "E01",
-        12,
-        0.65
+        11,
+        0.8
       ]
     ],
     "intro": "무리 처리",
     "supplyIncome": 6,
     "groupGapSeconds": 1.5,
     "rewardAfter": "P1 only: choose one of three cards or skip",
-    "count": 12
+    "count": 11
   },
   {
     "wave": 3,
@@ -49,12 +49,12 @@
     "groups": [
       [
         "E03",
-        3,
+        4,
         1.4
       ],
       [
         "E01",
-        8,
+        12,
         0.7
       ]
     ],
@@ -62,14 +62,14 @@
     "supplyIncome": 7,
     "groupGapSeconds": 1.5,
     "rewardAfter": "none",
-    "count": 11
+    "count": 16
   },
   {
     "wave": 5,
     "groups": [
       [
         "E01",
-        20,
+        50,
         0.4
       ]
     ],
@@ -77,19 +77,19 @@
     "supplyIncome": 7,
     "groupGapSeconds": 1.5,
     "rewardAfter": "P1 only: choose one of three cards or skip",
-    "count": 20
+    "count": 50
   },
   {
     "wave": 6,
     "groups": [
       [
         "E02",
-        12,
+        30,
         0.5
       ],
       [
         "E03",
-        4,
+        10,
         1
       ]
     ],
@@ -97,19 +97,19 @@
     "supplyIncome": 7,
     "groupGapSeconds": 1.5,
     "rewardAfter": "none",
-    "count": 16
+    "count": 40
   },
   {
     "wave": 7,
     "groups": [
       [
         "E03",
-        7,
+        17,
         0.9
       ],
       [
         "E01",
-        12,
+        30,
         0.4
       ]
     ],
@@ -117,24 +117,24 @@
     "supplyIncome": 8,
     "groupGapSeconds": 1.5,
     "rewardAfter": "none",
-    "count": 19
+    "count": 47
   },
   {
     "wave": 8,
     "groups": [
       [
         "E02",
-        12,
+        30,
         0.45
       ],
       [
         "E03",
-        8,
+        20,
         0.8
       ],
       [
         "E01",
-        12,
+        30,
         0.4
       ]
     ],
@@ -142,6 +142,6 @@
     "supplyIncome": 8,
     "groupGapSeconds": 1.5,
     "rewardAfter": "none",
-    "count": 32
+    "count": 80
   }
 ]

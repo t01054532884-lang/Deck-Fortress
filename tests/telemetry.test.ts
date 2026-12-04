@@ -30,7 +30,7 @@ describe('플레이테스트 로그(telemetry)', () => {
     expect(kinds).toContain('wave_end');
     expect(kinds.at(-1)).toBe('prep_start'); // 웨이브 2 준비
     for (const r of records) {
-      expect(r).toMatchObject({ runId: 'run-test', build: '0.1.0+test', contentVersion: 'prototype-001', platform: 'headless', t: ctx.now() });
+      expect(r).toMatchObject({ runId: 'run-test', build: '0.1.0+test', contentVersion: content.contentVersion, platform: 'headless', t: ctx.now() });
       expect(typeof r.wave).toBe('number');
     }
     // 개인정보 필드 없음
@@ -57,7 +57,7 @@ describe('플레이테스트 로그(telemetry)', () => {
     expect(td).toHaveLength(1);
     expect(Number(td[0]!.effectiveDamage)).toBeGreaterThan(0);
     // 유효 피해 합 + 누출 적 남은 체력 ≈ 적 총 체력(8×32)과 모순 없음
-    expect(Number(td[0]!.effectiveDamage)).toBeLessThanOrEqual(8 * 32);
+    expect(Number(td[0]!.effectiveDamage)).toBeLessThanOrEqual(content.waves[0]!.count * content.enemies.get('E01')!.hp);
     const leaks = records.filter((r) => r.event === 'enemy_leak');
     expect(leaks.length).toBe(end.leaks);
     for (const l of leaks) expect(l.wave).toBe(1);

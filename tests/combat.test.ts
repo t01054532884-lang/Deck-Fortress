@@ -41,21 +41,21 @@ describe('피해 판정', () => {
     const e = enemy(cs, 1, 'E03', [4, 3], [5, 3]);
     const ev = step(s, cs);
     expect(of(ev, 'enemyHit')[0]).toMatchObject({ amount: 5, damageType: 'physical' });
-    expect(e.hp).toBe(115);
+    expect(e.hp).toBe(content.enemies.get('E03')!.hp - 5);
   });
 
   it('QA-023 화염 3 vs 방어 3 → HP 3 감소(방어 미적용)', () => {
     const { s, cs } = arena([tower(1, 'C04', [4, 2])]);
     const e = enemy(cs, 1, 'E03', [4, 3], [5, 3]);
     step(s, cs);
-    expect(e.hp).toBe(117);
+    expect(e.hp).toBe(content.enemies.get('E03')!.hp - 3);
   });
 
   it('물리 최소 피해 1', () => {
     const { s, cs } = arena([tower(1, 'C03', [4, 2])]);
     const e = enemy(cs, 1, 'E03', [4, 3], [5, 3], 0, { armor: 20 });
     step(s, cs);
-    expect(e.hp).toBe(119);
+    expect(e.hp).toBe(content.enemies.get('E03')!.hp - 1);
   });
 
   it('화염 부채꼴: 목표 방향 70° 안만 적중, 반대편 적은 제외', () => {
@@ -96,16 +96,16 @@ describe('피해 판정', () => {
     const { s, cs } = arena([tower(1, 'C05', [5, 1])]);
     const runner = enemy(cs, 1, 'E02', [5, 3], [6, 3]); // 1.8칸/초 → 0.4초에 0.72칸 이동… 반경 1.2 안
     runner.speed = 6; // 0.4초에 2.4칸 이동 → 반경 1.2 밖
-    const sitter = enemy(cs, 2, 'E01', [5, 4], [5, 3], 0, { speed: 0 });
+    const sitter = enemy(cs, 2, 'E01', [5, 4], [5, 3], 0.5, { speed: 0 }); // (5,3.5): 착탄점에서 0.5칸
     const ev = step(s, cs);
     expect(of(ev, 'towerFired')[0]).toMatchObject({ targetSpawnId: 1, x: 5, y: 3 });
     expect(of(ev, 'enemyHit')).toHaveLength(0);
     const hits: DomainEvent[] = [];
-    for (let i = 0; i < 8; i++) hits.push(...step(s, cs));
+    for (let i = 0; i < content.cards.get('C05')!.tower!.impactDelayTicks!; i++) hits.push(...step(s, cs));
     expect(of(hits, 'shellImpact')).toHaveLength(1);
     expect(of(hits, 'enemyHit').map((h) => h.spawnId)).toEqual([2]);
-    expect(sitter.hp).toBe(32 - 16);
-    expect(runner.hp).toBe(20);
+    expect(sitter.hp).toBe(32 - content.cards.get('C05')!.tower!.damage);
+    expect(runner.hp).toBe(content.enemies.get('E02')!.hp);
   });
 
   it('QA-026 사거리 경계 ≤ 판정', () => {
@@ -168,11 +168,15 @@ describe('틱 순서·승패', () => {
     expect(cs.outcome).toBe('defeat');
   });
 
-  it('스폰 예정표: 첫 스폰 1초, 그룹 간격 0.9초', async () => {
+  it('스폰 예정표: 첫 스폰 1초, 그룹 안 간격, 그룹 사이 1.5초(앞 그룹 마지막 스폰 기준)', async () => {
     const { buildSchedule } = await import('../src/sim/combat');
-    expect(buildSchedule(content, 1).map((x) => x.tick)).toEqual([20, 38, 56, 74, 92, 110, 128, 146]);
+    const w1 = content.waves[0]!.groups[0]!;
+    expect(buildSchedule(content, 1).map((x) => x.tick)).toEqual(Array.from({ length: w1.count }, (_, i) => 20 + i * w1.intervalTicks));
     const w4 = buildSchedule(content, 4);
-    // 중갑 3마리(1.4초 간격) → 1.5초 뒤 그림자 시작
-    expect(w4.slice(0, 4).map((x) => [x.tick, x.enemyId])).toEqual([[20, 'E03'], [48, 'E03'], [76, 'E03'], [106, 'E01']]);
+    const [g1, g2] = content.waves[3]!.groups;
+    const lastHeavy = 20 + (g1!.count - 1) * g1!.intervalTicks;
+    expect(w4.slice(0, g1!.count + 1).map((x) => [x.tick, x.enemyId])).toEqual([
+      ...Array.from({ length: g1!.count }, (_, i) => [20 + i * g1!.intervalTicks, g1!.enemyId]), [lastHeavy + 30, g2!.enemyId],
+    ]);
   });
 });

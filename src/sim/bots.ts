@@ -105,6 +105,7 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: Bo
             } else {
               const tw = def.tower!;
               const cover = fireCone && tw.coneDegrees !== undefined ? coneCoverage(cell, tw.range, tw.coneDegrees, p.path) : coverage(cell, tw.range, p.path);
+              if (cover === 0) continue; // 경로를 하나도 못 덮는 칸에는 짓지 않음
               score = cover * 10 + def.cost;
               if (kind === 'focus') score += Math.max(0, 30 - dist(cell, zoneCenter) * 10);
               if (score <= 0) continue;

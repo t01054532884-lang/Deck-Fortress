@@ -90,7 +90,7 @@
     "interval": 0.5,
     "range": 2,
     "damageType": "fire",
-    "coneDegrees": 70,
+    "coneDegrees": 100,
     "effect": "현재 목표 방향의 부채꼴 안 모든 적에게 화염 피해. P0에는 화상 지속 피해 없음.",
     "target": "빈 건설 가능 칸",
     "tags": [
@@ -113,11 +113,11 @@
         0
       ]
     ],
-    "damage": 16,
-    "interval": 2,
+    "damage": 12,
+    "interval": 2.5,
     "range": 4,
     "damageType": "physical",
-    "aoeRadius": 1.2,
+    "aoeRadius": 0.9,
     "effect": "발사 시 고정한 지점에 0.4초 뒤 범위 피해. 최소 사거리 없음.",
     "target": "빈 건설 가능 칸",
     "tags": [
