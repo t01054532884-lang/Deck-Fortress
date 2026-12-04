@@ -4,3 +4,6 @@ release/
 android/app/build/
 *.log
 .DS_Store
+
+# GPT 원본 그림(대용량) — OneDrive에만 보관, 가공본 public/art/만 커밋
+art-src/
