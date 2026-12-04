@@ -8,6 +8,7 @@ import { distAt, nextStep } from '../core/grid';
 import { currentDistance } from '../core/placement';
 
 const EPS = 1e-9;
+const NO_SHELLS: readonly Shell[] = [];
 /** R-01: 타워 중심과의 거리가 이보다 작으면 방향을 정할 수 없으므로 무조건 적중. */
 const OVERLAP_EPS = 1e-3;
 
@@ -67,6 +68,10 @@ export interface CombatState {
 
 const entitySeq = (id: string): number => Number(/(\d+)$/.exec(id)?.[1] ?? 0);
 
+// 핫패스용(배열 할당 없음)
+const posX = (e: EnemyRt) => e.cell[0] + (e.next[0] - e.cell[0]) * e.progress;
+const posY = (e: EnemyRt) => e.cell[1] + (e.next[1] - e.cell[1]) * e.progress;
+
 export const enemyPos = (e: EnemyRt): [number, number] => [
   e.cell[0] + (e.next[0] - e.cell[0]) * e.progress,
   e.cell[1] + (e.next[1] - e.cell[1]) * e.progress,
@@ -118,8 +123,7 @@ function pickTarget(content: Content, cs: CombatState, t: TowerRt): EnemyRt | nu
   let bestRem = Infinity;
   for (const e of cs.enemies) {
     if (!alive(e)) continue;
-    const [x, y] = enemyPos(e);
-    if (dist2(t.cell[0], t.cell[1], x, y) > t.stats.range + EPS) continue;
+    if (dist2(t.cell[0], t.cell[1], posX(e), posY(e)) > t.stats.range + EPS) continue;
     const rem = remainingPath(content, cs, e);
     if (rem < bestRem - EPS || (Math.abs(rem - bestRem) <= EPS && best && e.spawnId < best.spawnId)) {
       best = e;
@@ -157,9 +161,8 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
     const dl = Math.hypot(dx, dy);
     for (const e of cs.enemies) {
       if (!alive(e)) continue;
-      const [ex, ey] = enemyPos(e);
-      const ox = ex - t.cell[0];
-      const oy = ey - t.cell[1];
+      const ox = posX(e) - t.cell[0];
+      const oy = posY(e) - t.cell[1];
       const d = Math.hypot(ox, oy);
       if (d > st.range + EPS) continue;
       if (d >= OVERLAP_EPS && dl >= OVERLAP_EPS && (ox * dx + oy * dy) / (d * dl) < cosHalf - EPS) continue;
@@ -211,29 +214,29 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
     fireTower(content, cs, t, target, events);
     t.cooldownTicks = t.stats.intervalTicks;
   }
-  const due = cs.shells.filter((sh) => sh.impactTick <= cs.tick);
-  cs.shells = cs.shells.filter((sh) => sh.impactTick > cs.tick);
+  const due = cs.shells.some((sh) => sh.impactTick <= cs.tick) ? cs.shells.filter((sh) => sh.impactTick <= cs.tick) : NO_SHELLS;
+  if (due.length) cs.shells = cs.shells.filter((sh) => sh.impactTick > cs.tick);
   for (const sh of due) {
     events.push({ type: 'shellImpact', entityId: sh.entityId, x: sh.x, y: sh.y, radius: sh.radius });
     for (const e of cs.enemies) {
       if (!alive(e)) continue;
-      const [ex, ey] = enemyPos(e);
-      if (dist2(sh.x, sh.y, ex, ey) <= sh.radius + EPS) hit(e, sh.damage, sh.damageType, sh.entityId, events);
+      if (dist2(sh.x, sh.y, posX(e), posY(e)) <= sh.radius + EPS) hit(e, sh.damage, sh.damageType, sh.entityId, events);
     }
   }
 
   // 4. 사망 제거
-  const survivors: EnemyRt[] = [];
+  // 제자리 압축(새 배열 할당 없음, 순서 유지)
+  let keep = 0;
   for (const e of cs.enemies) {
-    if (alive(e)) survivors.push(e);
+    if (alive(e)) cs.enemies[keep++] = e;
     else { cs.killed++; events.push({ type: 'enemyKilled', spawnId: e.spawnId, enemyId: e.enemyId }); }
   }
-  cs.enemies = survivors;
+  cs.enemies.length = keep;
 
   // 5. 이동·기지 도달
   const dt = 1 / cs.hz;
   let leakDamage = 0;
-  const moving: EnemyRt[] = [];
+  keep = 0;
   for (const e of cs.enemies) {
     const slow = e.slowUntilTick > cs.tick ? e.slowAmount : 0;
     let move = e.speed * (1 - slow) * dt;
@@ -251,9 +254,9 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
       leakDamage += e.leak;
       cs.leaked++;
       events.push({ type: 'enemyLeaked', spawnId: e.spawnId, enemyId: e.enemyId, leak: e.leak, tick: cs.tick });
-    } else moving.push(e);
+    } else cs.enemies[keep++] = e;
   }
-  cs.enemies = moving;
+  cs.enemies.length = keep;
 
   // 6. 누출 피해 일괄
   if (leakDamage > 0) {
