@@ -49,7 +49,7 @@ export function drawOpeningHand(content: Content, s: DomainState): string[] {
   return drawn;
 }
 
-export interface PrepStartResult { supplyGained: number; drawn: string[] }
+export interface PrepStartResult { supplyGained: number; carry: number; income: number; drawn: string[] }
 
 /**
  * 준비 시작: 보급 지급(이월 최대 carryMax, 총 상한 totalCap)과 드로우.
@@ -61,12 +61,13 @@ export function prepStart(content: Content, s: DomainState): PrepStartResult | n
   if (!wave) throw new Error(`웨이브 ${s.wave} 데이터 없음`);
   const { carryMax, totalCap } = content.balance.economy;
   const before = s.supply;
-  s.supply = Math.min(totalCap, Math.min(carryMax, s.supply) + wave.supplyIncome);
+  const carry = Math.min(carryMax, s.supply);
+  s.supply = Math.min(totalCap, carry + wave.supplyIncome);
   const drawn = s.wave === 1 ? drawOpeningHand(content, s) : drawCards(content, s, content.balance.deck.handSize);
   s.redrawUsedThisWave = 0;
   s.preparedWave = s.wave;
   s.phase = 'prep';
-  return { supplyGained: s.supply - before, drawn };
+  return { supplyGained: s.supply - before, carry, income: wave.supplyIncome, drawn };
 }
 
 /** 새 전투의 초기 상태(웨이브 1 준비 전). 카드 인스턴스는 card-001… 순서, 뽑기 더미는 시드로 섞음. */

@@ -212,11 +212,11 @@ export class DeckFortressGame implements Game {
     const s = this.s;
     if (cs.outcome === 'defeat') {
       s.phase = 'defeat';
-      events.push({ type: 'defeat', wave: s.wave, killed: cs.killed, leaked: cs.leaked });
+      events.push({ type: 'defeat', wave: s.wave, killed: cs.killed, leaked: cs.leaked, ticks: cs.tick, coreHp: s.coreHp });
       this.checkpoint = null;
       return;
     }
-    events.push({ type: 'waveWon', wave: s.wave, killed: cs.killed, leaked: cs.leaked, coreHp: s.coreHp });
+    events.push({ type: 'waveWon', wave: s.wave, killed: cs.killed, leaked: cs.leaked, coreHp: s.coreHp, ticks: cs.tick });
     // R-02: 준비 단계에 들어갈 때 필드 위 적은 0
     if (cs.enemies.length !== 0) throw new Error('불변 조건 위반: 웨이브 승리 시 남은 적이 있음');
     s.zones.discard.push(...s.zones.pending);
@@ -231,7 +231,7 @@ export class DeckFortressGame implements Game {
     }
     s.wave++;
     const r = prepStart(this.content, s);
-    events.push({ type: 'prepStarted', wave: s.wave, supply: s.supply, supplyGained: r?.supplyGained ?? 0, drawn: r?.drawn ?? [] });
+    events.push({ type: 'prepStarted', wave: s.wave, supply: s.supply, supplyGained: r?.supplyGained ?? 0, carry: r?.carry ?? 0, income: r?.income ?? 0, drawn: r?.drawn ?? [] });
   }
 
   // ── 저장 ──

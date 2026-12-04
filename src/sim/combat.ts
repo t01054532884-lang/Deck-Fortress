@@ -130,10 +130,14 @@ function pickTarget(content: Content, cs: CombatState, t: TowerRt): EnemyRt | nu
 }
 
 /** 피해 적용. 이벤트 amount = 유효 피해(과잉 피해 제외, R-10). */
-function hit(e: EnemyRt, raw: number, type: DamageType, by: string, events: DomainEvent[]) {
+function hit(e: EnemyRt, raw: number, type: DamageType, by: string, events: DomainEvent[]): DomainEvent {
   const before = e.hp;
   applyDamage(e, raw, type);
-  events.push({ type: 'enemyHit', spawnId: e.spawnId, entityId: by, amount: Math.min(before - e.hp, before), damageType: type, hp: e.hp });
+  const dealt = before - e.hp;
+  const amount = Math.min(dealt, before);
+  const ev: DomainEvent = { type: 'enemyHit', spawnId: e.spawnId, entityId: by, amount, overkill: dealt - amount, damageType: type, hp: e.hp };
+  events.push(ev);
+  return ev;
 }
 
 function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyRt, events: DomainEvent[]) {
@@ -163,7 +167,7 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
     }
     return;
   }
-  hit(target, st.damage, st.damageType, t.entityId, events);
+  const hitEv = hit(target, st.damage, st.damageType, t.entityId, events);
   if (st.slow !== undefined && st.slowTicks !== undefined && alive(target)) {
     // 감속 비중첩: 더 강하거나 같은 감속이면 덮어쓰고 만료 갱신
     const amount = st.slow * target.slowMultiplier;
@@ -171,6 +175,7 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
     if (amount >= active - EPS) {
       target.slowAmount = amount;
       target.slowUntilTick = cs.tick + st.slowTicks;
+      hitEv.slowTicks = st.slowTicks;
     }
   }
 }
@@ -245,7 +250,7 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
     if (reached) {
       leakDamage += e.leak;
       cs.leaked++;
-      events.push({ type: 'enemyLeaked', spawnId: e.spawnId, enemyId: e.enemyId, leak: e.leak });
+      events.push({ type: 'enemyLeaked', spawnId: e.spawnId, enemyId: e.enemyId, leak: e.leak, tick: cs.tick });
     } else moving.push(e);
   }
   cs.enemies = moving;
