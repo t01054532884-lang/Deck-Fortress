@@ -1,0 +1,122 @@
+[
+  {
+    "chapter": 1,
+    "id": "brief",
+    "title": "제품 정의와 문서 사용법"
+  },
+  {
+    "chapter": 2,
+    "id": "pillars",
+    "title": "핵심 재미와 차별화"
+  },
+  {
+    "chapter": 3,
+    "id": "scope",
+    "title": "개발 범위: P0 → P1 → P2"
+  },
+  {
+    "chapter": 4,
+    "id": "loop",
+    "title": "게임 흐름과 세션"
+  },
+  {
+    "chapter": 5,
+    "id": "economy",
+    "title": "보급·건설·전투의 기본 규칙"
+  },
+  {
+    "chapter": 6,
+    "id": "deck",
+    "title": "덱 편집과 카드 순환"
+  },
+  {
+    "chapter": 7,
+    "id": "cards",
+    "title": "카드 명세: 기본 8종 + 확장 4종"
+  },
+  {
+    "chapter": 8,
+    "id": "placement",
+    "title": "배치·회전·철거·되돌리기"
+  },
+  {
+    "chapter": 9,
+    "id": "path",
+    "title": "전장과 경로 탐색"
+  },
+  {
+    "chapter": 10,
+    "id": "combat",
+    "title": "공격·상태 효과·승패 판정"
+  },
+  {
+    "chapter": 11,
+    "id": "enemies",
+    "title": "적 유형과 8웨이브 데이터"
+  },
+  {
+    "chapter": 12,
+    "id": "growth",
+    "title": "보상·강화·해금: P1 이후"
+  },
+  {
+    "chapter": 13,
+    "id": "ux",
+    "title": "PC·모바일 UI와 화면 명세"
+  },
+  {
+    "chapter": 14,
+    "id": "art",
+    "title": "아트·사운드 방향과 제작 목록"
+  },
+  {
+    "chapter": 15,
+    "id": "platform",
+    "title": "플랫폼·엔진·수익 모델"
+  },
+  {
+    "chapter": 16,
+    "id": "architecture",
+    "title": "개발 구조와 처리 순서"
+  },
+  {
+    "chapter": 17,
+    "id": "data",
+    "title": "데이터 계약과 파일 목록"
+  },
+  {
+    "chapter": 18,
+    "id": "save",
+    "title": "저장·중단·재개와 오류 복구"
+  },
+  {
+    "chapter": 19,
+    "id": "balance",
+    "title": "밸런스 실험과 관찰 지표"
+  },
+  {
+    "chapter": 20,
+    "id": "qa",
+    "title": "검수 기준과 성능 목표"
+  },
+  {
+    "chapter": 21,
+    "id": "production",
+    "title": "구현 순서와 의사결정 게이트"
+  },
+  {
+    "chapter": 22,
+    "id": "estimate",
+    "title": "시간·비용의 계획 범위"
+  },
+  {
+    "chapter": 23,
+    "id": "decisions",
+    "title": "남은 결정과 개발 요청문"
+  },
+  {
+    "chapter": 24,
+    "id": "sources",
+    "title": "출처·이미지·파일 안내"
+  }
+]

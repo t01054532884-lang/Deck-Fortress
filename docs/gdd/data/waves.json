@@ -1,0 +1,147 @@
+[
+  {
+    "wave": 1,
+    "groups": [
+      [
+        "E01",
+        8,
+        0.9
+      ]
+    ],
+    "intro": "일반 적과 첫 경로 확인",
+    "supplyIncome": 6,
+    "groupGapSeconds": 1.5,
+    "rewardAfter": "none",
+    "count": 8
+  },
+  {
+    "wave": 2,
+    "groups": [
+      [
+        "E01",
+        12,
+        0.65
+      ]
+    ],
+    "intro": "무리 처리",
+    "supplyIncome": 6,
+    "groupGapSeconds": 1.5,
+    "rewardAfter": "P1 only: choose one of three cards or skip",
+    "count": 12
+  },
+  {
+    "wave": 3,
+    "groups": [
+      [
+        "E02",
+        10,
+        0.65
+      ]
+    ],
+    "intro": "빠른 적과 감속의 가치",
+    "supplyIncome": 6,
+    "groupGapSeconds": 1.5,
+    "rewardAfter": "none",
+    "count": 10
+  },
+  {
+    "wave": 4,
+    "groups": [
+      [
+        "E03",
+        3,
+        1.4
+      ],
+      [
+        "E01",
+        8,
+        0.7
+      ]
+    ],
+    "intro": "물리 방어와 속성 대응",
+    "supplyIncome": 7,
+    "groupGapSeconds": 1.5,
+    "rewardAfter": "none",
+    "count": 11
+  },
+  {
+    "wave": 5,
+    "groups": [
+      [
+        "E01",
+        20,
+        0.4
+      ]
+    ],
+    "intro": "범위 공격",
+    "supplyIncome": 7,
+    "groupGapSeconds": 1.5,
+    "rewardAfter": "P1 only: choose one of three cards or skip",
+    "count": 20
+  },
+  {
+    "wave": 6,
+    "groups": [
+      [
+        "E02",
+        12,
+        0.5
+      ],
+      [
+        "E03",
+        4,
+        1
+      ]
+    ],
+    "intro": "속도·체력 혼합",
+    "supplyIncome": 7,
+    "groupGapSeconds": 1.5,
+    "rewardAfter": "none",
+    "count": 16
+  },
+  {
+    "wave": 7,
+    "groups": [
+      [
+        "E03",
+        7,
+        0.9
+      ],
+      [
+        "E01",
+        12,
+        0.4
+      ]
+    ],
+    "intro": "누적 건설 효율",
+    "supplyIncome": 8,
+    "groupGapSeconds": 1.5,
+    "rewardAfter": "none",
+    "count": 19
+  },
+  {
+    "wave": 8,
+    "groups": [
+      [
+        "E02",
+        12,
+        0.45
+      ],
+      [
+        "E03",
+        8,
+        0.8
+      ],
+      [
+        "E01",
+        12,
+        0.4
+      ]
+    ],
+    "intro": "종합 검증 / 프로토타입 최종 웨이브",
+    "supplyIncome": 8,
+    "groupGapSeconds": 1.5,
+    "rewardAfter": "none",
+    "count": 32
+  }
+]

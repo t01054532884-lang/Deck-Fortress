@@ -1,0 +1,38 @@
+{
+  "id": "starter-default",
+  "name": "기본 방어 덱",
+  "cards": [
+    {
+      "cardId": "C01",
+      "count": 3
+    },
+    {
+      "cardId": "C02",
+      "count": 1
+    },
+    {
+      "cardId": "C03",
+      "count": 3
+    },
+    {
+      "cardId": "C04",
+      "count": 1
+    },
+    {
+      "cardId": "C05",
+      "count": 1
+    },
+    {
+      "cardId": "C06",
+      "count": 1
+    },
+    {
+      "cardId": "C07",
+      "count": 1
+    },
+    {
+      "cardId": "C08",
+      "count": 1
+    }
+  ]
+}

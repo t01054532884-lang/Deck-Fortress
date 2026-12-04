@@ -1,0 +1,18 @@
+{
+  "id": "M01",
+  "width": 12,
+  "height": 8,
+  "spawns": [
+    [
+      0,
+      3
+    ]
+  ],
+  "core": [
+    11,
+    3
+  ],
+  "obstacles": [],
+  "buildable": "all cells except spawns and core",
+  "coordinateOrigin": "top-left"
+}

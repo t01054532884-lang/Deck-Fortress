@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": "prototype-001",
+  "checkpointType": "PrepCheckpoint",
+  "encounterId": "M01",
+  "currentWave": 1,
+  "preparedWave": 1,
+  "rewardResolvedWave": 0,
+  "rng": {
+    "algorithm": "chosen-by-implementation",
+    "seed": 12345,
+    "state": "opaque-runtime-state-placeholder"
+  },
+  "core": {
+    "hp": 20,
+    "maxHp": 20,
+    "modifications": 0
+  },
+  "supply": 6,
+  "cardInstances": [
+    {
+      "instanceId": "card-001",
+      "cardId": "C01"
+    },
+    {
+      "instanceId": "card-002",
+      "cardId": "C01"
+    },
+    {
+      "instanceId": "card-003",
+      "cardId": "C01"
+    },
+    {
+      "instanceId": "card-004",
+      "cardId": "C02"
+    },
+    {
+      "instanceId": "card-005",
+      "cardId": "C03"
+    },
+    {
+      "instanceId": "card-006",
+      "cardId": "C03"
+    },
+    {
+      "instanceId": "card-007",
+      "cardId": "C03"
+    },
+    {
+      "instanceId": "card-008",
+      "cardId": "C04"
+    },
+    {
+      "instanceId": "card-009",
+      "cardId": "C05"
+    },
+    {
+      "instanceId": "card-010",
+      "cardId": "C06"
+    },
+    {
+      "instanceId": "card-011",
+      "cardId": "C07"
+    },
+    {
+      "instanceId": "card-012",
+      "cardId": "C08"
+    }
+  ],
+  "zones": {
+    "hand": [
+      "card-005",
+      "card-001",
+      "card-004",
+      "card-008",
+      "card-012"
+    ],
+    "draw": [
+      "card-002",
+      "card-003",
+      "card-006",
+      "card-007",
+      "card-009",
+      "card-010",
+      "card-011"
+    ],
+    "discard": [],
+    "pending": []
+  },
+  "structures": [],
+  "openingMulliganUsed": false,
+  "redrawUsedThisWave": false,
+  "temporaryBuffs": [],
+  "undoStack": [],
+  "note": "Illustrative checkpoint after first draw. RNG state is a placeholder; not a directly loadable production save."
+}

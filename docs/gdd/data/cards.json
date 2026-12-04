@@ -1,0 +1,264 @@
+[
+  {
+    "id": "C01",
+    "name": "방벽",
+    "type": "건설",
+    "cost": 1,
+    "phase": "P0",
+    "copies": 3,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "effect": "1칸을 점유해 적 경로를 변경한다.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "wall"
+    ],
+    "rarity": "기본"
+  },
+  {
+    "id": "C02",
+    "name": "ㄴ자 방벽",
+    "type": "건설",
+    "cost": 2,
+    "phase": "P0",
+    "copies": 1,
+    "footprint": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "effect": "ㄴ자 3칸을 점유한다. 90도 회전 가능.",
+    "target": "모든 점유 칸이 비어 있는 위치",
+    "tags": [
+      "wall",
+      "rotate"
+    ],
+    "rarity": "기본"
+  },
+  {
+    "id": "C03",
+    "name": "화살탑",
+    "type": "타워",
+    "cost": 2,
+    "phase": "P0",
+    "copies": 3,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "damage": 8,
+    "interval": 0.75,
+    "range": 3.5,
+    "damageType": "physical",
+    "effect": "단일 적에게 물리 피해. 기본 공격 수단.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "tower",
+      "physical"
+    ],
+    "rarity": "기본"
+  },
+  {
+    "id": "C04",
+    "name": "화염탑",
+    "type": "타워",
+    "cost": 3,
+    "phase": "P0",
+    "copies": 1,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "damage": 3,
+    "interval": 0.5,
+    "range": 2,
+    "damageType": "fire",
+    "coneDegrees": 70,
+    "effect": "현재 목표 방향의 부채꼴 안 모든 적에게 화염 피해. P0에는 화상 지속 피해 없음.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "tower",
+      "fire",
+      "area"
+    ],
+    "rarity": "기본"
+  },
+  {
+    "id": "C05",
+    "name": "박격포",
+    "type": "타워",
+    "cost": 4,
+    "phase": "P0",
+    "copies": 1,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "damage": 16,
+    "interval": 2,
+    "range": 4,
+    "damageType": "physical",
+    "aoeRadius": 1.2,
+    "effect": "발사 시 고정한 지점에 0.4초 뒤 범위 피해. 최소 사거리 없음.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "tower",
+      "physical",
+      "area"
+    ],
+    "rarity": "기본"
+  },
+  {
+    "id": "C06",
+    "name": "서리탑",
+    "type": "타워",
+    "cost": 3,
+    "phase": "P0",
+    "copies": 1,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "damage": 4,
+    "interval": 1,
+    "range": 3,
+    "damageType": "cold",
+    "slow": 0.25,
+    "slowSeconds": 2,
+    "effect": "단일 적에게 냉기 피해와 2초 동안 25% 감속. 보스 감속량은 절반.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "tower",
+      "cold",
+      "slow"
+    ],
+    "rarity": "기본"
+  },
+  {
+    "id": "C07",
+    "name": "수리",
+    "type": "전술",
+    "cost": 2,
+    "phase": "P0",
+    "copies": 1,
+    "footprint": [],
+    "effect": "기지 체력 4 회복. 최대 체력 초과 불가. 체력이 가득 차면 사용 불가.",
+    "target": "기지",
+    "tags": [
+      "tactic",
+      "heal"
+    ],
+    "rarity": "기본"
+  },
+  {
+    "id": "C08",
+    "name": "재정비",
+    "type": "전술",
+    "cost": 1,
+    "phase": "P0",
+    "copies": 1,
+    "footprint": [],
+    "effect": "손패의 다른 카드 1장을 이번 웨이브 보류 더미로 보내고 2장 뽑는다. 웨이브당 1회.",
+    "target": "다른 손패 카드 1장",
+    "tags": [
+      "tactic",
+      "draw"
+    ],
+    "rarity": "기본"
+  },
+  {
+    "id": "C09",
+    "name": "발전기",
+    "type": "지원",
+    "cost": 2,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "effect": "상하좌우로 직접 인접한 공격 타워의 공격 간격 ×0.85. 동일 효과 중첩 불가, 지원 건물에는 효과 없음.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "support",
+      "adjacent"
+    ],
+    "rarity": "일반"
+  },
+  {
+    "id": "C10",
+    "name": "증폭기",
+    "type": "지원",
+    "cost": 2,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "effect": "상하좌우로 직접 인접한 공격 타워의 사거리 +0.5칸. 동일 효과 중첩 불가.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "support",
+      "adjacent"
+    ],
+    "rarity": "일반"
+  },
+  {
+    "id": "C11",
+    "name": "과부하",
+    "type": "전술",
+    "cost": 1,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [],
+    "effect": "공격 타워 1기의 피해 ×1.5, 다음 전투의 첫 10초 동안만 적용. 타워당 웨이브 1회.",
+    "target": "배치된 공격 타워",
+    "tags": [
+      "tactic",
+      "buff"
+    ],
+    "rarity": "일반"
+  },
+  {
+    "id": "C12",
+    "name": "방어 개조",
+    "type": "전술",
+    "cost": 2,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [],
+    "effect": "기지 최대 체력 +2, 현재 체력 +2. 한 전투에서 최대 3회. 최대치에서 사용 불가.",
+    "target": "기지",
+    "tags": [
+      "tactic",
+      "core"
+    ],
+    "rarity": "일반"
+  }
+]

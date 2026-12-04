@@ -1,0 +1,57 @@
+[
+  {
+    "id": "E01",
+    "name": "그림자",
+    "phase": "P0",
+    "hp": 32,
+    "speed": 1.1,
+    "armor": 0,
+    "leak": 1,
+    "slowMultiplier": 1,
+    "role": "일반 무리 / 기준 적"
+  },
+  {
+    "id": "E02",
+    "name": "질주체",
+    "phase": "P0",
+    "hp": 20,
+    "speed": 1.8,
+    "armor": 0,
+    "leak": 1,
+    "slowMultiplier": 1,
+    "role": "빠른 적 / 짧은 경로의 약점 노출"
+  },
+  {
+    "id": "E03",
+    "name": "중갑체",
+    "phase": "P0",
+    "hp": 120,
+    "speed": 0.65,
+    "armor": 3,
+    "leak": 2,
+    "slowMultiplier": 1,
+    "role": "물리 방어 / 화염·냉기 대응 확인"
+  },
+  {
+    "id": "E04",
+    "name": "방패체",
+    "phase": "P2",
+    "hp": 80,
+    "speed": 0.9,
+    "armor": 1,
+    "leak": 2,
+    "slowMultiplier": 1,
+    "role": "아트 탐색용. 방향 방어 규칙 미확정, 초기 구현 제외"
+  },
+  {
+    "id": "E05",
+    "name": "고대 공성체",
+    "phase": "P2",
+    "hp": 900,
+    "speed": 0.5,
+    "armor": 2,
+    "leak": 20,
+    "slowMultiplier": 0.5,
+    "role": "보스. 공격 패턴 미확정, P0/P1 등장 제외"
+  }
+]

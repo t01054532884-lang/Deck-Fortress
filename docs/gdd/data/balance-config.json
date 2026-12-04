@@ -1,0 +1,134 @@
+{
+  "version": "0.1",
+  "contentVersion": "prototype-001",
+  "coordinateOrigin": "top-left",
+  "board": {
+    "width": 12,
+    "height": 8,
+    "spawn": [
+      0,
+      3
+    ],
+    "core": [
+      11,
+      3
+    ],
+    "neighborOrder": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        -1
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        -1,
+        0
+      ]
+    ]
+  },
+  "core": {
+    "maxHp": 20,
+    "startHp": 20
+  },
+  "deck": {
+    "min": 12,
+    "max": 18,
+    "maxCopies": 3,
+    "minAttackCards": 4,
+    "minConstructionCards": 2,
+    "maxTactics": 4,
+    "handSize": 5,
+    "handLimit": 7,
+    "openingAttackGuarantee": true,
+    "openingMulliganLimit": 2,
+    "keepOpeningLastAttack": true,
+    "redrawUsesPerWave": 1,
+    "playedCardsToPendingUntilWaveEnd": true
+  },
+  "economy": {
+    "supplyFormula": "min(9,6+floor((wave-1)/3))",
+    "carryMax": 3,
+    "totalCap": 12,
+    "killIncome": 0,
+    "demolitionRefundRatio": 0.5,
+    "upgradesRefunded": false
+  },
+  "construction": {
+    "attackTowerCap": 20,
+    "supportCap": 6,
+    "buildInCombat": false,
+    "lineOfSightBlocking": false,
+    "allStructuresBlockMovement": true
+  },
+  "combat": {
+    "tickHz": 20,
+    "speeds": [
+      1,
+      2
+    ],
+    "firstSpawnDelay": 1,
+    "groupGapSeconds": 1.5,
+    "physicalDamageFormula": "max(1,raw-armor)",
+    "elementalArmorApplies": false,
+    "slowStacks": false,
+    "slowBossMultiplier": 0.5,
+    "targetTieBreaker": "remainingPathDistanceThenSpawnId",
+    "outcomePriority": "defeatBeforeVictory"
+  },
+  "growth": {
+    "phase": "P1",
+    "rewardWaves": [
+      2,
+      5
+    ],
+    "offers": 3,
+    "maxUpgradeLevel": 3,
+    "upgradeCosts": {
+      "2": 2,
+      "3": 3
+    },
+    "damageMultiplierPerLevel": 1.3,
+    "supportIntervalMultiplier": 0.85,
+    "supportRangeBonus": 0.5,
+    "overloadDamageMultiplier": 1.5,
+    "overloadDuration": 10,
+    "coreModificationLimit": 3
+  },
+  "scope": {
+    "P0CardIds": [
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08"
+    ],
+    "P1CardIds": [
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "C09",
+      "C10",
+      "C11",
+      "C12"
+    ],
+    "P0EnemyIds": [
+      "E01",
+      "E02",
+      "E03"
+    ]
+  }
+}
