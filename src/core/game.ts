@@ -18,6 +18,8 @@ const FRACTION_EPS = 1e-9;
 export interface GameOptions {
   /** R-14: 이 웨이브를 이기면 encounterWon. 기본은 콘텐츠 웨이브 수(8). 첫 시제품 빌드는 1. */
   maxWave?: number;
+  /** 밸런스 시뮬레이션 실험 전용(예: 서리탑→화살탑 대체로 같은 카드 4장). 게임 화면에서는 쓰지 않는다. */
+  skipDeckRules?: boolean;
 }
 
 export class DeckFortressGame implements Game {
@@ -34,7 +36,7 @@ export class DeckFortressGame implements Game {
 
   static create(content: Content, seed: number, deck: readonly DeckEntry[] = content.starterDeck, opts: GameOptions = {}): DeckFortressGame {
     const check = checkDeck(content, deck);
-    if (!check.canDepart) throw new Error('출발할 수 없는 덱: ' + check.issues.map((i) => i.message).join(', '));
+    if (!check.canDepart && !opts.skipDeckRules) throw new Error('출발할 수 없는 덱: ' + check.issues.map((i) => i.message).join(', '));
     const maxWave = opts.maxWave ?? content.waves.length;
     if (!Number.isInteger(maxWave) || maxWave < 1 || maxWave > content.waves.length) throw new Error(`maxWave는 1~${content.waves.length}`);
     const s = initialState(content, seed, deck, seedToState(seed), maxWave);
