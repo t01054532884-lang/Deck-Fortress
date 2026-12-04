@@ -106,6 +106,18 @@ export class DeckFortressGame implements Game {
     return out;
   }
 
+  /**
+   * R-05: 이번 준비에서 지은 건물을 없애려면 실행 취소를 몇 번 해야 하는지(1 = 마지막 명령).
+   * 이전 웨이브 건물이거나 없는 건물이면 null. UI는 2 이상이면 "이후 행동 N−1개도 함께 취소됩니다"를 띄운다.
+   */
+  undoStepsToRemove(entityId: string): number | null {
+    if (this.s.phase !== 'prep' || !this.s.structures.some((st) => st.entityId === entityId && st.placedWave >= this.s.wave)) return null;
+    for (let i = this.undoStack.length - 1; i >= 0; i--) {
+      if (!this.undoStack[i]!.structures.some((st) => st.entityId === entityId)) return this.undoStack.length - i;
+    }
+    return null;
+  }
+
   // ── 명령 ──
   execute(cmd: Command): CommandResult {
     if (!cmd || typeof cmd !== 'object' || typeof cmd.commandId !== 'string' || cmd.commandId === '') return { ok: false, reason: 'INVALID_COMMAND' };
@@ -239,7 +251,7 @@ export class DeckFortressGame implements Game {
 }
 
 export interface DeckFortressFactory extends GameFactory {
-  newGame(seed: number): DeckFortressGame;
+  newGame(seed: number, deckId?: string): DeckFortressGame;
   /** 편집한 덱 또는 content.starterDecks의 덱으로 시작. */
   newGameWithDeck(seed: number, deck: readonly DeckEntry[] | string): DeckFortressGame;
   restore(save: SaveData | string): DeckFortressGame;
@@ -254,7 +266,7 @@ export function createGameFactory(content: Content, opts: GameOptions = {}): Dec
     return found.cards;
   };
   return {
-    newGame: (seed) => DeckFortressGame.create(content, seed, content.starterDeck, opts),
+    newGame: (seed, deckId) => DeckFortressGame.create(content, seed, deckId === undefined ? content.starterDeck : deckOf(deckId), opts),
     newGameWithDeck: (seed, deck) => DeckFortressGame.create(content, seed, deckOf(deck), opts),
     restore: (save) => DeckFortressGame.restore(content, save),
   };

@@ -231,3 +231,29 @@ describe('R-14·R-15 첫 시제품·저장 플래그', () => {
     expect(() => gameFactory.restore(save as SaveData)).not.toThrow();
   });
 });
+
+describe('덱 선택·R-05 되돌리기 단계 수', () => {
+  it('newGame(seed, deckId): 생략하면 기본 덱, 없는 덱은 오류', () => {
+    const dense = gameFactory.newGame(8, 'starter-dense');
+    expect(dense.debugState().cards.filter((c) => c.cardId === 'C04')).toHaveLength(2);
+    expect(gameFactory.newGame(8).debugState().cards.filter((c) => c.cardId === 'C04')).toHaveLength(1);
+    expect(() => gameFactory.newGame(8, 'nope')).toThrow(/없는 덱/);
+  });
+
+  it('이번 준비 건물을 없애려면 필요한 실행 취소 횟수', () => {
+    const g = gameFromState((s) => {
+      arrange(s, { hand: [...instancesOf(s, 'C01'), instancesOf(s, 'C03')[0]!] });
+      s.supply = 12;
+      s.openingMulliganUsed = true;
+      s.structures.push({ entityId: 'tower-900', cardId: 'C03', anchor: [9, 0], rotation: 0, cells: [[9, 0]], level: 1, originalBuildCost: 2, placedWave: 0 });
+    });
+    play(g, findInHand(g, 'C03')!, [3, 2]);
+    play(g, findInHand(g, 'C01')!, [5, 5]);
+    play(g, findInHand(g, 'C01')!, [6, 5]);
+    const [tw, w1, w2] = g.view().structures.slice(1).map((s) => s.entityId);
+    expect([g.undoStepsToRemove(tw!), g.undoStepsToRemove(w1!), g.undoStepsToRemove(w2!)]).toEqual([3, 2, 1]);
+    expect(g.undoStepsToRemove('tower-900')).toBeNull();
+    for (let i = 0; i < 3; i++) g.execute({ kind: 'undo', commandId: cid() });
+    expect(g.view().structures.map((s) => s.entityId)).toEqual(['tower-900']);
+  });
+});
