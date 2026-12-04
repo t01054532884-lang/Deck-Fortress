@@ -1,10 +1,10 @@
 // 밸런스 자동 플레이(헤드리스). 수치 변경은 override로만(데이터 파일 그대로). 기본 npm test에서는 건너뛴다.
 // 실행: npm run sim:balance -- [--seeds 50] [--override file.json | --override '{"cards":{"C05":{"damage":12}}}']
-//         [--wave-mult 1.5 [--wave-mult-from 4]] [--replace C06=C03] [--exclude C05] [--no-fire-cone]
+//         [--wave-mult 1.5 [--wave-mult-from 4]] [--replace C06=C03] [--exclude C05] [--no-fire-cone] [--opening tower-first|wall-first] [--towers-first 2]
 //         [--label 이름] [--out reports/x.md] [--json reports/x.json]
 // (scripts/sim-balance.mjs가 인자를 BALANCE_CONFIG 환경 변수로 넘긴다)
 import { describe, expect, it } from 'vitest';
-import { criteriaTable, describeConfig, buildContent, handTable, runExperiment, summaryTable, towerTable, waveTable, type ExperimentConfig } from './lib';
+import { slowTable, criteriaTable, describeConfig, buildContent, handTable, runExperiment, summaryTable, towerTable, waveTable, type ExperimentConfig } from './lib';
 
 const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
 const RUN = import.meta.env.MODE === 'balance' || !!env.BALANCE;
@@ -32,6 +32,9 @@ ${waveTable(r)}
 
 ## 타워별 유효 피해
 ${towerTable(r, content)}
+
+## 감속 기여(A-4)
+${slowTable(r)}
 
 ## 손패 불능
 ${handTable(r)}

@@ -27,6 +27,13 @@ for (let i = 0; i < args.length; i++) {
     case '--replace': { const [from, to] = next().split('='); cfg.replace = { ...(cfg.replace ?? {}), [from]: to }; break; }
     case '--exclude': cfg.exclude = [...(cfg.exclude ?? []), next()]; break;
     case '--no-fire-cone': cfg.fireCone = false; break;
+    case '--towers-first': cfg.towersFirstUntilWave = Number(next()); break;
+    case '--opening': {
+      const v = next();
+      if (v !== 'tower-first' && v !== 'wall-first') throw new Error('--opening은 tower-first 또는 wall-first');
+      cfg.towersFirstUntilWave = v === 'tower-first' ? 1 : 0;
+      break;
+    }
     case '--bots': cfg.bots = next().split(','); break;
     case '--decks': cfg.decks = next().split(','); break;
     default: throw new Error(`알 수 없는 옵션 ${a}`);

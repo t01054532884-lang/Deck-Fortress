@@ -134,12 +134,14 @@ function pickTarget(content: Content, cs: CombatState, t: TowerRt): EnemyRt | nu
 }
 
 /** 피해 적용. 이벤트 amount = 유효 피해(과잉 피해 제외, R-10). */
-function hit(e: EnemyRt, raw: number, type: DamageType, by: string, events: DomainEvent[]): DomainEvent {
+function hit(e: EnemyRt, raw: number, type: DamageType, by: string, events: DomainEvent[], tick: number): DomainEvent {
   const before = e.hp;
+  const slowed = e.slowAmount > 0 && e.slowUntilTick > tick;
   applyDamage(e, raw, type);
   const dealt = before - e.hp;
   const amount = Math.min(dealt, before);
   const ev: DomainEvent = { type: 'enemyHit', spawnId: e.spawnId, entityId: by, amount, overkill: dealt - amount, damageType: type, hp: e.hp };
+  if (slowed) ev.slowed = true;
   events.push(ev);
   return ev;
 }
@@ -166,11 +168,11 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
       const d = Math.hypot(ox, oy);
       if (d > st.range + EPS) continue;
       if (d >= OVERLAP_EPS && dl >= OVERLAP_EPS && (ox * dx + oy * dy) / (d * dl) < cosHalf - EPS) continue;
-      hit(e, st.damage, st.damageType, t.entityId, events);
+      hit(e, st.damage, st.damageType, t.entityId, events, cs.tick);
     }
     return;
   }
-  const hitEv = hit(target, st.damage, st.damageType, t.entityId, events);
+  const hitEv = hit(target, st.damage, st.damageType, t.entityId, events, cs.tick);
   if (st.slow !== undefined && st.slowTicks !== undefined && alive(target)) {
     // 감속 비중첩: 더 강하거나 같은 감속이면 덮어쓰고 만료 갱신
     const amount = st.slow * target.slowMultiplier;
@@ -220,7 +222,7 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
     events.push({ type: 'shellImpact', entityId: sh.entityId, x: sh.x, y: sh.y, radius: sh.radius });
     for (const e of cs.enemies) {
       if (!alive(e)) continue;
-      if (dist2(sh.x, sh.y, posX(e), posY(e)) <= sh.radius + EPS) hit(e, sh.damage, sh.damageType, sh.entityId, events);
+      if (dist2(sh.x, sh.y, posX(e), posY(e)) <= sh.radius + EPS) hit(e, sh.damage, sh.damageType, sh.entityId, events, cs.tick);
     }
   }
 
