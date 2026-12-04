@@ -309,7 +309,7 @@ Item E-0X, file <파일명>. Transparent background, 512x512. A single soft game
 
 `<분류>` = `towers/`(화살·화염·박격·서리·지원 2) · `structures/`(방벽·기지·입구) · `tiles/` · `enemies/` · `cards/`(카드 일러스트) · `icons/` · `brand/`(앱 아이콘·타이틀·심볼) · `fx/`
 
-- `art-src/`는 게임 빌드에 들어가지 않는 원본 보관용. 원본이 너무 크면(장당 수 MB) 저장소 밖 보관 후 경로만 기록해도 된다 — 관리자팀 판단.
+- **확정(관리자팀, 2026-12-06)**: `art-src/gpt/<묶음>/` 원본은 **git에 넣지 않고 OneDrive에만 보관**한다. 커밋하는 것은 가공본 `public/art/<분류>/`와 `public/art/CREDITS.json`뿐이다.
 - `CREDITS.json` 항목(기획서 14장 "공급처·라이선스·AI 생성 여부 기록"): `{ "file": "towers/tower_arrow.png", "source": "GPT 이미지", "aiGenerated": true, "date": "YYYY-MM-DD", "prompt": "이 문서의 항목 번호(A-01)", "edited": "축소·잘라내기" }`. Steam 콘텐츠 설문의 AI 생성 콘텐츠 공개에 그대로 쓴다.
 - 도형 → 그림 교체는 파일명이 카드·적 ID와 1:1이라 코드 수정 없이 매핑 표(2팀)만 바꾸면 되도록 하는 것을 권장.
 
