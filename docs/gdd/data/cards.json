@@ -145,9 +145,9 @@
     "interval": 1,
     "range": 3,
     "damageType": "cold",
-    "slow": 0.25,
-    "slowSeconds": 2,
-    "effect": "단일 적에게 냉기 피해와 2초 동안 25% 감속. 보스 감속량은 절반.",
+    "slow": 0.3,
+    "slowSeconds": 2.5,
+    "effect": "단일 적에게 냉기 피해와 2.5초 동안 30% 감속. 보스 감속량은 절반.",
     "target": "빈 건설 가능 칸",
     "tags": [
       "tower",

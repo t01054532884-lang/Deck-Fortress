@@ -32,7 +32,7 @@ export interface TelemetryRecord {
   [field: string]: unknown;
 }
 
-interface TowerAgg { entityId: string; cardId: string; effectiveDamage: number; overkill: number; hits: number; areaHitsMax: number; slowTicks: number }
+interface TowerAgg { entityId: string; cardId: string; effectiveDamage: number; overkill: number; hits: number; areaHitsMax: number; slowTicks: number; damageToSlowed: number }
 
 /** 텔레메트리가 읽는 게임 기능(DeckFortressGame이 만족). */
 type ObservedGame = Pick<DeckFortressGame, 'view' | 'debugCombat' | 'debugState'>;
@@ -188,6 +188,7 @@ export class TelemetryRecorder {
           const id = String(e.entityId);
           const t = this.tower(id);
           t.effectiveDamage += Number(e.amount);
+          if (e.slowed) t.damageToSlowed += Number(e.amount);
           t.overkill += Number(e.overkill ?? 0);
           t.hits++;
           if (e.slowTicks) t.slowTicks += Number(e.slowTicks);
@@ -213,9 +214,9 @@ export class TelemetryRecorder {
           this.speedTicks[speed === 2 ? '2' : '1'] += Math.max(0, endTick - tickBefore);
           tickBefore = endTick;
           for (const t of this.towers.values()) {
-            const { entityId, cardId, effectiveDamage, overkill, hits, areaHitsMax, slowTicks } = t;
+            const { entityId, cardId, effectiveDamage, overkill, hits, areaHitsMax, slowTicks, damageToSlowed } = t;
             this.out.push(this.record(game, 'tower_damage', Number(e.wave), endTick, {
-              entityId, cardId, effectiveDamage, overkill, hits, areaHitsMax, slowSeconds: slowTicks / this.content.balance.combat.tickHz,
+              entityId, cardId, effectiveDamage, overkill, hits, areaHitsMax, slowSeconds: slowTicks / this.content.balance.combat.tickHz, damageToSlowed,
             }));
           }
           this.out.push(this.record(game, 'wave_end', Number(e.wave), endTick, {
@@ -250,7 +251,7 @@ export class TelemetryRecorder {
 
   private tower(entityId: string, cardId = ''): TowerAgg {
     let t = this.towers.get(entityId);
-    if (!t) this.towers.set(entityId, (t = { entityId, cardId, effectiveDamage: 0, overkill: 0, hits: 0, areaHitsMax: 0, slowTicks: 0 }));
+    if (!t) this.towers.set(entityId, (t = { entityId, cardId, effectiveDamage: 0, overkill: 0, hits: 0, areaHitsMax: 0, slowTicks: 0, damageToSlowed: 0 }));
     if (cardId && !t.cardId) t.cardId = cardId;
     return t;
   }

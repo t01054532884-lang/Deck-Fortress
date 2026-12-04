@@ -50,6 +50,8 @@ export function coneCoverage(cell: Cell, range: number, coneDegrees: number, pat
 export interface BotOptions {
   /** M-3 화염탑 부채꼴 배치 규칙(기본 true). false면 001과 같은 단순 덮는 칸 수. */
   fireCone?: boolean;
+  /** 이 웨이브까지는 공격 타워를 먼저 짓고, 남는 보급으로만 방벽(기본 0 = 항상 방벽 먼저). */
+  towersFirstUntilWave?: number;
 }
 
 const inZone = (path: readonly Cell[], center: Cell) => path.filter((p) => dist(p, center) <= KILLZONE_RADIUS + 1e-9).length;
@@ -60,6 +62,7 @@ interface Option { instanceId: string; cell: Cell; rotation: Rotation; score: nu
 export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: BotOptions = {}): void {
   const fireCone = opts.fireCone ?? true;
   const v0 = game.view();
+  const towersFirst = v0.wave <= (opts.towersFirstUntilWave ?? 0);
   const zoneCenter = v0.path[Math.floor(v0.path.length / 2)] ?? v0.board.core;
 
   for (let guard = 0; guard < 30; guard++) {
@@ -101,7 +104,7 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: Bo
             if (def.kind === 'construction') {
               const gain = kind === 'maze' ? p.path.length - pathLen : inZone(p.path, zoneCenter) - zoneNow;
               if (gain <= 0) continue;
-              score = 1000 + gain * 10 - def.cost; // 경로 이득이 있을 때만, 타워보다 먼저
+              score = (towersFirst ? -1000 : 1000) + gain * 10 - def.cost; // 경로 이득이 있을 때만. 기본은 타워보다 먼저, towersFirst면 타워 뒤
             } else {
               const tw = def.tower!;
               const cover = fireCone && tw.coneDegrees !== undefined ? coneCoverage(cell, tw.range, tw.coneDegrees, p.path) : coverage(cell, tw.range, p.path);

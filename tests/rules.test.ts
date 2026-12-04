@@ -41,7 +41,7 @@ describe('콘텐츠(데이터 필드·덱 B·R-03·R-08)', () => {
 
   it('R-08 모든 시간 값이 정수 틱으로 변환된다', () => {
     expect(content.cards.get('C03')!.tower!.intervalTicks).toBe(15);
-    expect(content.cards.get('C06')!.tower!.slowTicks).toBe(40);
+    expect(content.cards.get('C06')!.tower!.slowTicks).toBe(Math.round(content.cards.get('C06')!.tower!.slowSeconds! * 20));
     expect(content.balance.combat.firstSpawnDelayTicks).toBe(20);
     for (const w of content.waves) for (const g of w.groups) expect(g.intervalTicks).toBe(Math.round(g.interval * 20));
     expect(content.cards.get('C05')!.tower!.intervalTicks).toBe(Math.round(content.cards.get('C05')!.tower!.interval * 20));
