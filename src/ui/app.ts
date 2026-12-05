@@ -11,6 +11,7 @@ import { canRotate, cardInfo, enemyName, enemyRole, needsCell, needsHandTarget }
 const SAVE_KEY = 'run';
 const LOG_KEY = 'telemetry';
 const PREFS_KEY = 'prefs';
+const MUL_LIMIT = defaultContent().balance.deck.openingMulliganLimit;
 const LOG_MAX_LINES = 20000;
 export const VERSION = `0.0.2-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
 let cmdSeq = 0;
@@ -49,7 +50,11 @@ export class GameApp {
   private logLines: string[] = [];
   private logDirty = false;
   private enemyPos = new Map<number, [number, number]>();
-  private prefs: { tutorialDone: boolean } = { tutorialDone: false };
+  /** 첫 손패 교체(R-04): mulOpen = 아직 제안 중, mulSel = 교체 고르는 중이면 고른 카드 */
+  private mulOpen = false;
+  private mulSel: string[] | null = null;
+  /** tutorialDone: true면 다음 새 게임에 안내 끔. shapeMode: true면 도형 모드(G1 비교용). */
+  private prefs: { tutorialDone: boolean; shapeMode: boolean } = { tutorialDone: false, shapeMode: false };
   private tutBox = h('div', { cls: 'tutbox' });
   private tutKey = '';
   private hadTutorial = false;
@@ -91,6 +96,7 @@ export class GameApp {
           this.logLines = s.split('\n').filter((l) => { try { const o: unknown = JSON.parse(l); return !!o && typeof o === 'object'; } catch { return false; } });
       } catch { this.logLines = []; }
     }
+    this.renderer.artMode = !this.prefs.shapeMode;
     await this.showTitle();
   }
 
@@ -110,9 +116,30 @@ export class GameApp {
       h('p', { textContent: '덱 구성 × 공간 설계 × 자동 전투 — P0 시제품' }),
       cont, fresh,
       h('button', { textContent: '첫 플레이 안내로 새 게임', onclick: () => has ? this.confirm('안내를 켜고 새 게임을 시작합니다. 현재 진행이 사라집니다.', '새 게임 시작', () => this.newGame(true)) : this.newGame(true) }),
-      h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
+      h('div', { cls: 'btnrow2' },
+        h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
+        h('button', { textContent: '설정', onclick: () => this.showSettings() })),
       h('div', { cls: 'meta', textContent: `버전 ${VERSION} · 콘텐츠 ${defaultContent().contentVersion} · ${this.platform.kind} · 저장: ${where}` }),
     ));
+  }
+
+  /** 설정: 그림/도형 모드, 첫 플레이 안내 켜기·끄기. 바로 저장. */
+  private showSettings(): void {
+    const row = (label: string, on: boolean, a: string, b: string, set: (v: boolean) => void) => {
+      const ba = h('button', { cls: on ? 'primary' : '', textContent: a, onclick: () => { set(true); this.savePrefs(); this.showSettings(); } });
+      const bb = h('button', { cls: on ? '' : 'primary', textContent: b, onclick: () => { set(false); this.savePrefs(); this.showSettings(); } });
+      return h('div', { cls: 'setrow' }, h('span', { textContent: label }), h('div', { cls: 'btnrow2' }, ba, bb));
+    };
+    this.showOverlay(h('div', { cls: 'dialog' },
+      h('h2', { textContent: '설정' }),
+      row('전장 표시', !this.prefs.shapeMode, '그림 모드', '도형 모드', (v) => { this.prefs.shapeMode = !v; this.renderer.artMode = v; }),
+      row('첫 플레이 안내(다음 새 게임)', !this.prefs.tutorialDone, '켜기', '끄기', (v) => { this.prefs.tutorialDone = !v; }),
+      h('div', { cls: 'meta', textContent: 'PC: 게임 중 G 키로 그림/도형 모드 전환' }),
+      h('button', { textContent: '닫기', onclick: () => void this.showTitle() })));
+  }
+
+  private savePrefs(): void {
+    void this.platform.saveText(PREFS_KEY, JSON.stringify(this.prefs)).catch(() => undefined);
   }
 
   private showCorrupt(code: string, backup: string | null): void {
@@ -168,6 +195,7 @@ export class GameApp {
         this.showCorrupt(code, b.status === 'ok' ? b.text : null));
       return;
     }
+    this.mulOpen = !/"openingMulliganUsed":true/.test(text); // 저장에 사용 기록이 있으면 제안 안 함
     this.afterLoad(save.checkpointType === 'CombatStartCheckpoint');
   }
 
@@ -175,11 +203,13 @@ export class GameApp {
     const seed = (Date.now() & 0x7fffffff) >>> 0;
     this.log = this.newLog();
     this.game = instrumentGame((tutorial ? this.tutorialFactory : this.factory).newGame(seed), this.log, { seed });
+    this.mulOpen = true;
     void this.save();
     this.afterLoad(false);
   }
 
   private afterLoad(combatCheckpoint: boolean): void {
+    this.mulSel = null;
     this.hideOverlay();
     this.clearSel();
     this.fx = [];
@@ -237,6 +267,7 @@ export class GameApp {
     else if (k === 'z' && (e.ctrlKey || e.metaKey)) this.undo();
     else if (k === ' ') { e.preventDefault(); this.spaceAction(); }
     else if (k === 'enter') this.confirmPlay();
+    else if (k === 'g' && !e.ctrlKey) { this.prefs.shapeMode = !this.prefs.shapeMode; this.renderer.artMode = !this.prefs.shapeMode; this.savePrefs(); this.toast(this.prefs.shapeMode ? '도형 모드' : '그림 모드'); }
     else return;
     e.preventDefault();
   }
@@ -268,7 +299,7 @@ export class GameApp {
     if (!this.view || this.overlay) return;
     const { width, height, core } = this.view.board;
     const cell = this.renderer.cellAt(e.clientX, e.clientY, width, height);
-    if (!cell || this.view.phase !== 'prep') return;
+    if (!cell || this.view.phase !== 'prep' || this.mulSel) return;
     if (!this.sel) { this.inspect(cell); return; }
     if (!needsCell(this.sel.cardId)) {
       if (this.sel.cardId === 'C07' && cell[0] === core[0] && cell[1] === core[1]) this.cand = cell;
@@ -297,6 +328,14 @@ export class GameApp {
 
   private selectCard(inst: string, cardId: string): void {
     if (this.view?.phase !== 'prep') return;
+    if (this.mulSel) { // 교체할 카드 고르기
+      const i = this.mulSel.indexOf(inst);
+      if (i >= 0) this.mulSel.splice(i, 1);
+      else if (this.mulSel.length < MUL_LIMIT) this.mulSel.push(inst);
+      else this.toast(`최대 ${MUL_LIMIT}장까지 고를 수 있습니다`);
+      this.hudKey = '';
+      return;
+    }
     // 재정비 대상 선택 중이면 다른 카드를 대상으로
     if (this.sel && needsHandTarget(this.sel.cardId) && inst !== this.sel.inst) {
       this.handTarget = this.handTarget === inst ? null : inst;
@@ -361,6 +400,7 @@ export class GameApp {
       ...(this.handTarget ? { targetCardInstanceId: this.handTarget } : {}),
     });
     if (!res.ok) { this.toast(`사용 실패: ${R(res.reason)}`); this.updateGhost(); return; }
+    this.mulOpen = false; // 다른 명령 뒤에는 교체 불가(R-04)
     // 성공 이벤트를 받은 뒤에만 설치 연출(이벤트 이름에 의존하지 않고 결과 view의 새 건물로 판단)
     const before = new Set(this.view?.structures.map((s) => s.entityId));
     this.handleEvents(res.events);
@@ -369,6 +409,36 @@ export class GameApp {
     const now = performance.now();
     for (const st of this.view!.structures) if (!before.has(st.entityId))
       for (const c of st.cells) this.fx.push({ kind: 'place', a: [c[0], c[1]], t: now, dur: 450, color: STRUCT_STYLE[st.cardId]?.color ?? '#fff' });
+    void this.save();
+  }
+
+  /** 교체 버튼을 보일지: 웨이브 1 준비, 다른 행동 전, 안내 중이 아닐 때 */
+  private mulOffered(): boolean {
+    const v = this.view;
+    return !!v && this.mulOpen && v.phase === 'prep' && v.wave === 1 && !v.tutorial && v.structures.length === 0 && !v.canUndo;
+  }
+
+  private startMulligan(): void {
+    this.clearSel();
+    this.mulSel = [];
+    this.hudKey = '';
+  }
+
+  private doMulligan(): void {
+    if (!this.game || !this.mulSel?.length) return;
+    const ids = [...this.mulSel];
+    const res = this.game.execute({ kind: 'mulligan', commandId: newId(), cardInstanceIds: ids });
+    if (!res.ok) {
+      this.toast(`교체 불가: ${R(res.reason)}`);
+      if (res.reason === 'MULLIGAN_UNAVAILABLE') { this.mulOpen = false; this.mulSel = null; }
+      this.hudKey = '';
+      return;
+    }
+    this.mulOpen = false;
+    this.mulSel = null;
+    this.handleEvents(res.events);
+    this.refresh();
+    this.toast(`${ids.length}장 교체했습니다`);
     void this.save();
   }
 
@@ -385,6 +455,8 @@ export class GameApp {
     if (!this.game || this.view?.phase !== 'prep') return;
     const res = this.game.execute({ kind: 'startCombat', commandId: newId() });
     if (!res.ok) { this.toast(`시작 불가: ${R(res.reason)}`); return; }
+    this.mulOpen = false;
+    this.mulSel = null;
     this.clearSel();
     this.userPaused = false;
     this.refresh();
@@ -425,7 +497,7 @@ export class GameApp {
     }
     this.fx = this.fx.filter((f) => t - f.t < f.dur);
     if (this.view) this.renderHud(); // 키 캐시로 바뀐 경우에만 다시 그림
-    if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07', this.view.tutorial?.highlight.cells ?? []);
+    if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07', this.view.tutorial?.highlight.cells ?? [], this.sel && this.cand && needsCell(this.sel.cardId) ? this.cand : null);
     requestAnimationFrame((n) => this.frame(n));
   }
 
@@ -511,7 +583,7 @@ export class GameApp {
   private markTutorialDone(): void {
     if (this.prefs.tutorialDone) return;
     this.prefs.tutorialDone = true;
-    void this.platform.saveText(PREFS_KEY, JSON.stringify(this.prefs)).catch(() => undefined);
+    this.savePrefs();
   }
 
   /** 첫 플레이 안내: 전장 위 비차단 상자(팝업 최대 2개, 알겠어요·건너뛰기). */
@@ -583,7 +655,7 @@ export class GameApp {
 
   private renderHud(): void {
     const v = this.view!;
-    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length]);
+    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen]);
     if (key === this.hudKey) return;
     const first = this.hudKey === '';
     this.hudKey = key;
@@ -610,8 +682,14 @@ export class GameApp {
     if (prep) for (const n of v.nextWave) next.append(h('div', { textContent: `${enemyName(n.enemyId)} ×${n.count} · ${enemyRole(n.enemyId)}` }));
     else next.append(h('div', { textContent: `전장의 적 ${v.enemies.length}` }));
 
-    const selBox = h('div', { cls: 'sel' });
-    if (this.sel) {
+    const selBox = h('div', { cls: this.mulSel || (!this.sel && this.mulOffered()) ? 'sel mul' : 'sel' });
+    if (this.mulSel) {
+      selBox.append(h('div', { cls: 'name', textContent: '첫 손패 교체 (무료, 한 번)' }),
+        h('div', { cls: 'hint', textContent: `바꿀 카드를 1~${MUL_LIMIT}장 탭하세요. 공격 타워 1장은 남겨야 합니다.` }),
+        h('div', { cls: 'btnrow2' },
+          h('button', { textContent: '그만두기', onclick: () => { this.mulSel = null; this.hudKey = ''; } }),
+          h('button', { cls: 'primary', textContent: `교체 (${this.mulSel.length}장)`, disabled: !this.mulSel.length, onclick: () => this.doMulligan() })));
+    } else if (this.sel) {
       const ci = cardInfo(this.sel.cardId);
       selBox.append(h('div', { cls: 'name', textContent: `${ci.name} · 보급 ${ci.cost}` }), h('div', { textContent: ci.effect }));
       if (ci.damage) selBox.append(h('div', { cls: 'hint', textContent: `피해 ${ci.damage} / ${ci.interval}초 · 사거리 ${ci.range}칸` }));
@@ -628,6 +706,7 @@ export class GameApp {
     } else {
       selBox.append(h('div', { cls: 'hint', textContent: prep ? '① 카드 탭 → ② 칸 탭 → ③ 확정' : '전투 중에는 건설할 수 없습니다.' }));
       if (this.notice) selBox.append(h('div', { textContent: this.notice }));
+      if (this.mulOffered()) selBox.append(h('button', { cls: 'small mulbtn', textContent: `첫 손패 교체 (최대 ${MUL_LIMIT}장)`, onclick: () => this.startMulligan() }));
     }
 
     const rotBtn = h('button', { textContent: '회전 (R)', disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() });
@@ -638,7 +717,7 @@ export class GameApp {
     this.side.replaceChildren(
       h('h3', { cls: 'nextH', textContent: prep ? '다음 적' : '적' }), next,
       h('h3', { textContent: '선택' }), selBox,
-      ...(prep ? [h('div', { cls: 'btnrow' }, cancelBtn, rotBtn, undoSmall, okBtn), undoBtn] : []),
+      ...(prep && !this.mulSel ? [h('div', { cls: 'btnrow' }, cancelBtn, rotBtn, undoSmall, okBtn), undoBtn] : []),
       h('div', { cls: 'hint', textContent: 'PC: R 회전 · Esc 취소 · Ctrl+Z 실행 취소 · Space 시작/일시정지 · Enter 확정' }),
     );
 
@@ -649,6 +728,7 @@ export class GameApp {
         const cls = ['card'];
         if (this.sel?.inst === c.instanceId) cls.push('sel-card');
         if (this.handTarget === c.instanceId) cls.push('target-card');
+        if (this.mulSel?.includes(c.instanceId)) cls.push('mul-card');
         if (!c.playable) cls.push('unplayable');
         if (hl?.cardInstanceIds.includes(c.instanceId)) cls.push('tut-hl');
         const b = h('button', { cls: cls.join(' '), onclick: () => this.selectCard(c.instanceId, c.cardId) },

@@ -1,0 +1,96 @@
+{
+  "note": "게임 그림 출처. 원본은 저장소 밖(art-src/gpt)에 보관.",
+  "files": [
+    {
+      "file": "art/towers/tower_arrow.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "tower_arrow.png (1254×1254, 아래 여백 6.2%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/towers/tower_fire.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "tower_fire.png (1254×1254, 아래 여백 6.8%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/towers/tower_mortar.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "tower_mortar.png (1254×1254, 아래 여백 8.5%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/towers/tower_frost.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "tower_frost.png (1254×1254, 아래 여백 6.6%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/walls/wall_block_a.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "wall_block_a.png (1254×1254, 아래 여백 11.1%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/walls/wall_block_b.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "wall_block_b.png (1254×1254, 아래 여백 11.7%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/base/core_beacon.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "core_beacon.png (1254×1254, 아래 여백 12.8%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/base/spawn_gate.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "spawn_gate.png (1254×1254, 아래 여백 13.9%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/enemies/enemy_shadow.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "enemy_shadow.png (1254×1254, 아래 여백 7.7%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/enemies/enemy_runner.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "enemy_runner.png (1254×1254, 아래 여백 13.7%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/enemies/enemy_armored.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "enemy_armored.png (1254×1254, 아래 여백 11.3%)",
+      "changes": "투명 여백 잘라냄 → 256×256 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 8px·가로 중앙에 맞춤"
+    },
+    {
+      "file": "art/tiles/tile_ground_a.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "tile_ground_a.png (1254×1254)",
+      "changes": "192×192 축소(lanczos3), 알파 제거"
+    },
+    {
+      "file": "art/tiles/tile_ground_b.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "tile_ground_b.png (1254×1254)",
+      "changes": "192×192 축소(lanczos3), 알파 제거"
+    }
+  ]
+}

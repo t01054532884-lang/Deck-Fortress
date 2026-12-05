@@ -1,5 +1,8 @@
-// 전장 캔버스 렌더(P0 대체재: 도형·색·문자). 상태는 GameView만 읽는다.
+// 전장 캔버스 렌더. 상태는 GameView만 읽는다.
+// 그림 모드(기본, 묶음 A 스프라이트)와 도형 모드(도형·색·문자, G1 비교용)를 artMode로 바꾼다.
+// 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
 import type { Cell, GameView, PlacementPreview } from '../core/api';
+import { ArtSet, CARD_ART, ENEMY_ART } from './art';
 
 export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string }
 
@@ -24,6 +27,17 @@ export class BoardRenderer {
   private ox = 0;
   private oy = 0;
   private dpr = 1;
+  /** true = 그림 모드, false = 도형 모드 */
+  artMode = true;
+  private art: ArtSet | null = null;
+  /** 적 좌우 방향(왼쪽 이동 시 그림 반전) */
+  private facing = new Map<number, { x: number; dir: 1 | -1 }>();
+
+  private arts(): ArtSet | null {
+    if (!this.artMode) return null;
+    if (!this.art) this.art = new ArtSet();
+    return this.art;
+  }
 
   resize(w: number, h: number, cols: number, rows: number): void {
     this.dpr = window.devicePixelRatio || 1;
@@ -45,30 +59,36 @@ export class BoardRenderer {
     return x >= 0 && y >= 0 && x < cols && y < rows ? [x, y] : null;
   }
 
-  draw(v: GameView, ghost: PlacementPreview | null, fx: Fx[], now: number, coreSelected: boolean, hlCells: readonly Cell[] = []): void {
+  /** 칸이 이 크기(CSS px)보다 작으면 고른 칸 주변을 확대해 보여 준다(기획서 13장 '선택 확대경'). */
+  magnifyBelow = 46;
+
+  draw(v: GameView, ghost: PlacementPreview | null, fx: Fx[], now: number, coreSelected: boolean, hlCells: readonly Cell[] = [], focus: Cell | null = null): void {
     const c = this.ctx;
     const s = this.cell;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.canvas.width, this.canvas.height);
     const { width: W, height: H, spawn, core } = v.board;
-    // 격자
+    const art = this.arts();
+    const tiles = art?.tiles.filter((t) => t.complete && t.naturalWidth) ?? [];
+    // 바닥: 그림 모드는 타일 a/b를 칸 좌표 해시로 섞음, 도형 모드는 체커
     for (let y = 0; y < H; y++)
       for (let x = 0; x < W; x++) {
-        c.fillStyle = (x + y) % 2 ? '#1d2430' : '#1a202b';
-        c.fillRect(this.ox + x * s, this.oy + y * s, s, s);
+        if (tiles.length === 2) c.drawImage(tiles[hash2(x, y) & 1]!, x * s, y * s, s, s);
+        else { c.fillStyle = (x + y) % 2 ? '#1d2430' : '#1a202b'; c.fillRect(this.ox + x * s, this.oy + y * s, s, s); }
       }
-    c.strokeStyle = '#2a3342';
+    c.strokeStyle = tiles.length ? 'rgba(10,30,20,0.28)' : '#2a3342';
     c.lineWidth = 1;
     for (let x = 0; x <= W; x++) { c.beginPath(); c.moveTo(x * s + 0.5, 0); c.lineTo(x * s + 0.5, H * s); c.stroke(); }
     for (let y = 0; y <= H; y++) { c.beginPath(); c.moveTo(0, y * s + 0.5); c.lineTo(W * s, y * s + 0.5); c.stroke(); }
 
     // 입구 / 기지
-    this.label(spawn, '#7a2323', 'IN', '#ffb3b3');
-    this.label(core, coreSelected ? '#2b5ea8' : '#1d3f73', 'CORE', '#cfe3ff');
-    c.fillStyle = '#cfe3ff';
-    c.font = `${Math.max(10, s * 0.24)}px system-ui`;
-    c.textAlign = 'center';
-    c.fillText(`${Math.ceil(v.coreHp)}/${v.coreMaxHp}`, (core[0] + 0.5) * s, (core[1] + 0.9) * s);
+    if (art?.get('spawn_gate') && art.get('core_beacon')) {
+      c.fillStyle = 'rgba(122,35,35,0.35)'; c.fillRect(spawn[0] * s, spawn[1] * s, s, s);
+      c.fillStyle = coreSelected ? 'rgba(80,150,255,0.55)' : 'rgba(29,63,115,0.35)'; c.fillRect(core[0] * s, core[1] * s, s, s);
+    } else {
+      this.label(spawn, '#7a2323', 'IN', '#ffb3b3');
+      this.label(core, coreSelected ? '#2b5ea8' : '#1d3f73', 'CORE', '#cfe3ff');
+    }
 
     // 경로: 현재(금색 실선) + 미리보기(다르면 점선)
     const previewPath = ghost && ghost.valid ? ghost.path : null;
@@ -76,10 +96,28 @@ export class BoardRenderer {
     this.path(v.path, changed ? 'rgba(242,193,78,0.35)' : '#f2c14e', false);
     if (changed && previewPath) this.path(previewPath, '#ffe08a', true);
 
-    // 건물
-    for (const st of v.structures) {
-      const style = STRUCT_STYLE[st.cardId] ?? { color: '#888', glyph: '?', shape: 'square' as const };
-      for (const cell of st.cells) this.shape(cell, style.color, style.shape, style.glyph, 1);
+    // 건물(그림 모드: 아래 줄이 앞에 오도록 y 순서로, 입구·기지 포함)
+    if (art?.get('core_beacon')) {
+      const items: { cell: Cell; name: string }[] = [{ cell: spawn, name: 'spawn_gate' }, { cell: core, name: 'core_beacon' }];
+      for (const st of v.structures) for (const cell of st.cells)
+        items.push({ cell, name: CARD_ART[st.cardId] ?? ((cell[0] + cell[1]) & 1 ? 'wall_block_b' : 'wall_block_a') });
+      items.sort((a, b) => a.cell[1] - b.cell[1] || a.cell[0] - b.cell[0]);
+      for (const it of items) art.draw(c, it.name, (it.cell[0] + 0.5) * s, (it.cell[1] + 0.92) * s, s);
+      // 기지 체력(그림 위 글자)
+      const t = `${Math.ceil(v.coreHp)}/${v.coreMaxHp}`;
+      c.font = `bold ${Math.max(10, s * 0.26)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const tw = c.measureText(t).width + 8, tx = (core[0] + 0.5) * s, ty = (core[1] + 1) * s - Math.max(7, s * 0.16);
+      c.fillStyle = 'rgba(10,14,22,0.75)'; c.fillRect(tx - tw / 2, ty - Math.max(7, s * 0.15), tw, Math.max(14, s * 0.3));
+      c.fillStyle = v.coreHp < v.coreMaxHp * 0.3 ? '#ff8080' : '#ffe6a8'; c.fillText(t, tx, ty); c.textBaseline = 'alphabetic';
+    } else {
+      c.fillStyle = '#cfe3ff';
+      c.font = `${Math.max(10, s * 0.24)}px system-ui`;
+      c.textAlign = 'center';
+      c.fillText(`${Math.ceil(v.coreHp)}/${v.coreMaxHp}`, (core[0] + 0.5) * s, (core[1] + 0.9) * s);
+      for (const st of v.structures) {
+        const style = STRUCT_STYLE[st.cardId] ?? { color: '#888', glyph: '?', shape: 'square' as const };
+        for (const cell of st.cells) this.shape(cell, style.color, style.shape, style.glyph, 1);
+      }
     }
 
     // 첫 플레이 안내 강조 칸(점멸 테두리)
@@ -122,19 +160,38 @@ export class BoardRenderer {
     }
 
     // 적
-    for (const e of v.enemies) {
+    const seen = new Set<number>();
+    const crowd = v.enemies.length > 12; // 몰리면 적을 조금 투명하게(경로·타워 가독성)
+    const enemies = art ? [...v.enemies].sort((a, b) => a.y - b.y) : v.enemies;
+    for (const e of enemies) {
+      seen.add(e.spawnId);
       const st = ENEMY_STYLE[e.enemyId] ?? { color: '#fff', r: 0.25, glyph: '' };
-      const px = (e.x + 0.5) * s, py = (e.y + 0.5) * s, r = st.r * s;
-      c.fillStyle = st.color;
-      c.beginPath(); c.arc(px, py, r, 0, Math.PI * 2); c.fill();
-      if (e.slowed) { c.strokeStyle = '#6fe3ff'; c.lineWidth = 3; c.stroke(); }
-      if (st.glyph) { c.fillStyle = '#111'; c.font = `bold ${r}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(st.glyph, px, py); c.textBaseline = 'alphabetic'; }
+      const px = (e.x + 0.5) * s, py = (e.y + 0.5) * s;
+      let r = st.r * s, top = py - r;
+      const name = art ? ENEMY_ART[e.enemyId] : undefined;
+      if (art && name && art.get(name)) {
+        const f = this.facing.get(e.spawnId);
+        const dir: 1 | -1 = !f ? 1 : e.x < f.x - 1e-4 ? -1 : e.x > f.x + 1e-4 ? 1 : f.dir;
+        this.facing.set(e.spawnId, { x: e.x, dir });
+        const bob = Math.abs(Math.sin(now / 140 + e.spawnId)) * s * 0.04; // 걷기 대신 통통 튀기
+        if (e.slowed) { c.fillStyle = 'rgba(111,227,255,0.45)'; c.beginPath(); c.ellipse(px, py + s * 0.24, s * 0.3, s * 0.1, 0, 0, Math.PI * 2); c.fill(); }
+        const d = art.draw(c, name, px, py + s * 0.26 - bob, s, dir < 0, crowd ? 0.82 : 1);
+        if (d) { top = d.top; r = s * 0.3; }
+      } else {
+        c.fillStyle = st.color;
+        c.beginPath(); c.arc(px, py, r, 0, Math.PI * 2); c.fill();
+        if (e.slowed) { c.strokeStyle = '#6fe3ff'; c.lineWidth = 3; c.stroke(); }
+        if (st.glyph) { c.fillStyle = '#111'; c.font = `bold ${r}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(st.glyph, px, py); c.textBaseline = 'alphabetic'; }
+      }
       const w = s * 0.6, hp = Math.max(0, e.hp / e.maxHp);
       if (hp >= 0.999) continue; // 다친 적만 체력바(밀집 시 가독성)
-      c.fillStyle = '#000a'; c.fillRect(px - w / 2, py - r - 7, w, 4);
+      c.fillStyle = '#000a'; c.fillRect(px - w / 2, top - 7, w, 4);
       c.fillStyle = hp > 0.5 ? '#3ecf6e' : hp > 0.25 ? '#f2c14e' : '#ff5a5a';
-      c.fillRect(px - w / 2, py - r - 7, w * hp, 4);
+      c.fillRect(px - w / 2, top - 7, w * hp, 4);
     }
+    if (this.facing.size > seen.size) for (const id of this.facing.keys()) if (!seen.has(id)) this.facing.delete(id);
+    // 적이 경로를 덮어도 길이 보이도록 얇은 경로선을 적 위에 한 번 더(W8 가독성)
+    if (v.enemies.length) this.pathThin(v.path);
 
     // 효과
     for (const f of fx) {
@@ -160,6 +217,28 @@ export class BoardRenderer {
       }
       c.globalAlpha = 1;
     }
+    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost);
+  }
+
+  /** 선택 확대경: 고른 칸 둘레 3×3을 1.8배로, 손가락에 가리지 않게 반대쪽 위 모서리에 그린다. */
+  private magnifier(f: Cell, W: number, H: number, ghost: PlacementPreview | null): void {
+    const c = this.ctx, s = this.cell, d = this.dpr;
+    const span = 3, z = 1.8, box = span * s * z;
+    const sx = Math.min(Math.max(f[0] - 1, 0), W - span), sy = Math.min(Math.max(f[1] - 1, 0), H - span);
+    const left = f[0] >= W / 2; // 고른 칸 반대편
+    const bx = left ? 6 : W * s - box - 6, by = 6;
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.imageSmoothingEnabled = true;
+    c.fillStyle = '#000'; c.globalAlpha = 0.5; c.fillRect((bx + 3) * d, (by + 3) * d, box * d, box * d); c.globalAlpha = 1;
+    c.drawImage(this.canvas, sx * s * d, sy * s * d, span * s * d, span * s * d, bx * d, by * d, box * d, box * d);
+    c.restore();
+    c.strokeStyle = ghost ? (ghost.valid ? '#3ecf6e' : '#ff5a5a') : '#fff'; c.lineWidth = 3;
+    c.strokeRect(bx, by, box, box);
+    c.fillStyle = 'rgba(10,14,22,0.8)'; c.fillRect(bx, by + box - 18, box, 18);
+    c.fillStyle = '#fff'; c.font = 'bold 12px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(ghost ? (ghost.valid ? `✓ 설치 가능 (${f[0]},${f[1]})` : `⊘ 설치 불가 (${f[0]},${f[1]})`) : `(${f[0]},${f[1]})`, bx + box / 2, by + box - 9);
+    c.textBaseline = 'alphabetic';
   }
 
   private label(cell: Cell, bg: string, text: string, fg: string): void {
@@ -196,9 +275,24 @@ export class BoardRenderer {
     c.globalAlpha = 1;
   }
 
+  private pathThin(p: Cell[]): void {
+    if (p.length < 2) return;
+    const c = this.ctx, s = this.cell;
+    c.save();
+    c.strokeStyle = 'rgba(242,193,78,0.7)'; c.lineWidth = Math.max(1.5, s * 0.035); c.lineJoin = 'round'; c.setLineDash([s * 0.18, s * 0.14]);
+    c.beginPath();
+    p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s)));
+    c.stroke();
+    c.restore();
+  }
+
   private path(p: Cell[], color: string, dashed: boolean): void {
     if (p.length < 2) return;
     const c = this.ctx, s = this.cell;
+    if (this.art && this.artMode) { // 풀밭 위 대비: 어두운 테두리 먼저
+      c.save(); c.strokeStyle = 'rgba(20,24,30,0.55)'; c.lineWidth = Math.max(5, s * 0.16); c.lineJoin = 'round'; if (dashed) c.setLineDash([8, 6]);
+      c.beginPath(); p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s))); c.stroke(); c.restore();
+    }
     c.strokeStyle = color;
     c.lineWidth = Math.max(3, s * 0.1);
     c.lineJoin = 'round';
@@ -221,6 +315,13 @@ export class BoardRenderer {
       c.fill();
     }
   }
+}
+
+/** 칸 좌표 → 고정 의사난수(타일·방벽 변형 고르기) */
+function hash2(x: number, y: number): number {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
 }
 
 function samePath(a: Cell[], b: Cell[]): boolean {
