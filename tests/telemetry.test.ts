@@ -92,3 +92,24 @@ describe('플레이테스트 로그(telemetry)', () => {
     expect(JSON.parse(text.split('\n')[0]!)).toEqual(r[0]);
   });
 });
+
+describe('instrumentGame 래퍼의 선택 메서드 전달', () => {
+  it('tutorialInput·summary·undoStepsToRemove가 내부 게임과 같은 결과', async () => {
+    const { createGameFactory } = await import('../src/core/game');
+    const f = createGameFactory(content, { tutorial: true });
+    const g = instrumentGame(f.newGame(2026), new TelemetryRecorder(content, ctx), { seed: 2026 });
+    const t0 = g.view().tutorial!;
+    expect(t0.step).toBe('selectCard');
+    expect(t0.popups[0]!.dismissible).toBe(false); // 첫 단계는 닫을 수 없음(의도)
+    const card = t0.highlight.cardInstanceIds[0]!;
+    g.tutorialInput({ kind: 'cardSelected', cardInstanceId: card });
+    expect(g.view().tutorial!.step).toBe('selectCell');
+    expect(g.inner.view().tutorial).toEqual(g.view().tutorial);
+    g.execute({ kind: 'playCard', commandId: 'w1', cardInstanceId: card, cell: [4, 2] });
+    const id = g.view().structures[0]!.entityId;
+    expect(g.undoStepsToRemove(id)).toBe(1);
+    expect(g.summary()).toEqual(g.inner.summary());
+    g.tutorialInput({ kind: 'skip' });
+    expect(g.view().tutorial).toBeUndefined();
+  });
+});

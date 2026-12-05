@@ -7,7 +7,7 @@
 //   …게임은 평소처럼 game.execute/advance/setPaused 사용 → log.drain()으로 레코드를 꺼내 파일에 덧붙인다.
 //   잘못된 칸을 눌렀을 때(미리보기 거절)만 log.previewRejected(game, cardInstanceId, cell, preview.reason).
 //   저장 재개 직후 log.resumeFromCheckpoint(game, save), 앱 중단·복귀는 log.appPause/appResume(game).
-import type { Cell, Command, CommandResult, DomainEvent, Game, GameView, PlacementPreview, Rotation, SaveData } from './api';
+import type { Cell, Command, CommandResult, DomainEvent, Game, GameView, PlacementPreview, Rotation, SaveData, ResultSummary, TutorialInput } from './api';
 import type { Content } from '../content/types';
 import type { DeckFortressGame } from './game';
 
@@ -277,7 +277,7 @@ const cardOfHand = (v: GameView, instanceId: string): string | null => v.hand.fi
 export function instrumentGame(
   game: DeckFortressGame, log: TelemetryRecorder,
   opts: { seed: number; deckId?: string; testerSlot?: string; resumedFrom?: SaveData },
-): Game & { advanceTicks(n: number): DomainEvent[]; inner: DeckFortressGame } {
+): InstrumentedGame {
   if (opts.resumedFrom) log.resumeFromCheckpoint(game, opts.resumedFrom);
   else log.runStart(game, opts);
   return {
@@ -308,5 +308,16 @@ export function instrumentGame(
       if (paused && was === 'combat') log.setPaused(true);
     },
     snapshot: () => game.snapshot(),
+    // 선택 메서드도 그대로 전달(UI가 inner로 우회하지 않게)
+    tutorialInput: (input: TutorialInput): void => game.tutorialInput(input),
+    summary: (): ResultSummary => game.summary(),
+    undoStepsToRemove: (entityId: string): number | null => game.undoStepsToRemove(entityId),
   };
 }
+
+/** instrumentGame 반환형: Game의 선택 메서드까지 모두 구현한다. */
+export type InstrumentedGame = Required<Game> & {
+  advanceTicks(n: number): DomainEvent[];
+  undoStepsToRemove(entityId: string): number | null;
+  inner: DeckFortressGame;
+};
