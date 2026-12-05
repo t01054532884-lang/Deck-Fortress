@@ -59,9 +59,9 @@
     }
     if (!placed) { btn('취소')?.click(); break; }
   }
-  // 실행 취소 한 번 → 다시 배치 확인
+  // 되돌리기 한 번 → 다시 배치 확인
   const before = df.view.structures.length;
-  btn('실행 취소')?.click();
+  btn('되돌리기')?.click();
   await sleep(120);
   log.push({ undo: { before, after: df.view.structures.length, supply: df.view.supply } });
   if (mode === 'prepOnly') { await sleep(300); const v = df.view; log.push({ beforeQuit: { wave: v.wave, phase: v.phase, supply: v.supply, hand: v.hand.map((h) => h.instanceId + ':' + h.cardId), structures: v.structures.map((s) => s.cardId + '@' + s.cells.map((c) => c.join(',')).join('|')), canUndo: v.canUndo } }); return log; } // 준비 중 저장 → 종료 → 재실행 검증용

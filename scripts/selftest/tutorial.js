@@ -28,7 +28,7 @@
     log.push({ afterSkip: tut(), box: !!document.querySelector('.tutbox') });
     return log;
   }
-  // 화살탑 카드 → 칸 → 확정 → 실행 취소 → 다시 설치 → 전투
+  // 화살탑 카드 → 칸 → 확정 → 되돌리기 → 다시 설치 → 전투
   const arrow = () => df.view.hand.find((c) => c.cardId === 'C03');
   const place = async (x, y) => {
     document.querySelector(`button[data-inst="${arrow().instanceId}"]`).click();
@@ -42,7 +42,7 @@
   };
   await place(5, 3);
   log.push({ afterConfirm: tut() });
-  btn('실행 취소').click();
+  btn('되돌리기').click();
   await sleep(150);
   log.push({ afterUndo: tut() });
   await place(5, 3);

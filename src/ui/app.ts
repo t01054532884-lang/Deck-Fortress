@@ -320,7 +320,7 @@ export class GameApp {
     const st = this.view!.structures.find((s) => s.cells.some((c) => c[0] === cell[0] && c[1] === cell[1]));
     if (st) {
       const steps = this.game?.inner.undoStepsToRemove(st.entityId) ?? null;
-      const hint = steps === null ? '' : steps === 1 ? ' · 실행 취소로 없앨 수 있음' : ` · 없애려면 실행 취소 ${steps}번(이후 행동 ${steps - 1}개도 취소)`;
+      const hint = steps === null ? '' : steps === 1 ? ' · 되돌리기로 없앨 수 있음' : ` · 없애려면 되돌리기 ${steps}번(이후 행동 ${steps - 1}개도 취소)`;
       this.notice = `${cardInfo(st.cardId).name} · ${cardInfo(st.cardId).effect}${hint}`;
     } else this.notice = `칸 (${cell[0]},${cell[1]})`;
     this.hudKey = '';
@@ -712,13 +712,13 @@ export class GameApp {
     const rotBtn = h('button', { textContent: '회전 (R)', disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() });
     const cancelBtn = h('button', { textContent: '취소 (Esc)', disabled: !this.sel, onclick: () => this.clearSel() });
     const okBtn = h('button', { cls: 'ok' + hlBtn('confirm'), textContent: '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
-    const undoBtn = h('button', { cls: 'undoWide' + hlBtn('undo'), textContent: '실행 취소 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
-    const undoSmall = h('button', { cls: 'undoInRow' + hlBtn('undo'), textContent: '↶ 취소', title: '실행 취소', disabled: !v.canUndo, onclick: () => this.undo() });
+    const undoBtn = h('button', { cls: 'undoWide' + hlBtn('undo'), textContent: '↶ 되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
+    const undoSmall = h('button', { cls: 'undoInRow' + hlBtn('undo'), textContent: '↶ 되돌리기', title: '되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
     this.side.replaceChildren(
       h('h3', { cls: 'nextH', textContent: prep ? '다음 적' : '적' }), next,
       h('h3', { textContent: '선택' }), selBox,
       ...(prep && !this.mulSel ? [h('div', { cls: 'btnrow' }, cancelBtn, rotBtn, undoSmall, okBtn), undoBtn] : []),
-      h('div', { cls: 'hint', textContent: 'PC: R 회전 · Esc 취소 · Ctrl+Z 실행 취소 · Space 시작/일시정지 · Enter 확정' }),
+      h('div', { cls: 'hint', textContent: 'PC: R 회전 · Esc 취소 · Ctrl+Z 되돌리기 · Space 시작/일시정지 · Enter 확정' }),
     );
 
     const hand = h('div', { cls: 'hand' });

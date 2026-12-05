@@ -116,7 +116,7 @@ button.on { outline: 2px solid var(--gold); }
   .sel.mul > div.btnrow2:not(.name) { display: grid; margin-top: 4px; }
   .sel.mul .mulbtn { display: block; }
   .btnrow { grid-template-columns: repeat(4, 1fr); gap: 4px; }
-  .btnrow button { padding: 0 4px; font-size: .85em; }
+  .btnrow button { padding: 0 4px; font-size: .85em; word-break: keep-all; line-height: 1.15; }
   .undoInRow { display: block; }
   .undoWide { display: none; }
   .handbar { flex-direction: column; padding: 4px; gap: 4px; min-height: 0; }
