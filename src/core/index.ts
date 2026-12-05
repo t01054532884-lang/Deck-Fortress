@@ -11,6 +11,8 @@ export { createGameFactory, DeckFortressGame, type GameOptions, type DeckFortres
 export { REASON_TEXT, REJECT_REASONS, reasonText, type ReasonCode } from './reasons';
 export { SaveError, SCHEMA_VERSION, type SaveErrorCode, type DeckFortressSave, type CheckpointType } from './save';
 export { rotateFootprint } from './grid';
+export { TutorialController, MAX_TUTORIAL_POPUPS, type TutorialState } from './tutorial';
+export { summarize } from './summary';
 export { TelemetryRecorder, instrumentGame, TELEMETRY_SCHEMA_VERSION, type TelemetryContext, type TelemetryRecord } from './telemetry';
 export { defaultContent, checkDeck } from '../content';
 
