@@ -261,13 +261,34 @@ Item C-06, file card_C12_fortify.png. Card illustration for "Fortify Core": new 
 
 | # | 파일명 | 용도 | 크기 |
 |---|---|---|---|
-| D-01 | `app_icon.png` | 앱·창 아이콘(Windows·Android·iOS·토스) | 1024 정사각, 불투명 |
+| D-01 | `app_icon.png` (= 확정본 `app_icon_v2_B.png`) | 앱·창 아이콘(Windows·Android·iOS·토스) | 1024 정사각, 불투명 |
+| D-01w | `app_icon_v2_B_wide.png` | 안드로이드 원형(적응형) 아이콘용, 조금 멀리서 본 버전 | 1024 정사각, 불투명 |
 | D-02 | `title_keyart.png` | 타이틀 화면·스토어 배경 | 1536×1024, 불투명 |
 | D-03 | `logo_mark.png` | 글자 없는 심볼(로고 옆·로딩 화면) | 1024 정사각, 투명 |
 
+### D-01 앱 아이콘 — v2 "카드 성벽" 안 확정 (제작자, 2026-12-06)
+
+- **확정본**: `art-src/gpt/D/app_icon_v2_B.png`(안 B). 2팀이 이 파일을 `app_icon.png`로 넣는다.
+- **1차 안을 버린 이유**: 기지·화살탑·방벽·빈 카드 1장을 늘어놓은 정물이라 **디펜스 게임으로 읽히지 않았다**(제작자 의견: 석기·건설 게임처럼 보임).
+- **v2의 근거**(관리자팀 조사, 구글 플레이 디펜스 상위 아이콘): ① 큰 주인공 하나가 화면을 채움 ② 공격하는 순간 ③ 막아야 할 적이 보임. 카드 게임 아이콘은 펼친 카드를 쓰지만 **카드와 디펜스를 합친 아이콘은 없었고**, 그 빈자리를 노렸다.
+- **요청 방식이 다르다**: 아이콘은 "투명 배경·물체 하나"용인 **0장 공통 스타일 블록을 붙이지 않는다.** 아래 블록만 새 대화창에 붙여 넣는다.
+- 전체 근거·안 A/C·검수 기준 원문: `C:\Users\t0105\deckfortress-hq\art\D-01-앱아이콘-재요청서.md`(관리자팀). 받은 세 안과 프롬프트는 `art-src/gpt/D/`(git 제외)에 보관.
+
 ```
-Item D-01, file app_icon.png. NOT transparent. A bold, simple app icon: the golden-amber beacon on its stone platform in the center, guarded by one slim arrow tower and one wall block, with a single playing card (blank, no text) tilted behind them. Solid teal background with a soft vignette. Very few shapes so it is clear at 48 pixels. Do not round the corners (the platform does that). No text.
+Make an original mobile game app icon for a strategy tower-defense game where you build your defenses by playing cards (working title "Deck Fortress"). 1024x1024, square, fully opaque background, do NOT round the corners (the store does that).
+
+STYLE: polished, hand-painted stylized fantasy like a top-ranked mobile strategy game icon. Bold shapes, strong outlines of light, high contrast, rich saturated colors. It must read instantly at 48 pixels.
+PALETTE: deep teal-to-dark-blue background with a strong radial glow behind the main subject. The player's things are warm gold, amber, bronze and grey stone. Enemies are purple-black with glowing amber eyes. Attack effects are orange-coral.
+RULES: one big main subject that fills about 80% of the frame, slightly overlapping the edges is fine. Dynamic low camera angle, a moment of action, not a still life. No text, letters, numbers or logos. No humans. Do not copy or imitate any existing game's characters, logos or icons (for example Kingdom Rush, Clash Royale, Rush Royale, Bloons, Hearthstone). Friendly-looking monster, not scary or gory.
+
+CONFIRMED DESIGN ("card wall"): A fan of four glowing cards stands upright like a castle wall, their top edges forming battlements. On top of the middle card stands a small stone tower with a golden glowing core crystal, firing an orange fire bolt downward. In the foreground, two round purple-black shadow monsters with glowing amber eyes bounce toward the card wall and are blocked. Strong golden rim light on the cards, dark teal background with a radial glow.
 ```
+
+**D-01w 안드로이드 원형 아이콘용(제작자가 받는 중, 참고 문구)** — 같은 대화창에서 확정본을 첨부하고:
+```
+Same image and same design as the attached icon, but pulled back a little: the whole card wall, tower and both monsters must fit inside the central circle that covers about 66% of the width, with the background glow continuing to the edges. Nothing important outside that circle (Android crops icons to a circle). Same style, colors and lighting. 1024x1024, opaque, no text.
+```
+- 검수: 48px로 줄였을 때 카드·탑·적 중 둘 이상이 알아보이는가 / 원형으로 잘라도 카드 성벽과 적이 남는가.
 ```
 Item D-02, file title_keyart.png. NOT transparent, landscape 3:2. A wide view of a small square-tiled battlefield in a calm teal valley: a winding path made by stone walls, several towers (arrow, fire, mortar, frost), the glowing golden beacon on the right, little shadow creatures entering from a stone arch on the left. Keep the CENTER area calm and low-detail (a logo and buttons will be placed there). Same three-quarter top-down orthographic view. No text, no UI. Inspired by, but not a copy of, any earlier concept image.
 ```
