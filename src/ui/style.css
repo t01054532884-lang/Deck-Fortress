@@ -75,6 +75,24 @@ button.on { outline: 2px solid var(--gold); }
 .toast { position: fixed; left: 50%; top: calc(64px + var(--sat)); transform: translateX(-50%); background: #2b3446; border: 1px solid var(--gold);
   padding: 10px 18px; border-radius: 10px; z-index: 20; pointer-events: none; font-weight: 700; }
 
+/* 첫 플레이 안내(비차단) · 결과 화면 */
+.tutbox { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; z-index: 5; }
+.tutbox[hidden] { display: none; }
+.tutpop { pointer-events: auto; background: rgba(20,40,70,.94); border: 1px solid #6ec8ff; border-radius: 10px; padding: 8px 10px; max-width: 520px; display: flex; gap: 10px; align-items: center; font-size: .92em; box-shadow: 0 4px 16px #0008; }
+.tutskip { pointer-events: auto; opacity: .85; }
+.tut-hl { outline: 3px solid #6ec8ff !important; outline-offset: 2px; animation: tutpulse 1s ease-in-out infinite alternate; }
+@keyframes tutpulse { from { outline-color: rgba(110,200,255,.35); } to { outline-color: rgba(110,200,255,1); } }
+@media (prefers-reduced-motion: reduce) { .tut-hl { animation: none; } }
+.dialog.wide { max-width: 640px; max-height: 92vh; overflow: auto; }
+.dialog .endrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.dialog .endrow button { flex: 1 1 140px; }
+@media (max-height: 560px) { .dialog.wide { padding: 14px 18px; gap: 8px; } .result { gap: 4px; } .result th, .result td { padding: 2px 6px; } }
+.result { display: flex; flex-direction: column; gap: 8px; }
+.result .kv { display: flex; flex-wrap: wrap; gap: 6px 14px; font-weight: 700; }
+.result table { border-collapse: collapse; font-size: .88em; }
+.result th, .result td { padding: 3px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+.result th:first-child, .result td:first-child { text-align: left; }
+
 /* 가로 모바일(낮은 높이): 전장을 세로 전체로, 정보·손패는 오른쪽 열 */
 
 /* 가로 모바일(낮은 높이): 전장을 세로 전체로, 오른쪽 열 = 상태 → 선택·조작 버튼 → 손패 → 전투 시작 */
@@ -99,4 +117,5 @@ button.on { outline: 2px solid var(--gold); }
   .actions { flex-direction: row; min-width: 0; }
   .actions > * { flex: 1; }
   .actions .big { min-height: var(--touch); font-size: 1em; }
+  .tutpop { font-size: .8em; padding: 5px 8px; max-width: 100%; }
 }

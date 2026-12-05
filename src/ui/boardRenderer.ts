@@ -45,7 +45,7 @@ export class BoardRenderer {
     return x >= 0 && y >= 0 && x < cols && y < rows ? [x, y] : null;
   }
 
-  draw(v: GameView, ghost: PlacementPreview | null, fx: Fx[], now: number, coreSelected: boolean): void {
+  draw(v: GameView, ghost: PlacementPreview | null, fx: Fx[], now: number, coreSelected: boolean, hlCells: readonly Cell[] = []): void {
     const c = this.ctx;
     const s = this.cell;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -80,6 +80,14 @@ export class BoardRenderer {
     for (const st of v.structures) {
       const style = STRUCT_STYLE[st.cardId] ?? { color: '#888', glyph: '?', shape: 'square' as const };
       for (const cell of st.cells) this.shape(cell, style.color, style.shape, style.glyph, 1);
+    }
+
+    // 첫 플레이 안내 강조 칸(점멸 테두리)
+    if (hlCells.length) {
+      const c2 = this.ctx; c2.save();
+      c2.strokeStyle = `rgba(110,200,255,${0.45 + 0.45 * Math.abs(Math.sin(now / 300))})`; c2.lineWidth = 3; c2.setLineDash([5, 4]);
+      for (const hc of hlCells) c2.strokeRect(hc[0] * s + 3, hc[1] * s + 3, s - 6, s - 6);
+      c2.restore();
     }
 
     // 설치 고스트
