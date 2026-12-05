@@ -499,7 +499,7 @@ export class GameApp {
     }
     this.fx = this.fx.filter((f) => t - f.t < f.dur);
     if (this.view) this.renderHud(); // 키 캐시로 바뀐 경우에만 다시 그림
-    if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07', this.view.tutorial?.highlight.cells ?? [], this.sel && this.cand && needsCell(this.sel.cardId) ? this.cand : null);
+    if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07', this.view.tutorial?.highlight.cells ?? [], this.sel && this.cand && needsCell(this.sel.cardId) ? this.cand : null, this.sel?.cardId ?? null);
     requestAnimationFrame((n) => this.frame(n));
   }
 

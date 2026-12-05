@@ -31,7 +31,7 @@
   }
   if (window.__DF_MODE === 'magnify') { // 카드 고르고 칸 탭한 상태(확대경)
     const card = df.view.hand.find((c) => c.playable && ['C03', 'C04', 'C05', 'C06', 'C01'].includes(c.cardId));
-    if (card) { document.querySelector(`button[data-inst="${card.instanceId}"]`).click(); await sleep(80); tapCell(5, 5); await sleep(200); }
+    if (card) { document.querySelector(`button[data-inst="${card.instanceId}"]`).click(); await sleep(80); const [cx, cy] = window.__DF_CELL ?? [5, 5]; tapCell(cx, cy); await sleep(200); }
     log.push({ cell: df.renderer.cell, card: card?.cardId });
   }
   if (window.__DF_MODE === 'mulligan') { await sleep(50); btn('첫 손패 교체')?.click(); await sleep(80); document.querySelector('button[data-inst]')?.click(); await sleep(150); }
