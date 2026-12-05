@@ -91,6 +91,125 @@
       "aiGenerated": true,
       "original": "tile_ground_b.png (1254×1254)",
       "changes": "192×192 축소(lanczos3), 알파 제거"
+    },
+    {
+      "file": "art/cards/C01.webp",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "card_C01_wall.png (1254×1254)",
+      "changes": "가운데 기준 1003×752(4:3) 자르기 → 384×288 webp(품질 80)"
+    },
+    {
+      "file": "art/cards/C02.webp",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "card_C02_lwall.png (1254×1254)",
+      "changes": "가운데 기준 1003×752(4:3) 자르기 → 384×288 webp(품질 80)"
+    },
+    {
+      "file": "art/cards/C03.webp",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "card_C03_arrow.png (1254×1254)",
+      "changes": "가운데 기준 1003×752(4:3) 자르기 → 384×288 webp(품질 80)"
+    },
+    {
+      "file": "art/cards/C04.webp",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "card_C04_fire.png (1254×1254)",
+      "changes": "가운데 기준 1003×752(4:3) 자르기 → 384×288 webp(품질 80)"
+    },
+    {
+      "file": "art/cards/C05.webp",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "card_C05_mortar.png (1254×1254)",
+      "changes": "가운데 기준 1003×752(4:3) 자르기 → 384×288 webp(품질 80)"
+    },
+    {
+      "file": "art/cards/C06.webp",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "card_C06_frost.png (1254×1254)",
+      "changes": "가운데 기준 1003×752(4:3) 자르기 → 384×288 webp(품질 80)"
+    },
+    {
+      "file": "art/cards/C07.webp",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "card_C07_repair.png (1254×1254)",
+      "changes": "가운데 기준 1003×752(4:3) 자르기 → 384×288 webp(품질 80)"
+    },
+    {
+      "file": "art/cards/C08.webp",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "card_C08_redraw.png (1254×1254)",
+      "changes": "가운데 기준 1003×752(4:3) 자르기 → 384×288 webp(품질 80)"
+    },
+    {
+      "file": "art/icons/kind_construction.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 1 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "art/icons/kind_tower.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 2 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "art/icons/kind_tactic.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 3 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "art/icons/dmg_physical.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 4 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "art/icons/dmg_fire.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 5 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "art/icons/dmg_cold.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 6 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "art/icons/target_single.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 7 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "art/icons/target_area.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 8 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "art/icons/supply.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "icons_sheet_a.png 칸 9 (1254×1254 시트 3×3)",
+      "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
     }
   ]
 }

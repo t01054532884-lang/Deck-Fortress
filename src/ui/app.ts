@@ -6,7 +6,8 @@ import {
 } from '../core';
 import type { Platform } from '../platform';
 import { BoardRenderer, STRUCT_STYLE, type Fx } from './boardRenderer';
-import { canRotate, cardInfo, enemyName, enemyRole, needsCell, needsHandTarget } from './cardInfo';
+import { canRotate, cardInfo, cardTags, enemyName, enemyRole, needsCell, needsHandTarget } from './cardInfo';
+import { cardArtUrl, iconUrl } from './art';
 
 const SAVE_KEY = 'run';
 const LOG_KEY = 'telemetry';
@@ -614,7 +615,7 @@ export class GameApp {
     if (sum) {
       const pct = (x: number) => `${Math.round(x * 100)}%`;
       const rows = sum.byCard.map((b) => h('tr', {},
-        h('td', { textContent: cardInfo(b.cardId).name }), h('td', { textContent: String(b.towers) }),
+        h('td', { cls: 'rc' }, ...(this.renderer.artMode && cardArtUrl(b.cardId) ? [h('img', { cls: 'rthumb', src: cardArtUrl(b.cardId)!, alt: '' })] : []), h('span', { textContent: cardInfo(b.cardId).name }), tagRow(b.cardId, true)), h('td', { textContent: String(b.towers) }),
         h('td', { textContent: String(Math.round(b.damage)) }), h('td', { textContent: pct(b.share) }),
         h('td', { textContent: b.slowAssist ? String(Math.round(b.slowAssist)) : '-' })));
       const best = sum.towers[0];
@@ -656,7 +657,7 @@ export class GameApp {
 
   private renderHud(): void {
     const v = this.view!;
-    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen]);
+    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen, this.renderer.artMode]);
     if (key === this.hudKey) return;
     const first = this.hudKey === '';
     this.hudKey = key;
@@ -732,8 +733,15 @@ export class GameApp {
         if (this.mulSel?.includes(c.instanceId)) cls.push('mul-card');
         if (!c.playable) cls.push('unplayable');
         if (hl?.cardInstanceIds.includes(c.instanceId)) cls.push('tut-hl');
-        const b = h('button', { cls: cls.join(' '), onclick: () => this.selectCard(c.instanceId, c.cardId) },
-          h('span', { cls: 'cost', textContent: `◆${ci.cost}` }), h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
+        const art = this.renderer.artMode ? cardArtUrl(c.cardId) : undefined;
+        if (art) cls.push('art');
+        const b = art
+          ? h('button', { cls: cls.join(' '), onclick: () => this.selectCard(c.instanceId, c.cardId) },
+            h('span', { cls: 'cost' }, ...iconImg('supply', '보급'), h('b', { textContent: String(ci.cost) })),
+            h('span', { cls: 'cn', textContent: ci.name }), tagRow(c.cardId))
+          : h('button', { cls: cls.join(' '), onclick: () => this.selectCard(c.instanceId, c.cardId) },
+            h('span', { cls: 'cost', textContent: `◆${ci.cost}` }), h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
+        if (art) b.style.backgroundImage = `url("${art}")`;
         if (c.reason) b.append(h('span', { cls: 'cr', textContent: R(c.reason) }));
         b.dataset.inst = c.instanceId;
         hand.append(b);
@@ -767,4 +775,22 @@ export class GameApp {
     document.body.append(t);
     setTimeout(() => t.remove(), 1800);
   }
+}
+
+/** 아이콘 img(없으면 빈 배열). 글자는 옆에 따로 둔다(색·그림만으로 구분 금지). */
+function iconImg(name: string, alt: string): HTMLElement[] {
+  const u = iconUrl(name);
+  return u ? [h('img', { cls: 'ico', src: u, alt })] : [];
+}
+
+/** 카드 종류·속성·범위: 아이콘 + 글자. compact = 결과 표 등 좁은 곳(종류 생략). */
+function tagRow(cardId: string, compact = false): HTMLElement {
+  const row = h('span', { cls: 'tags' });
+  const tags = cardTags(cardId);
+  for (const t of tags) {
+    if (compact && t.kind === 'kind') continue;
+    // 모바일 좁은 카드: 타워는 종류(타워) 대신 속성·범위만(opt = 좁으면 숨김)
+    row.append(h('span', { cls: `tag ${t.kind}${t.kind === 'kind' && tags.length > 1 ? ' opt' : ''}` }, ...iconImg(t.icon, ''), h('span', { textContent: t.label })));
+  }
+  return row;
 }

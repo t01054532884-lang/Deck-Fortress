@@ -98,5 +98,26 @@
       "file": "art/tiles/tile_ground_b.png",
       "kind": "tiles"
     }
+  },
+  "cards": {
+    "C01": "art/cards/C01.webp",
+    "C02": "art/cards/C02.webp",
+    "C03": "art/cards/C03.webp",
+    "C04": "art/cards/C04.webp",
+    "C05": "art/cards/C05.webp",
+    "C06": "art/cards/C06.webp",
+    "C07": "art/cards/C07.webp",
+    "C08": "art/cards/C08.webp"
+  },
+  "icons": {
+    "kind_construction": "art/icons/kind_construction.png",
+    "kind_tower": "art/icons/kind_tower.png",
+    "kind_tactic": "art/icons/kind_tactic.png",
+    "dmg_physical": "art/icons/dmg_physical.png",
+    "dmg_fire": "art/icons/dmg_fire.png",
+    "dmg_cold": "art/icons/dmg_cold.png",
+    "target_single": "art/icons/target_single.png",
+    "target_area": "art/icons/target_area.png",
+    "supply": "art/icons/supply.png"
   }
 }

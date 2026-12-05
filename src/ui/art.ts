@@ -16,6 +16,11 @@ export const ART_SIZE: Record<string, { h?: number; w?: number }> = {
 export const CARD_ART: Record<string, string> = { C03: 'tower_arrow', C04: 'tower_fire', C05: 'tower_mortar', C06: 'tower_frost' };
 export const ENEMY_ART: Record<string, string> = { E01: 'enemy_shadow', E02: 'enemy_runner', E03: 'enemy_armored' };
 
+const M = manifest as { cards?: Record<string, string>; icons?: Record<string, string> };
+/** 카드 일러스트 경로(묶음 B). 없으면 undefined → 글자 카드. */
+export const cardArtUrl = (cardId: string): string | undefined => M.cards?.[cardId];
+export const iconUrl = (name: string): string | undefined => M.icons?.[name];
+
 export class ArtSet {
   private sprites = new Map<string, Sprite>();
   tiles: HTMLImageElement[] = [];
