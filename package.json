@@ -1,7 +1,7 @@
 {
   "name": "deck-fortress",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,12 +9,56 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "electron": "npm run build && electron .",
+    "electron:run": "electron .",
+    "pack:win": "npm run build && electron-builder --win portable --x64",
+    "build:android": "npm run build && cap sync android",
+    "apk:debug": "npm run build:android && cd android && gradlew.bat assembleDebug",
     "bench": "vitest run tests/perf --mode bench",
     "sim:balance": "node scripts/sim-balance.mjs"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/preferences": "^8.0.1"
+  },
+  "main": "electron/main.cjs",
+  "description": "Deck Fortress P0 prototype",
+  "author": "Deck Fortress Team",
+  "build": {
+    "appId": "com.deckfortress.prototype",
+    "productName": "DeckFortress",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "DeckFortress-${version}-portable.exe"
+    }
   }
 }

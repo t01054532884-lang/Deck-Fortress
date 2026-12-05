@@ -1,0 +1,220 @@
+// 전장 캔버스 렌더(P0 대체재: 도형·색·문자). 상태는 GameView만 읽는다.
+import type { Cell, GameView, PlacementPreview } from '../core/api';
+
+export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string }
+
+export const STRUCT_STYLE: Record<string, { color: string; glyph: string; shape: 'square' | 'tri' | 'circle' | 'diamond' }> = {
+  C01: { color: '#7b8494', glyph: '', shape: 'square' },
+  C02: { color: '#7b8494', glyph: '', shape: 'square' },
+  C03: { color: '#4ea3ff', glyph: 'A', shape: 'tri' },
+  C04: { color: '#ff8a3d', glyph: 'F', shape: 'circle' },
+  C05: { color: '#e6c84a', glyph: 'M', shape: 'square' },
+  C06: { color: '#6fe3ff', glyph: 'S', shape: 'diamond' },
+};
+export const ENEMY_STYLE: Record<string, { color: string; r: number; glyph: string }> = {
+  E01: { color: '#c46bff', r: 0.26, glyph: '' },
+  E02: { color: '#ff6b9a', r: 0.2, glyph: '≫' },
+  E03: { color: '#a0a0a0', r: 0.34, glyph: '■' },
+};
+
+export class BoardRenderer {
+  readonly canvas = document.createElement('canvas');
+  private ctx = this.canvas.getContext('2d')!;
+  cell = 40;
+  private ox = 0;
+  private oy = 0;
+  private dpr = 1;
+
+  resize(w: number, h: number, cols: number, rows: number): void {
+    this.dpr = window.devicePixelRatio || 1;
+    this.cell = Math.max(1, Math.floor(Math.min(w / cols, h / rows)));
+    const cw = this.cell * cols;
+    const ch = this.cell * rows;
+    // 같은 크기면 캔버스를 다시 만들지 않는다(크기 재설정은 캔버스를 지워 깜빡임이 생김)
+    if (this.canvas.width === Math.round(cw * this.dpr) && this.canvas.height === Math.round(ch * this.dpr)) return;
+    this.canvas.style.width = `${cw}px`;
+    this.canvas.style.height = `${ch}px`;
+    this.canvas.width = Math.round(cw * this.dpr);
+    this.canvas.height = Math.round(ch * this.dpr);
+  }
+
+  cellAt(clientX: number, clientY: number, cols: number, rows: number): Cell | null {
+    const r = this.canvas.getBoundingClientRect();
+    const x = Math.floor((clientX - r.left) / this.cell);
+    const y = Math.floor((clientY - r.top) / this.cell);
+    return x >= 0 && y >= 0 && x < cols && y < rows ? [x, y] : null;
+  }
+
+  draw(v: GameView, ghost: PlacementPreview | null, fx: Fx[], now: number, coreSelected: boolean): void {
+    const c = this.ctx;
+    const s = this.cell;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    const { width: W, height: H, spawn, core } = v.board;
+    // 격자
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        c.fillStyle = (x + y) % 2 ? '#1d2430' : '#1a202b';
+        c.fillRect(this.ox + x * s, this.oy + y * s, s, s);
+      }
+    c.strokeStyle = '#2a3342';
+    c.lineWidth = 1;
+    for (let x = 0; x <= W; x++) { c.beginPath(); c.moveTo(x * s + 0.5, 0); c.lineTo(x * s + 0.5, H * s); c.stroke(); }
+    for (let y = 0; y <= H; y++) { c.beginPath(); c.moveTo(0, y * s + 0.5); c.lineTo(W * s, y * s + 0.5); c.stroke(); }
+
+    // 입구 / 기지
+    this.label(spawn, '#7a2323', 'IN', '#ffb3b3');
+    this.label(core, coreSelected ? '#2b5ea8' : '#1d3f73', 'CORE', '#cfe3ff');
+    c.fillStyle = '#cfe3ff';
+    c.font = `${Math.max(10, s * 0.24)}px system-ui`;
+    c.textAlign = 'center';
+    c.fillText(`${Math.ceil(v.coreHp)}/${v.coreMaxHp}`, (core[0] + 0.5) * s, (core[1] + 0.9) * s);
+
+    // 경로: 현재(금색 실선) + 미리보기(다르면 점선)
+    const previewPath = ghost && ghost.valid ? ghost.path : null;
+    const changed = previewPath && !samePath(previewPath, v.path);
+    this.path(v.path, changed ? 'rgba(242,193,78,0.35)' : '#f2c14e', false);
+    if (changed && previewPath) this.path(previewPath, '#ffe08a', true);
+
+    // 건물
+    for (const st of v.structures) {
+      const style = STRUCT_STYLE[st.cardId] ?? { color: '#888', glyph: '?', shape: 'square' as const };
+      for (const cell of st.cells) this.shape(cell, style.color, style.shape, style.glyph, 1);
+    }
+
+    // 설치 고스트
+    if (ghost && ghost.cells.length) {
+      const col = ghost.valid ? 'rgba(62,207,110,0.45)' : 'rgba(255,90,90,0.45)';
+      const edge = ghost.valid ? '#3ecf6e' : '#ff5a5a';
+      for (const g of ghost.cells) {
+        if (g[0] < 0 || g[1] < 0 || g[0] >= W || g[1] >= H) continue;
+        c.fillStyle = col;
+        c.fillRect(g[0] * s + 2, g[1] * s + 2, s - 4, s - 4);
+        c.strokeStyle = edge;
+        c.lineWidth = 3;
+        c.strokeRect(g[0] * s + 2, g[1] * s + 2, s - 4, s - 4);
+      }
+      const g0 = ghost.cells[0]!;
+      if (ghost.range) {
+        c.strokeStyle = ghost.valid ? 'rgba(62,207,110,0.8)' : 'rgba(255,90,90,0.8)';
+        c.setLineDash([6, 4]);
+        c.lineWidth = 2;
+        c.beginPath();
+        c.arc((g0[0] + 0.5) * s, (g0[1] + 0.5) * s, ghost.range * s, 0, Math.PI * 2);
+        c.stroke();
+        c.setLineDash([]);
+      }
+      // 체크·금지 아이콘(색상만으로 구분하지 않음)
+      c.font = `bold ${s * 0.5}px system-ui`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#fff';
+      c.fillText(ghost.valid ? '✓' : '⊘', (g0[0] + 0.5) * s, (g0[1] + 0.5) * s);
+      c.textBaseline = 'alphabetic';
+    }
+
+    // 적
+    for (const e of v.enemies) {
+      const st = ENEMY_STYLE[e.enemyId] ?? { color: '#fff', r: 0.25, glyph: '' };
+      const px = (e.x + 0.5) * s, py = (e.y + 0.5) * s, r = st.r * s;
+      c.fillStyle = st.color;
+      c.beginPath(); c.arc(px, py, r, 0, Math.PI * 2); c.fill();
+      if (e.slowed) { c.strokeStyle = '#6fe3ff'; c.lineWidth = 3; c.stroke(); }
+      if (st.glyph) { c.fillStyle = '#111'; c.font = `bold ${r}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(st.glyph, px, py); c.textBaseline = 'alphabetic'; }
+      const w = s * 0.6, hp = Math.max(0, e.hp / e.maxHp);
+      if (hp >= 0.999) continue; // 다친 적만 체력바(밀집 시 가독성)
+      c.fillStyle = '#000a'; c.fillRect(px - w / 2, py - r - 7, w, 4);
+      c.fillStyle = hp > 0.5 ? '#3ecf6e' : hp > 0.25 ? '#f2c14e' : '#ff5a5a';
+      c.fillRect(px - w / 2, py - r - 7, w * hp, 4);
+    }
+
+    // 효과
+    for (const f of fx) {
+      const k = Math.min(1, (now - f.t) / f.dur);
+      const a = 1 - k;
+      c.globalAlpha = a;
+      const ax = (f.a[0] + 0.5) * s, ay = (f.a[1] + 0.5) * s;
+      if (f.kind === 'shot' && f.b) {
+        c.strokeStyle = f.color; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(ax, ay); c.lineTo((f.b[0] + 0.5) * s, (f.b[1] + 0.5) * s); c.stroke();
+      } else if (f.kind === 'boom') {
+        c.strokeStyle = f.color; c.lineWidth = 4;
+        c.beginPath(); c.arc(ax, ay, (f.r ?? 1) * s * (0.5 + 0.5 * k), 0, Math.PI * 2); c.stroke();
+      } else if (f.kind === 'die') {
+        c.fillStyle = f.color;
+        for (let i = 0; i < 6; i++) { const an = (i / 6) * Math.PI * 2; c.fillRect(ax + Math.cos(an) * s * 0.4 * k - 2, ay + Math.sin(an) * s * 0.4 * k - 2, 4, 4); }
+      } else if (f.kind === 'place') {
+        c.strokeStyle = f.color; c.lineWidth = 4;
+        const g = s * 0.5 * k;
+        c.strokeRect(f.a[0] * s - g, f.a[1] * s - g, s + 2 * g, s + 2 * g);
+      } else if (f.kind === 'leak') {
+        c.fillStyle = f.color; c.fillRect(ax - s / 2, ay - s / 2, s, s);
+      }
+      c.globalAlpha = 1;
+    }
+  }
+
+  private label(cell: Cell, bg: string, text: string, fg: string): void {
+    const c = this.ctx, s = this.cell;
+    c.fillStyle = bg;
+    c.fillRect(cell[0] * s + 1, cell[1] * s + 1, s - 2, s - 2);
+    c.fillStyle = fg;
+    c.font = `bold ${Math.max(9, s * (text.length > 2 ? 0.24 : 0.34))}px system-ui`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(text, (cell[0] + 0.5) * s, (cell[1] + 0.42) * s);
+    c.textBaseline = 'alphabetic';
+  }
+
+  private shape(cell: Cell, color: string, shape: string, glyph: string, alpha: number): void {
+    const c = this.ctx, s = this.cell;
+    const cx = (cell[0] + 0.5) * s, cy = (cell[1] + 0.5) * s, r = s * 0.4;
+    c.globalAlpha = alpha;
+    c.fillStyle = color;
+    c.beginPath();
+    if (shape === 'square') c.rect(cx - r, cy - r, 2 * r, 2 * r);
+    else if (shape === 'circle') c.arc(cx, cy, r, 0, Math.PI * 2);
+    else if (shape === 'tri') { c.moveTo(cx, cy - r); c.lineTo(cx + r, cy + r); c.lineTo(cx - r, cy + r); c.closePath(); }
+    else { c.moveTo(cx, cy - r); c.lineTo(cx + r, cy); c.lineTo(cx, cy + r); c.lineTo(cx - r, cy); c.closePath(); }
+    c.fill();
+    if (glyph) {
+      c.fillStyle = '#111';
+      c.font = `bold ${s * 0.36}px system-ui`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(glyph, cx, cy + (shape === 'tri' ? s * 0.1 : 0));
+      c.textBaseline = 'alphabetic';
+    }
+    c.globalAlpha = 1;
+  }
+
+  private path(p: Cell[], color: string, dashed: boolean): void {
+    if (p.length < 2) return;
+    const c = this.ctx, s = this.cell;
+    c.strokeStyle = color;
+    c.lineWidth = Math.max(3, s * 0.1);
+    c.lineJoin = 'round';
+    if (dashed) c.setLineDash([8, 6]);
+    c.beginPath();
+    p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s)));
+    c.stroke();
+    c.setLineDash([]);
+    // 방향 화살표(색상만이 아닌 모양 병행)
+    c.fillStyle = color;
+    for (let i = 1; i < p.length - 1; i += 2) {
+      const a = p[i]!, b = p[i + 1]!;
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const mx = (a[0] + b[0] + 1) / 2 * s, my = (a[1] + b[1] + 1) / 2 * s, z = s * 0.16;
+      c.beginPath();
+      c.moveTo(mx + Math.cos(ang) * z, my + Math.sin(ang) * z);
+      c.lineTo(mx + Math.cos(ang + 2.5) * z, my + Math.sin(ang + 2.5) * z);
+      c.lineTo(mx + Math.cos(ang - 2.5) * z, my + Math.sin(ang - 2.5) * z);
+      c.closePath();
+      c.fill();
+    }
+  }
+}
+
+function samePath(a: Cell[], b: Cell[]): boolean {
+  return a.length === b.length && a.every((p, i) => p[0] === b[i]![0] && p[1] === b[i]![1]);
+}
