@@ -4,6 +4,7 @@ import { SaveStore, type LoadResult, type RawStorage } from './saveStore';
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { App } from '@capacitor/app';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 
 export type PlatformKind = 'electron' | 'android' | 'ios' | 'web';
 
@@ -12,6 +13,7 @@ interface NativeBridge {
   write(key: string, text: string): Promise<void>;
   remove(key: string): Promise<void>;
   savePath(): Promise<string>;
+  exportFile(name: string, text: string): Promise<string>;
 }
 declare global {
   interface Window { dfNative?: NativeBridge }
@@ -37,6 +39,8 @@ export interface Platform extends IPlatformServices {
   loadChecked(key: string): Promise<LoadResult>;
   describeStorage(): Promise<string>;
   onBack(cb: () => void): void;
+  /** 사용자가 꺼낼 수 있는 곳에 텍스트 파일을 쓴다. 반환: 저장 위치 설명. */
+  exportFile(name: string, text: string): Promise<string>;
 }
 
 export function createPlatform(): Platform {
@@ -74,6 +78,19 @@ export function createPlatform(): Platform {
     onPause: (cb) => pauseCbs.push(cb),
     onResume: (cb) => resumeCbs.push(cb),
     onBack: (cb) => backCbs.push(cb),
+    exportFile: async (name, text) => {
+      if (native) return native.exportFile(name, text);
+      if (kind !== 'web') {
+        const r = await Filesystem.writeFile({ path: name, data: text, directory: Directory.Documents, encoding: Encoding.UTF8 });
+        return r.uri;
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/x-ndjson' }));
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      return '';
+    },
     describeStorage: async () =>
       native ? await native.savePath() : kind === 'web' ? 'localStorage' : 'Capacitor Preferences',
   };

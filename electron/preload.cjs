@@ -6,4 +6,5 @@ contextBridge.exposeInMainWorld('dfNative', {
   write: (key, text) => ipcRenderer.invoke('df:write', key, text),
   remove: (key) => ipcRenderer.invoke('df:remove', key),
   savePath: () => ipcRenderer.invoke('df:path'),
+  exportFile: (name, text) => ipcRenderer.invoke('df:export', name, text),
 });

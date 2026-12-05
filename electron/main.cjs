@@ -23,6 +23,13 @@ ipcMain.handle('df:write', (_e, key, text) => {
 });
 ipcMain.handle('df:remove', (_e, key) => { fs.rmSync(fileFor(key), { force: true }); });
 ipcMain.handle('df:path', () => saveDir());
+// 플레이테스트 로그 내보내기: 사용자 다운로드 폴더에 쓴다(이름은 영문·숫자·-._만).
+ipcMain.handle('df:export', (_e, name, text) => {
+  if (!/^[a-z0-9._-]{1,128}$/i.test(name)) throw new Error('bad name');
+  const out = path.join(app.getPath('downloads'), name);
+  fs.writeFileSync(out, text, 'utf8');
+  return out;
+});
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -39,8 +46,10 @@ function createWindow() {
         const script = process.env.DF_EVAL ? fs.readFileSync(process.env.DF_EVAL, 'utf8') : 'new Promise(r=>setTimeout(()=>r("ok"),1500))';
         const out = await win.webContents.executeJavaScript(script, true);
         fs.writeFileSync(`${shot}.log.json`, JSON.stringify(out, null, 2));
-        const img = await win.webContents.capturePage();
-        fs.writeFileSync(shot, img.toPNG());
+        for (let i = 0; i < 3; i++) {
+          try { const img = await win.webContents.capturePage(); fs.writeFileSync(shot, img.toPNG()); break; }
+          catch { await new Promise((r) => setTimeout(r, 300)); } // GPU 캡처 일시 실패 재시도
+        }
       } catch (e) {
         fs.writeFileSync(`${shot}.log.json`, JSON.stringify({ error: String(e) }));
       }

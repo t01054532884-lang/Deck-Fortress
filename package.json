@@ -1,7 +1,7 @@
 {
   "name": "deck-fortress",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,9 @@
     "electron:run": "electron .",
     "pack:win": "npm run build && electron-builder --win portable --x64",
     "build:android": "npm run build && cap sync android",
-    "apk:debug": "npm run build:android && cd android && gradlew.bat assembleDebug"
+    "apk:debug": "npm run build:android && cd android && gradlew.bat assembleDebug",
+    "bench": "vitest run tests/perf --mode bench",
+    "sim:balance": "node scripts/sim-balance.mjs"
   },
   "devDependencies": {
     "@capacitor/android": "^8.6.3",
@@ -27,6 +29,7 @@
   "dependencies": {
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
     "@capacitor/preferences": "^8.0.1"
   },
   "main": "electron/main.cjs",
