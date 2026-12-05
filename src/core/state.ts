@@ -21,6 +21,15 @@ export interface StructureState {
   placedWave: number;
 }
 
+/** 결과 화면용 누적 통계(전투 중에만 바뀜 → 준비 단계 실행 취소와 무관, 전투 시작 체크포인트와 함께 복원). */
+export interface RunStats {
+  leaksPerWave: number[];
+  kills: number;
+  towers: Record<string, { cardId: string; damage: number; slowAssist: number }>;
+}
+
+export const emptyStats = (): RunStats => ({ leaksPerWave: [], kills: 0, towers: {} });
+
 export interface DomainState {
   encounterId: string;
   seed: number;
@@ -38,6 +47,10 @@ export interface DomainState {
   entitySeq: number;
   openingMulliganUsed: boolean;
   redrawUsedThisWave: number; // 이번 웨이브 재정비 사용 횟수
+  /** 시작 덱 id(편집 덱이면 없음) */
+  deckId?: string;
+  /** 결과 요약용(없으면 빈 통계로 본다) */
+  stats?: RunStats;
 }
 
 export const cloneState = (s: DomainState): DomainState => JSON.parse(JSON.stringify(s)) as DomainState;

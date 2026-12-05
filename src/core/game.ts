@@ -1,8 +1,10 @@
 // Game 구현: 명령 트랜잭션·실행 취소·전투 진행·저장/복원. UI는 api.ts 인터페이스로만 쓴다.
-import type { Cell, Command, CommandResult, DomainEvent, Game, GameFactory, GameView, PlacementPreview, Rotation, SaveData } from './api';
+import type { Cell, Command, CommandResult, DomainEvent, Game, GameFactory, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, TutorialInput } from './api';
 import type { Content, DeckEntry } from '../content/types';
 import { checkDeck } from '../content/deckRules';
-import { cloneState, type DomainState } from './state';
+import { cloneState, emptyStats, type DomainState } from './state';
+import { accumulateStats, summarize } from './summary';
+import { TutorialController } from './tutorial';
 import { cardIdOf, initialState, prepStart } from './deck';
 import { cardUsability, demolish, mulligan, playCard, redrawDrawCount, type Applied } from './commands';
 import { checkPlacement, currentPath } from './placement';
@@ -20,12 +22,15 @@ export interface GameOptions {
   maxWave?: number;
   /** 밸런스 시뮬레이션 실험 전용(예: 서리탑→화살탑 대체로 같은 카드 4장). 게임 화면에서는 쓰지 않는다. */
   skipDeckRules?: boolean;
+  /** 첫 플레이 안내(기획서 13장)를 켠다. 저장에 함께 들어가 재개해도 이어진다. */
+  tutorial?: boolean;
 }
 
 export class DeckFortressGame implements Game {
   private combat: CombatState | null = null;
   private checkpoint: DeckFortressSave | null = null;
   private tickAcc = 0;
+  private tut: TutorialController | null = null;
 
   private constructor(
     private readonly content: Content,
@@ -34,24 +39,29 @@ export class DeckFortressGame implements Game {
     private committed: Set<string>,
   ) {}
 
-  static create(content: Content, seed: number, deck: readonly DeckEntry[] = content.starterDeck, opts: GameOptions = {}): DeckFortressGame {
+  static create(content: Content, seed: number, deck: readonly DeckEntry[] = content.starterDeck, opts: GameOptions = {}, deckId?: string): DeckFortressGame {
     const check = checkDeck(content, deck);
     if (!check.canDepart && !opts.skipDeckRules) throw new Error('출발할 수 없는 덱: ' + check.issues.map((i) => i.message).join(', '));
     const maxWave = opts.maxWave ?? content.waves.length;
     if (!Number.isInteger(maxWave) || maxWave < 1 || maxWave > content.waves.length) throw new Error(`maxWave는 1~${content.waves.length}`);
     const s = initialState(content, seed, deck, seedToState(seed), maxWave);
+    if (deckId !== undefined) s.deckId = deckId;
+    s.stats = emptyStats();
     prepStart(content, s);
-    return new DeckFortressGame(content, s, [], new Set());
+    const g = new DeckFortressGame(content, s, [], new Set());
+    if (opts.tutorial) g.tut = TutorialController.start(content, g.view());
+    return g;
   }
 
   static restore(content: Content, raw: SaveData | string): DeckFortressGame {
     const save = parseSave(content, raw);
     const g = new DeckFortressGame(content, cloneState(save.state), save.undoStack.map(cloneState), new Set(save.committedCommandIds));
+    g.tut = TutorialController.fromState(content, save.tutorial);
     if (save.checkpointType === 'CombatStartCheckpoint') {
       // 전투 중 종료 → 같은 웨이브 시작 체크포인트에서 재시작. 자동 진행하지 않고 일시정지로 연다.
       g.s.phase = 'combat';
       g.combat = createCombat(content, g.s);
-      g.checkpoint = makeSave(content, 'CombatStartCheckpoint', g.s, [], g.committed);
+      g.checkpoint = makeSave(content, 'CombatStartCheckpoint', g.s, [], g.committed, g.tut?.state());
       g.s.phase = 'paused';
     }
     return g;
@@ -59,6 +69,13 @@ export class DeckFortressGame implements Game {
 
   // ── 읽기 ──
   view(): GameView {
+    const v = this.baseView();
+    const t = this.tut?.view({ view: () => v, preview: (id, cell, rot) => this.preview(id, cell, rot) });
+    if (t) v.tutorial = t;
+    return v;
+  }
+
+  private baseView(): GameView {
     const c = this.content;
     const s = this.s;
     const cs = this.combat;
@@ -120,8 +137,25 @@ export class DeckFortressGame implements Game {
     return null;
   }
 
+  // ── 안내·요약 ──
+  tutorialInput(input: TutorialInput): void {
+    this.tut?.input(this.tutHost(), input);
+  }
+  summary(): ResultSummary {
+    return summarize(this.content, this.s);
+  }
+  private tutHost() {
+    return { view: () => this.baseView(), preview: (id: string, cell: Cell, rot?: Rotation) => this.preview(id, cell, rot) };
+  }
+
   // ── 명령 ──
   execute(cmd: Command): CommandResult {
+    const r = this.executeInner(cmd);
+    if (cmd && typeof cmd === 'object' && !(cmd.kind === 'startCombat' && r.ok)) this.tut?.onCommand(this.tutHost(), cmd, r);
+    return r;
+  }
+
+  private executeInner(cmd: Command): CommandResult {
     if (!cmd || typeof cmd !== 'object' || typeof cmd.commandId !== 'string' || cmd.commandId === '') return { ok: false, reason: 'INVALID_COMMAND' };
     // R-12 순서: NOT_PREP > DUPLICATE_COMMAND
     if (this.s.phase !== 'prep') return { ok: false, reason: 'NOT_PREP' };
@@ -169,8 +203,11 @@ export class DeckFortressGame implements Game {
     this.committed.add(commandId);
     this.combat = createCombat(this.content, s);
     this.tickAcc = 0;
-    this.checkpoint = makeSave(this.content, 'CombatStartCheckpoint', s, [], this.committed);
-    return { ok: true, events: [{ type: 'combatStarted', wave: s.wave, handToPending, enemies: this.combat.schedule.length }] };
+    const result: CommandResult = { ok: true, events: [{ type: 'combatStarted', wave: s.wave, handToPending, enemies: this.combat.schedule.length }] };
+    // 안내 진행을 먼저 반영해야 체크포인트에서 재개할 때 같은 안내 단계가 나온다
+    this.tut?.onCommand(this.tutHost(), { kind: 'startCombat', commandId }, result);
+    this.checkpoint = makeSave(this.content, 'CombatStartCheckpoint', s, [], this.committed, this.tut?.state());
+    return result;
   }
 
   // ── 전투 ──
@@ -192,9 +229,12 @@ export class DeckFortressGame implements Game {
   advanceTicks(n: number): DomainEvent[] {
     const events: DomainEvent[] = [];
     for (let i = 0; i < n && this.s.phase === 'combat' && this.combat; i++) {
+      const from = events.length;
       stepTick(this.content, this.s, this.combat, events);
+      accumulateStats(this.content, this.s, events, from);
       if (this.combat.outcome) this.finishCombat(events);
     }
+    if (events.length) this.tut?.onEvents(this.tutHost(), events);
     return events;
   }
 
@@ -240,7 +280,7 @@ export class DeckFortressGame implements Game {
   snapshot(): SaveData {
     if ((this.s.phase === 'combat' || this.s.phase === 'paused') && this.checkpoint) return JSON.parse(JSON.stringify(this.checkpoint)) as SaveData;
     const type: CheckpointType = this.s.phase === 'prep' ? 'PrepCheckpoint' : 'ResultCheckpoint';
-    return makeSave(this.content, type, this.s, this.undoStack, this.committed);
+    return makeSave(this.content, type, this.s, this.undoStack, this.committed, this.tut?.state());
   }
 
   /** 테스트·디버그용 내부 상태 사본. */
@@ -268,8 +308,8 @@ export function createGameFactory(content: Content, opts: GameOptions = {}): Dec
     return found.cards;
   };
   return {
-    newGame: (seed, deckId) => DeckFortressGame.create(content, seed, deckId === undefined ? content.starterDeck : deckOf(deckId), opts),
-    newGameWithDeck: (seed, deck) => DeckFortressGame.create(content, seed, deckOf(deck), opts),
+    newGame: (seed, deckId) => DeckFortressGame.create(content, seed, deckId === undefined ? content.starterDeck : deckOf(deckId), opts, deckId ?? content.defaultDeckId),
+    newGameWithDeck: (seed, deck) => DeckFortressGame.create(content, seed, deckOf(deck), opts, typeof deck === 'string' ? deck : undefined),
     restore: (save) => DeckFortressGame.restore(content, save),
   };
 }
