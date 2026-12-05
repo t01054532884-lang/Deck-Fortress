@@ -90,9 +90,9 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: Bo
     for (const h of v.hand) {
       if (!h.playable || seen.has(h.cardId)) continue;
       const def: CardDef = defOf(h.cardId);
-      if (def.kind !== 'tower' && def.kind !== 'construction') continue;
+      if (def.kind !== 'tower' && def.kind !== 'construction' && def.kind !== 'support' && def.kind !== 'trap') continue;
       seen.add(h.cardId);
-      const rotations: Rotation[] = def.rotatable ? [0, 90, 180, 270] : [0];
+      const rotations: Rotation[] = def.rotatable || def.directional ? [0, 90, 180, 270] : [0];
       for (const rotation of rotations) {
         for (let y = 0; y < v.board.height; y++) {
           for (let x = 0; x < v.board.width; x++) {
@@ -101,15 +101,26 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: Bo
             const p = game.preview(h.instanceId, cell, rotation);
             if (!p.valid) continue;
             let score: number;
-            if (def.kind === 'construction') {
+            const onPath = (c: Cell) => p.path.some((q) => q[0] === c[0] && q[1] === c[1]);
+            if (def.kind === 'support') {
+              // 지원: 효과를 받는 공격탑 수(공명로는 종류가 섞일수록 커짐 — buffTargets가 반영)
+              const n = p.buffTargets?.length ?? 0;
+              if (n === 0) continue;
+              score = n * 15 + def.cost;
+            } else if (def.kind === 'trap') {
+              // 덫: 경로 위에만. 기지에 가까울수록(적이 반드시 지나감) 조금 더
+              if (!onPath(cell)) continue;
+              score = 25 + p.path.findIndex((q) => q[0] === cell[0] && q[1] === cell[1]) * 0.1;
+            } else if (def.kind === 'construction') {
               const gain = kind === 'maze' ? p.path.length - pathLen : inZone(p.path, zoneCenter) - zoneNow;
               if (gain <= 0) continue;
               score = (towersFirst ? -1000 : 1000) + gain * 10 - def.cost; // 경로 이득이 있을 때만. 기본은 타워보다 먼저, towersFirst면 타워 뒤
             } else {
               const tw = def.tower!;
-              const cover = fireCone && tw.coneDegrees !== undefined ? coneCoverage(cell, tw.range, tw.coneDegrees, p.path) : coverage(cell, tw.range, p.path);
+              const cover = tw.line ? (p.line ?? []).filter(onPath).length
+                : fireCone && tw.coneDegrees !== undefined ? coneCoverage(cell, tw.range, tw.coneDegrees, p.path) : coverage(cell, tw.range, p.path);
               if (cover === 0) continue; // 경로를 하나도 못 덮는 칸에는 짓지 않음
-              score = cover * 10 + def.cost;
+              score = cover * 10 + def.cost + (p.buffTargets?.length ?? 0) * 3; // 인접 효과를 주고받는 자리 가산(P0 카드만이면 0)
               if (kind === 'focus') score += Math.max(0, 30 - dist(cell, zoneCenter) * 10);
               if (score <= 0) continue;
             }

@@ -157,7 +157,7 @@ export class TelemetryRecorder {
         const v = game.view();
         this.combatWave = v.wave;
         // 한 번도 쏘지 않은 타워도 tower_damage(0)로 남기도록 미리 등록
-        for (const st of v.structures) if (this.content.cards.get(st.cardId)?.kind === 'tower') this.tower(st.entityId, st.cardId);
+        for (const st of v.structures) { const k = this.content.cards.get(st.cardId)?.kind; if (k === 'tower' || k === 'trap') this.tower(st.entityId, st.cardId); }
         this.emit(game, 'wave_start', {
           structures: v.structures.map((s) => ({ cardId: s.cardId, cells: s.cells })), pathLength: pathLength(v.path),
           handDiscarded: ((c?.handToPending as string[]) ?? []).length, supplyLeft: v.supply,

@@ -2,7 +2,7 @@
 import type { Cell } from '../core/api';
 import type {
   BalanceConfig, BoardDef, CardDef, CardKind, Content, ContentPhase, DamageType,
-  DeckEntry, EnemyDef, RawContent, TacticEffect, WaveDef, WaveGroup,
+  AdjacentEffect, DeckEntry, EnemyDef, RawContent, TacticEffect, WaveDef, WaveGroup,
 } from './types';
 import { checkDeck } from './deckRules';
 
@@ -19,9 +19,9 @@ export class ContentError extends Error {
  */
 const TEXT_ONLY_DEFAULTS = { repairHeal: 4, redrawDraw: 2, mortarImpactDelay: 0.4 } as const;
 
-const KIND_BY_TYPE: Record<string, CardKind> = { 건설: 'construction', 타워: 'tower', 전술: 'tactic', 지원: 'support' };
+const KIND_BY_TYPE: Record<string, CardKind> = { 건설: 'construction', 타워: 'tower', 전술: 'tactic', 지원: 'support', 덫: 'trap' };
 const PHASES: ContentPhase[] = ['P0', 'P1', 'P2'];
-const DAMAGE_TYPES: DamageType[] = ['physical', 'fire', 'cold'];
+const DAMAGE_TYPES: DamageType[] = ['physical', 'fire', 'cold', 'poison'];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -66,7 +66,7 @@ export function loadContent(raw: RawContent): Content {
     economy: { carryMax: num('economy.carryMax', true), totalCap: num('economy.totalCap', true), demolitionRefundRatio: num('economy.demolitionRefundRatio') },
     construction: { attackTowerCap: num('construction.attackTowerCap', true), supportCap: num('construction.supportCap', true) },
     combat: { tickHz: num('combat.tickHz', true), firstSpawnDelay: num('combat.firstSpawnDelay'), firstSpawnDelayTicks: 0, groupGapSeconds: num('combat.groupGapSeconds'), slowStacks: bool('combat.slowStacks') },
-    scope: { P0CardIds: strArr('scope.P0CardIds'), P0EnemyIds: strArr('scope.P0EnemyIds') },
+    scope: { P0CardIds: strArr('scope.P0CardIds'), P0EnemyIds: strArr('scope.P0EnemyIds'), playtestCardIds: Array.isArray(get('scope.playtestCardIds')) ? strArr('scope.playtestCardIds') : [] },
   };
   if (balance.core.startHp > balance.core.maxHp) err('balance-config: core.startHp > maxHp');
   if (balance.combat.tickHz <= 0) err('balance-config: combat.tickHz ≤ 0');
@@ -125,9 +125,37 @@ export function loadContent(raw: RawContent): Content {
     const tags = Array.isArray(c.tags) ? c.tags.map(String) : [];
     const def: CardDef = {
       id: c.id, name: String(c.name ?? c.id), kind: kind ?? 'tactic', cost: isInt(c.cost) ? c.cost : 0, phase, footprint,
-      rotatable: tags.includes('rotate'), tags,
+      rotatable: tags.includes('rotate'), directional: tags.includes('direction'), tags,
     };
-    if ((kind === 'construction' || kind === 'tower' || kind === 'support') && footprint.length === 0) err(`${where}: 건물 카드인데 footprint가 비어 있음`);
+    const parseAdj = (raw: unknown, label: string): AdjacentEffect | undefined => {
+      if (raw === undefined) return undefined;
+      if (!isObj(raw) || typeof raw.name !== 'string' || (raw.stat !== 'damage' && raw.stat !== 'interval')) { err(`${where}: ${label} 형식(name, stat=damage|interval)`); return undefined; }
+      const eff: AdjacentEffect = { name: raw.name, stat: raw.stat };
+      if (isNum(raw.multiplier) && raw.multiplier > 0) eff.multiplier = raw.multiplier;
+      if (isObj(raw.byDistinctTowerKinds)) {
+        eff.byDistinctTowerKinds = {};
+        for (const [k, v] of Object.entries(raw.byDistinctTowerKinds)) {
+          if (!isInt(Number(k)) || !isNum(v) || v <= 0) err(`${where}: ${label}.byDistinctTowerKinds 값 오류`);
+          else eff.byDistinctTowerKinds[Number(k)] = v;
+        }
+      }
+      if (raw.condition !== undefined) {
+        if (raw.condition !== 'differentAttackTower') err(`${where}: ${label}.condition 알 수 없음`);
+        else eff.condition = raw.condition;
+      }
+      if (eff.multiplier === undefined && eff.byDistinctTowerKinds === undefined) err(`${where}: ${label}에 multiplier 또는 byDistinctTowerKinds 필요`);
+      return eff;
+    };
+    const adj = parseAdj(c.adjacentEffect, 'adjacentEffect');
+    if (adj) def.adjacentEffect = adj;
+    const selfAdj = parseAdj(c.selfAdjacentEffect, 'selfAdjacentEffect');
+    if (selfAdj) def.selfAdjacentEffect = selfAdj;
+    if (kind === 'trap') {
+      const tr = c.trap;
+      if (!isObj(tr) || !isNum(tr.damage) || !DAMAGE_TYPES.includes(tr.damageType as DamageType) || !isNum(tr.hitCooldownSeconds)) err(`${where}: trap(damage, damageType, hitCooldownSeconds) 필요`);
+      else def.trap = { damage: tr.damage, damageType: tr.damageType as DamageType, hitCooldownTicks: toTicks(tr.hitCooldownSeconds, `${where}: trap.hitCooldownSeconds`), forbidAdjacentToSpawnCore: tr.forbidAdjacentToSpawnCore === true };
+    }
+    if ((kind === 'construction' || kind === 'tower' || kind === 'support' || kind === 'trap') && footprint.length === 0) err(`${where}: 건물 카드인데 footprint가 비어 있음`);
     if (kind === 'tower') {
       const dt = c.damageType as DamageType;
       if (!isNum(c.damage) || !isNum(c.interval) || c.interval <= 0 || !isNum(c.range) || !DAMAGE_TYPES.includes(dt)) {
@@ -141,6 +169,16 @@ export function loadContent(raw: RawContent): Content {
           if (isNum(c.impactDelay)) def.tower.impactDelay = c.impactDelay;
           else { def.tower.impactDelay = TEXT_ONLY_DEFAULTS.mortarImpactDelay; warnings.push(`${where}: impactDelay 필드 없음 → 기획서 값 ${TEXT_ONLY_DEFAULTS.mortarImpactDelay}초 사용`); }
           def.tower.impactDelayTicks = toTicks(def.tower.impactDelay, `${where}: impactDelay`);
+        }
+        if (isObj(c.line)) {
+          if (!isNum(c.line.length) || !isNum(c.line.width)) err(`${where}: line(length, width) 숫자 아님`);
+          else def.tower.line = { length: c.line.length, width: c.line.width };
+          if (!def.directional) err(`${where}: line 타워는 direction 태그가 필요`);
+        }
+        if (isObj(c.poison)) {
+          const p = c.poison;
+          if (!isNum(p.damagePerTick) || !isNum(p.tickSeconds) || !isNum(p.durationSeconds)) err(`${where}: poison(damagePerTick, tickSeconds, durationSeconds) 필요`);
+          else def.tower.poison = { damagePerTick: p.damagePerTick, tickTicks: toTicks(p.tickSeconds, `${where}: poison.tickSeconds`), durationTicks: toTicks(p.durationSeconds, `${where}: poison.durationSeconds`) };
         }
         if (isNum(c.slow)) {
           def.tower.slow = c.slow;
@@ -212,6 +250,8 @@ export function loadContent(raw: RawContent): Content {
   if (waves.length === 0) err('waves: 웨이브가 없음');
 
   // ── scope 참조 ──
+  for (const id of balance.scope.playtestCardIds) if (!cards.has(id)) err(`balance-config.scope.playtestCardIds: 없는 카드 ${id} 참조`);
+  const usableCardIds = new Set([...balance.scope.P0CardIds, ...balance.scope.playtestCardIds]);
   for (const id of balance.scope.P0CardIds) {
     const c = cards.get(id);
     if (!c) err(`balance-config.scope: 없는 카드 ${id} 참조`);
@@ -229,7 +269,7 @@ export function loadContent(raw: RawContent): Content {
     for (const e of Array.isArray(sd.cards) ? sd.cards : (err(`${label}: cards 배열 없음`), [])) {
       if (!isObj(e) || typeof e.cardId !== 'string' || !isInt(e.count) || e.count <= 0) { err(`${label}: 항목 형식 오류`); continue; }
       if (!cards.has(e.cardId)) err(`${label}: 없는 카드 ${e.cardId} 참조`);
-      else if (!balance.scope.P0CardIds.includes(e.cardId)) err(`${label}: P0 범위 밖 카드 ${e.cardId}`);
+      else if (!usableCardIds.has(e.cardId)) err(`${label}: 쓸 수 있는 카드 범위 밖 ${e.cardId}`);
       if (seen.has(e.cardId)) err(`${label}: ${e.cardId} 중복 항목`);
       seen.add(e.cardId);
       cardsOut.push({ cardId: e.cardId, count: e.count });
@@ -250,7 +290,7 @@ export function loadContent(raw: RawContent): Content {
   for (const [id, c] of cards) if (c.phase === 'P0' && !seenDeck.has(id)) warnings.push(`cards ${id}: P0 카드인데 시작 덱에 없음`);
 
   if (issues.length) throw new ContentError(issues);
-  const content: Content = { contentVersion, balance, board, encounterId, cards, enemies, waves, starterDeck, starterDecks, defaultDeckId, warnings };
+  const content: Content = { contentVersion, balance, board, encounterId, cards, enemies, waves, starterDeck, starterDecks, defaultDeckId, warnings, usableCardIds };
   // 시작 덱은 출발 규칙(6장)을 통과해야 한다
   for (const [id, d] of starterDecks) {
     const r = checkDeck(content, d.cards);

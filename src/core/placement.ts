@@ -5,10 +5,15 @@ import type { DomainState, StructureState } from './state';
 import { cellIndex, distanceField, distAt, footprintCells, inBoard, isRotation, makeBlocked, pathFrom, sameCell, UNREACHABLE } from './grid';
 import type { ReasonCode } from './reasons';
 
+/** 건물이 차지한 칸(덫 포함 — 덫 칸에도 다른 건물은 못 짓는다). */
 export const occupiedCells = (structures: readonly StructureState[]): Cell[] => structures.flatMap((st) => st.cells);
 
+/** 통행을 막는 칸. 덫(kind 'trap')은 "모든 건물 통행 불가"의 예외라 빠진다. */
+export const blockingCells = (content: Content, structures: readonly StructureState[]): Cell[] =>
+  structures.filter((st) => content.cards.get(st.cardId)?.kind !== 'trap').flatMap((st) => st.cells);
+
 export function currentDistance(content: Content, s: DomainState): Int16Array {
-  return distanceField(content.board, makeBlocked(content.board, occupiedCells(s.structures)));
+  return distanceField(content.board, makeBlocked(content.board, blockingCells(content, s.structures)));
 }
 
 export function currentPath(content: Content, s: DomainState): Cell[] {
@@ -23,7 +28,8 @@ export type PlacementCheck =
 export function checkPlacement(content: Content, s: DomainState, card: CardDef, anchor: Cell, rotation: Rotation = 0): PlacementCheck {
   const b = content.board;
   if (!isRotation(rotation)) return { ok: false, reason: 'INVALID_TARGET', cells: [], path: [] };
-  const rot: Rotation = card.rotatable ? rotation : 0;
+  // ㄴ자 방벽은 면적 회전, 관통탑은 공격 방향으로 회전 값을 쓴다
+  const rot: Rotation = card.rotatable || card.directional ? rotation : 0;
   const cells = footprintCells(anchor, card.footprint, rot);
   const occupied = makeBlocked({ ...b, obstacles: [] }, occupiedCells(s.structures));
   const obstacle = makeBlocked({ ...b }, []);
@@ -36,7 +42,12 @@ export function checkPlacement(content: Content, s: DomainState, card: CardDef, 
     else if (occupied[cellIndex(b, c[0], c[1])]) reason = 'OCCUPIED';
     if (reason) return { ok: false, reason, cells, path: [] };
   }
-  const dist = distanceField(b, makeBlocked(b, [...occupiedCells(s.structures), ...cells]));
+  if (card.trap?.forbidAdjacentToSpawnCore) {
+    const near = (a: Cell, t: Cell) => Math.abs(a[0] - t[0]) + Math.abs(a[1] - t[1]) === 1;
+    if (cells.some((c) => near(c, b.spawn) || near(c, b.core))) return { ok: false, reason: 'TRAP_NEAR_SPAWN_CORE', cells, path: [] };
+  }
+  const newBlocking = card.kind === 'trap' ? [] : cells;
+  const dist = distanceField(b, makeBlocked(b, [...blockingCells(content, s.structures), ...newBlocking]));
   if (distAt(b, dist, b.spawn) === UNREACHABLE) return { ok: false, reason: 'BLOCKS_PATH', cells, path: [] };
   return { ok: true, cells, rotation: rot, path: pathFrom(b, dist, b.spawn) };
 }

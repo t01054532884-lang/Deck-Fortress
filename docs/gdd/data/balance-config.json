@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "contentVersion": "prototype-003",
+  "contentVersion": "prototype-004",
   "coordinateOrigin": "top-left",
   "board": {
     "width": 12,
@@ -129,6 +129,24 @@
       "E01",
       "E02",
       "E03"
+    ],
+    "playtestCardIds": [
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "N01",
+      "N04",
+      "N08",
+      "C09",
+      "R01",
+      "R03",
+      "R04",
+      "H02"
     ]
   }
 }

@@ -20,7 +20,8 @@ export type RejectReason =
   | 'NOT_PREP' | 'DUPLICATE_COMMAND' | 'INVALID_COMMAND' | 'CARD_NOT_IN_HAND' | 'CARD_UNAVAILABLE' | 'NO_SUPPLY'
   | 'OUT_OF_BOUNDS' | 'ON_SPAWN' | 'ON_CORE' | 'OCCUPIED' | 'BLOCKS_PATH' | 'TOWER_CAP' | 'CORE_FULL_HP'
   | 'REDRAW_USED' | 'REDRAW_NO_OTHER_CARD' | 'REDRAW_NOTHING_TO_DRAW' | 'MULLIGAN_KEEPS_LAST_ATTACK' | 'MULLIGAN_UNAVAILABLE'
-  | 'USE_UNDO_INSTEAD' | 'NOTHING_TO_UNDO' | 'INVALID_TARGET' | 'NO_PATH_CORRUPT';
+  | 'USE_UNDO_INSTEAD' | 'NOTHING_TO_UNDO' | 'INVALID_TARGET' | 'NO_PATH_CORRUPT'
+  | 'TRAP_NEAR_SPAWN_CORE' | 'SUPPORT_CAP';
 
 /** 설치 미리보기(상태 변경 없음). */
 export interface PlacementPreview {
@@ -29,6 +30,10 @@ export interface PlacementPreview {
   cells: Cell[];
   path: Cell[]; // 설치 후 예상 경로
   range?: number;
+  /** 관통탑: 이 방향으로 공격하는 칸(보드 안만) */
+  line?: Cell[];
+  /** 지원·보강 성벽: 놓으면 인접 효과를 새로 받거나 바뀌는 공격탑 entityId */
+  buffTargets?: string[];
 }
 
 export interface DomainEvent { type: string; [k: string]: unknown }
@@ -42,8 +47,12 @@ export interface GameView {
   coreMaxHp: number;
   supply: number;
   board: { width: number; height: number; spawn: Cell; core: Cell };
-  structures: { entityId: string; cardId: string; cells: Cell[]; level: number }[];
-  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean }[];
+  /**
+   * rotation: 관통탑 방향(0=오른쪽 90=아래 180=왼쪽 270=위)·ㄴ자 회전. passable: 덫(적이 지나감).
+   * buffs: 인접 효과(공격탑만, 준비 단계에서도 계산). 같은 name은 하나만.
+   */
+  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval'; multiplier: number }[] }[];
+  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean }[];
   path: Cell[];
   /** drawCount: 재정비 카드일 때 지금 쓰면 뽑게 될 장수(R-06). 1이면 UI가 확인 창을 띄운다. */
   hand: { instanceId: string; cardId: string; playable: boolean; reason?: string; drawCount?: number }[];

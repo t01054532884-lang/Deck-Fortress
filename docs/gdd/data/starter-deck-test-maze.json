@@ -1,0 +1,30 @@
+{
+  "id": "starter-test-maze",
+  "name": "1차 테스트 A형 — 미로·관통",
+  "cards": [
+    {
+      "cardId": "C01",
+      "count": 2
+    },
+    {
+      "cardId": "C02",
+      "count": 2
+    },
+    {
+      "cardId": "N01",
+      "count": 2
+    },
+    {
+      "cardId": "C03",
+      "count": 3
+    },
+    {
+      "cardId": "R01",
+      "count": 2
+    },
+    {
+      "cardId": "C08",
+      "count": 1
+    }
+  ]
+}

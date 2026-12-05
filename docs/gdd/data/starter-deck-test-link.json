@@ -1,0 +1,34 @@
+{
+  "id": "starter-test-link",
+  "name": "1차 테스트 C형 — 인접·연결",
+  "cards": [
+    {
+      "cardId": "C01",
+      "count": 2
+    },
+    {
+      "cardId": "C03",
+      "count": 2
+    },
+    {
+      "cardId": "N04",
+      "count": 3
+    },
+    {
+      "cardId": "C06",
+      "count": 1
+    },
+    {
+      "cardId": "N08",
+      "count": 2
+    },
+    {
+      "cardId": "C09",
+      "count": 1
+    },
+    {
+      "cardId": "H02",
+      "count": 1
+    }
+  ]
+}

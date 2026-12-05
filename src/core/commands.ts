@@ -11,6 +11,12 @@ import type { ReasonCode } from './reasons';
 export type Applied = { ok: true; events: DomainEvent[] } | { ok: false; reason: ReasonCode };
 const fail = (reason: ReasonCode): Applied => ({ ok: false, reason });
 
+const kindCount = (content: Content, s: DomainState, kind: string): number =>
+  s.structures.filter((st) => content.cards.get(st.cardId)?.kind === kind).length;
+/** 설치형(칸을 차지하는) 카드 */
+export const isPlaceable = (kind: string | undefined): boolean => kind === 'construction' || kind === 'tower' || kind === 'support' || kind === 'trap';
+const ENTITY_PREFIX: Record<string, string> = { tower: 'tower', construction: 'wall', support: 'support', trap: 'trap' };
+
 const towerCount = (content: Content, s: DomainState): number =>
   s.structures.filter((st) => content.cards.get(st.cardId)?.kind === 'tower').length;
 
@@ -24,10 +30,11 @@ export function cardUsability(content: Content, s: DomainState, instanceId: stri
   if (s.phase !== 'prep') return 'NOT_PREP';
   if (!s.zones.hand.includes(instanceId)) return 'CARD_NOT_IN_HAND';
   const def = content.cards.get(cardIdOf(s, instanceId) ?? '');
-  if (!def || !content.balance.scope.P0CardIds.includes(def.id) || def.kind === 'support') return 'CARD_UNAVAILABLE';
+  if (!def || !content.usableCardIds.has(def.id)) return 'CARD_UNAVAILABLE';
   if (def.kind === 'tactic' && (!def.tactic || def.tactic.kind === 'unsupported')) return 'CARD_UNAVAILABLE';
   if (s.supply < def.cost) return 'NO_SUPPLY';
   if (!opts.ignoreTowerCap && def.kind === 'tower' && towerCount(content, s) >= content.balance.construction.attackTowerCap) return 'TOWER_CAP';
+  if (!opts.ignoreTowerCap && def.kind === 'support' && kindCount(content, s, 'support') >= content.balance.construction.supportCap) return 'SUPPORT_CAP';
   if (def.tactic?.kind === 'repair' && s.coreHp >= s.coreMaxHp) return 'CORE_FULL_HP';
   if (def.tactic?.kind === 'redraw') {
     if (s.redrawUsedThisWave >= content.balance.deck.redrawUsesPerWave) return 'REDRAW_USED';
@@ -51,13 +58,14 @@ export function playCard(content: Content, s: DomainState, cmd: Extract<Command,
   const def = content.cards.get(cardIdOf(s, cmd.cardInstanceId)!)!;
   const events: DomainEvent[] = [];
 
-  if (def.kind === 'construction' || def.kind === 'tower') {
+  if (isPlaceable(def.kind)) {
     if (!cmd.cell || !Array.isArray(cmd.cell)) return fail('INVALID_TARGET');
     const check = checkPlacement(content, s, def, cmd.cell, cmd.rotation ?? 0);
     if (!check.ok) return fail(check.reason);
     if (def.kind === 'tower' && towerCount(content, s) >= content.balance.construction.attackTowerCap) return fail('TOWER_CAP');
+    if (def.kind === 'support' && kindCount(content, s, 'support') >= content.balance.construction.supportCap) return fail('SUPPORT_CAP');
     consumeCard(s, cmd.cardInstanceId, def);
-    const entityId = `${def.kind === 'tower' ? 'tower' : 'wall'}-${String(++s.entitySeq).padStart(3, '0')}`;
+    const entityId = `${ENTITY_PREFIX[def.kind] ?? 'wall'}-${String(++s.entitySeq).padStart(3, '0')}`;
     s.structures.push({
       entityId, cardId: def.id, anchor: [cmd.cell[0], cmd.cell[1]] as Cell, rotation: check.rotation as Rotation,
       cells: check.cells, level: 1, originalBuildCost: def.cost, placedWave: s.wave,

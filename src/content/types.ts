@@ -1,8 +1,23 @@
 // 콘텐츠 정의(검증 후 런타임 DTO). 원본은 docs/gdd/data/*.json.
 import type { Cell } from '../core/api';
 
-export type CardKind = 'construction' | 'tower' | 'tactic' | 'support';
-export type DamageType = 'physical' | 'fire' | 'cold';
+export type CardKind = 'construction' | 'tower' | 'tactic' | 'support' | 'trap';
+/** poison = 방어 무시 지속 피해(독탑) */
+export type DamageType = 'physical' | 'fire' | 'cold' | 'poison';
+
+/** 상하좌우 인접 효과. 같은 name은 겹치지 않고 가장 좋은 값 하나만. */
+export interface AdjacentEffect {
+  name: string;
+  stat: 'damage' | 'interval';
+  /** 고정 배율(damage는 >1이 좋음, interval은 <1이 좋음) */
+  multiplier?: number;
+  /** 공명로: 인접 공격탑의 서로 다른 종류 수 → 배율 */
+  byDistinctTowerKinds?: Record<number, number>;
+  /** 자기 효과 조건: differentAttackTower = 다른 종류 공격탑과 인접 */
+  condition?: 'differentAttackTower';
+}
+
+export interface TrapStats { damage: number; damageType: DamageType; hitCooldownTicks: number; forbidAdjacentToSpawnCore: boolean }
 export type ContentPhase = 'P0' | 'P1' | 'P2';
 
 export interface TowerStats {
@@ -19,6 +34,10 @@ export interface TowerStats {
   intervalTicks: number;
   impactDelayTicks?: number;
   slowTicks?: number;
+  /** 관통탑: 설치 방향 직선 length칸·폭 width칸 안 모든 적 */
+  line?: { length: number; width: number };
+  /** 독탑: tickTicks마다 damagePerTick(방어 무시), durationTicks 동안. 재적중 시 갱신 */
+  poison?: { damagePerTick: number; tickTicks: number; durationTicks: number };
 }
 
 export type TacticEffect =
@@ -34,7 +53,12 @@ export interface CardDef {
   phase: ContentPhase;
   footprint: Cell[];
   rotatable: boolean;
+  /** 회전 값이 방향을 뜻함(관통탑) */
+  directional: boolean;
   tags: string[];
+  adjacentEffect?: AdjacentEffect;
+  selfAdjacentEffect?: AdjacentEffect;
+  trap?: TrapStats;
   tower?: TowerStats;
   tactic?: TacticEffect;
 }
@@ -95,7 +119,7 @@ export interface BalanceConfig {
   economy: { carryMax: number; totalCap: number; demolitionRefundRatio: number };
   construction: { attackTowerCap: number; supportCap: number };
   combat: { tickHz: number; firstSpawnDelay: number; firstSpawnDelayTicks: number; groupGapSeconds: number; slowStacks: boolean };
-  scope: { P0CardIds: string[]; P0EnemyIds: string[] };
+  scope: { P0CardIds: string[]; P0EnemyIds: string[]; playtestCardIds: string[] };
 }
 
 export interface DeckEntry {
@@ -117,6 +141,8 @@ export interface Content {
   defaultDeckId: string;
   /** 데이터에 없어 기획서 본문 값으로 보충한 항목 등 경고. */
   warnings: string[];
+  /** 지금 빌드에서 쓸 수 있는 카드(P0 + 1차 플레이테스트 세트) */
+  usableCardIds: ReadonlySet<string>;
 }
 
 export interface RawContent {
