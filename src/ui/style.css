@@ -84,6 +84,11 @@ button.on { outline: 2px solid var(--gold); }
 @keyframes tutpulse { from { outline-color: rgba(110,200,255,.35); } to { outline-color: rgba(110,200,255,1); } }
 @media (prefers-reduced-motion: reduce) { .tut-hl { animation: none; } }
 .dialog.wide { max-width: 640px; max-height: 92vh; overflow: auto; }
+.card.mul-card { position: relative; outline: 3px dashed #ff9b5a; outline-offset: -3px; opacity: .8; }
+.card.mul-card::after { content: "교체"; position: absolute; right: 6px; top: 4px; font-size: .72em; color: #ff9b5a; font-weight: 700; }
+.sel .mulbtn { margin-top: 6px; align-self: flex-start; }
+.dialog .setrow { display: flex; flex-direction: column; gap: 6px; }
+.dialog .setrow > span { font-weight: 700; }
 .dialog .endrow { display: flex; flex-wrap: wrap; gap: 8px; }
 .dialog .endrow button { flex: 1 1 140px; }
 @media (max-height: 560px) { .dialog.wide { padding: 14px 18px; gap: 8px; } .result { gap: 4px; } .result th, .result td { padding: 2px 6px; } }
@@ -97,7 +102,7 @@ button.on { outline: 2px solid var(--gold); }
 
 /* 가로 모바일(낮은 높이): 전장을 세로 전체로, 오른쪽 열 = 상태 → 선택·조작 버튼 → 손패 → 전투 시작 */
 @media (max-height: 560px) {
-  .root { gap: 6px; grid-template-columns: 1fr minmax(280px, 40%); grid-template-rows: auto auto 1fr;
+  .root { gap: 6px; grid-template-columns: 1fr minmax(240px, 34%); grid-template-rows: auto auto 1fr;
     grid-template-areas: 'board top' 'board side' 'board hand'; }
   .top { gap: 8px; padding: 2px 6px; font-size: .8em; }
   .top .spacer, .top .saved { display: none; }
@@ -106,12 +111,16 @@ button.on { outline: 2px solid var(--gold); }
   .side .next.combat { display: block; font-weight: 700; font-size: 1.1em; padding: 4px; }
   .sel { min-height: 0; padding: 4px 6px; font-size: .78em; max-height: 3.4em; overflow: hidden; }
   .sel > div:not(.name):not(.why) { display: none; }
+  .sel.mul { max-height: none; }
+  .sel.mul > div:not(.name):not(.why) { display: block; }
+  .sel.mul > div.btnrow2:not(.name) { display: grid; margin-top: 4px; }
+  .sel.mul .mulbtn { display: block; }
   .btnrow { grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .btnrow button { padding: 0 4px; font-size: .85em; }
   .undoInRow { display: block; }
   .undoWide { display: none; }
   .handbar { flex-direction: column; padding: 4px; gap: 4px; min-height: 0; }
-  .hand { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; overflow-y: auto; min-height: 0; align-content: start; }
+  .hand { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; overflow-y: auto; min-height: 0; align-content: start; }
   .card { min-width: 0; max-width: none; min-height: var(--touch); padding: 2px 4px; font-size: .85em; gap: 0; }
   .card .ct { display: none; }
   .actions { flex-direction: row; min-width: 0; }

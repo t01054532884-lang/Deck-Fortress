@@ -1,0 +1,102 @@
+{
+  "sprite": 256,
+  "tile": 192,
+  "items": {
+    "tower_arrow": {
+      "file": "art/towers/tower_arrow.png",
+      "kind": "towers",
+      "pivotX": 128,
+      "pivotY": 248,
+      "objW": 150,
+      "objH": 246
+    },
+    "tower_fire": {
+      "file": "art/towers/tower_fire.png",
+      "kind": "towers",
+      "pivotX": 127.9,
+      "pivotY": 248,
+      "objW": 144,
+      "objH": 246
+    },
+    "tower_mortar": {
+      "file": "art/towers/tower_mortar.png",
+      "kind": "towers",
+      "pivotX": 127.9,
+      "pivotY": 248,
+      "objW": 200,
+      "objH": 246
+    },
+    "tower_frost": {
+      "file": "art/towers/tower_frost.png",
+      "kind": "towers",
+      "pivotX": 128,
+      "pivotY": 248,
+      "objW": 128,
+      "objH": 246
+    },
+    "wall_block_a": {
+      "file": "art/walls/wall_block_a.png",
+      "kind": "walls",
+      "pivotX": 127.8,
+      "pivotY": 248,
+      "objW": 236,
+      "objH": 246
+    },
+    "wall_block_b": {
+      "file": "art/walls/wall_block_b.png",
+      "kind": "walls",
+      "pivotX": 128.4,
+      "pivotY": 248,
+      "objW": 241,
+      "objH": 246
+    },
+    "core_beacon": {
+      "file": "art/base/core_beacon.png",
+      "kind": "base",
+      "pivotX": 127.9,
+      "pivotY": 248,
+      "objW": 198,
+      "objH": 246
+    },
+    "spawn_gate": {
+      "file": "art/base/spawn_gate.png",
+      "kind": "base",
+      "pivotX": 127.8,
+      "pivotY": 248,
+      "objW": 252,
+      "objH": 214
+    },
+    "enemy_shadow": {
+      "file": "art/enemies/enemy_shadow.png",
+      "kind": "enemies",
+      "pivotX": 127.7,
+      "pivotY": 248,
+      "objW": 252,
+      "objH": 236
+    },
+    "enemy_runner": {
+      "file": "art/enemies/enemy_runner.png",
+      "kind": "enemies",
+      "pivotX": 127.8,
+      "pivotY": 248,
+      "objW": 252,
+      "objH": 126
+    },
+    "enemy_armored": {
+      "file": "art/enemies/enemy_armored.png",
+      "kind": "enemies",
+      "pivotX": 127.9,
+      "pivotY": 248,
+      "objW": 252,
+      "objH": 182
+    },
+    "tile_ground_a": {
+      "file": "art/tiles/tile_ground_a.png",
+      "kind": "tiles"
+    },
+    "tile_ground_b": {
+      "file": "art/tiles/tile_ground_b.png",
+      "kind": "tiles"
+    }
+  }
+}
