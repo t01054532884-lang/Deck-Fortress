@@ -1,0 +1,16 @@
+{
+  "_설명": "scripts/art-process.mjs 설정. 앱 아이콘 원본(art-src/gpt/D)을 바꾸면 여기 파일 이름·좌표만 고치고 npm run art:icon 다시 실행(ico·창 아이콘·favicon·스토어 1024·Android 적응형/레거시·미리보기 release/launcher-preview.png).",
+  "appIcon": {
+    "_source": "Windows ico·창 아이콘·favicon·스토어·iOS용 원본(정사각, 꽉 찬 구도 그대로 축소)",
+    "source": "app_icon.png",
+    "storeSize": 1024,
+    "android": {
+      "_source": "Android 적응형 전용 원본(같은 그림을 멀리서 본 버전, 불투명)",
+      "source": "app_icon_adaptive_src.png",
+      "_crop": "원본에서 잘라낼 정사각(px). 잘라낸 전체 = 108dp 배경 레이어, 런처에 보이는 것은 가운데 72dp(2/3). 레거시 아이콘도 그 가운데 2/3.",
+      "crop": { "left": 157, "top": 122, "size": 715 },
+      "_legacyCornerRadius": "레거시(API 24~25) 둥근 사각 모서리 반지름 / 한 변",
+      "legacyCornerRadius": 0.18
+    }
+  }
+}

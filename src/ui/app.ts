@@ -14,7 +14,7 @@ const LOG_KEY = 'telemetry';
 const PREFS_KEY = 'prefs';
 const MUL_LIMIT = defaultContent().balance.deck.openingMulliganLimit;
 const LOG_MAX_LINES = 20000;
-export const VERSION = `0.0.3-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
+export const VERSION = `0.0.4-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
 let cmdSeq = 0;
 const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const R = (code: string | undefined) => (code ? reasonText(code) : '');

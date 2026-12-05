@@ -36,7 +36,7 @@ function createWindow() {
   const [sw, sh] = (process.env.DF_SIZE ?? '').split('x').map(Number);
   const win = new BrowserWindow({
     width: sw || 1280, height: sh || 720, minWidth: sw ? 320 : 960, minHeight: sh ? 240 : 540, useContentSize: !!sw,
-    backgroundColor: '#12151c', title: 'Deck Fortress', autoHideMenuBar: true,
+    backgroundColor: '#12151c', title: 'Deck Fortress', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   });
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));

@@ -1,4 +1,5 @@
-// GPT 그림 원본 → 게임용 스프라이트(개발 2팀). 사용: node scripts/art-process.mjs [A 폴더] [B 폴더]
+// GPT 그림 원본 → 게임용 스프라이트(개발 2팀). 사용: node scripts/art-process.mjs [A 폴더] [B 폴더] [D 폴더]
+// - 앱 아이콘(D/app_icon.png, app_icon_adaptive_src.png)만 바꿨으면 npm run art:icon (= 이 스크립트 + 런처 미리보기 release/launcher-preview.png).
 // - 원본(기본: ../Deck-Fortress/art-src/gpt/A, B)은 저장소에 넣지 않는다. 결과만 public/art/ 에 저장.
 // - 묶음 B: 카드 일러스트 → 가운데 기준 4:3 자르기(원본 가장자리는 잘려도 되게 그려짐) 384×288 webp,
 //   아이콘 시트(3×3) → 칸별 투명 여백 정리 후 64×64 png.
@@ -129,6 +130,84 @@ if (fs.existsSync(srcB)) {
     }
   }
 } else console.warn(`묶음 B 없음: ${srcB}`);
+
+// ── 묶음 D: 앱 아이콘 → Windows ico·창 아이콘, 웹 favicon, 스토어 1024, Android 적응형·레거시 ──
+// 파일 이름·잘라내기 좌표는 scripts/art-config.json(appIcon). 원본을 바꾸면 npm run art:icon 한 번으로 모두 다시 나온다.
+const srcD = path.resolve(process.argv[4] ?? path.join(root, '..', 'Deck-Fortress', 'art-src', 'gpt', 'D'));
+const ICON_CFG = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'art-config.json'), 'utf8')).appIcon;
+const iconSrc = path.join(srcD, ICON_CFG.source ?? 'app_icon.png');
+const AND_CFG = ICON_CFG.android ?? {};
+const andSrc = path.join(srcD, AND_CFG.source ?? 'app_icon_adaptive_src.png');
+if (fs.existsSync(iconSrc) && fs.existsSync(andSrc)) {
+  const SRC = 'GPT 이미지 생성, 제작자 요청, 2026-12-06';
+  const meta = await sharp(iconSrc).metadata(), andMeta = await sharp(andSrc).metadata();
+  const base = sharp(iconSrc).removeAlpha();
+  const credit = (file, orig, m, changes) => credits.push({ file, source: SRC, aiGenerated: true, original: `${path.basename(orig)} (${m.width}×${m.height})`, changes });
+  const png = (img, s) => img.clone().resize(s, s, { kernel: 'lanczos3' }).png({ compressionLevel: 9 });
+
+  // 1) Windows: 여러 크기 PNG를 담은 .ico(256 포함) + 창 아이콘, 2) 웹 favicon, 3) 스토어 제출용(불투명 정사각)
+  const resDir = path.join(root, 'build-res');
+  fs.mkdirSync(resDir, { recursive: true });
+  const icoSizes = [16, 24, 32, 48, 64, 128, 256];
+  const pngs = await Promise.all(icoSizes.map((s) => png(base, s).toBuffer()));
+  const head = Buffer.alloc(6 + 16 * pngs.length);
+  head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(pngs.length, 4);
+  let off = head.length;
+  pngs.forEach((p, i) => {
+    const e = 6 + 16 * i, s = icoSizes[i];
+    head.writeUInt8(s >= 256 ? 0 : s, e); head.writeUInt8(s >= 256 ? 0 : s, e + 1);
+    head.writeUInt16LE(1, e + 4); head.writeUInt16LE(32, e + 6); head.writeUInt32LE(p.length, e + 8); head.writeUInt32LE(off, e + 12);
+    off += p.length;
+  });
+  fs.writeFileSync(path.join(resDir, 'icon.ico'), Buffer.concat([head, ...pngs]));
+  await png(base, 512).toFile(path.join(resDir, 'icon.png'));
+  await png(base, 256).toFile(path.join(root, 'electron', 'icon.png'));
+  await png(base, 64).toFile(path.join(root, 'public', 'favicon.png'));
+  const store = ICON_CFG.storeSize ?? 1024;
+  await png(base, store).toFile(path.join(resDir, `store-icon-${store}.png`));
+  credit('build-res/icon.ico', iconSrc, meta, `${icoSizes.join('·')}px PNG 묶음 .ico`);
+  credit('build-res/icon.png', iconSrc, meta, '512×512 png');
+  credit('electron/icon.png', iconSrc, meta, '256×256 png(창 아이콘)');
+  credit('public/favicon.png', iconSrc, meta, '64×64 png');
+  credit(`build-res/store-icon-${store}.png`, iconSrc, meta, `${store}×${store} png(스토어·iOS 제출용)`);
+
+  // 4) Android 적응형: 멀리서 본 원본을 crop(정사각)으로 잘라 108dp 배경 레이어 전체에 깐다. 전경은 투명.
+  //    런처는 가운데 72dp(2/3)를 원·둥근 사각으로 잘라 보여 준다. 레거시 48dp는 그 보이는 가운데 부분과 같은 범위.
+  const crop = AND_CFG.crop ?? { left: 0, top: 0, size: Math.min(andMeta.width, andMeta.height) };
+  if (crop.left < 0 || crop.top < 0 || crop.left + crop.size > andMeta.width || crop.top + crop.size > andMeta.height) throw new Error('android.crop이 원본 밖: ' + JSON.stringify(crop));
+  const cropBuf = await sharp(andSrc).removeAlpha().extract({ left: crop.left, top: crop.top, width: crop.size, height: crop.size }).png().toBuffer();
+  const inset = Math.round(crop.size * (18 / 108)); // 108dp 중 바깥 18dp씩 = 보이는 72dp 밖
+  const visBuf = await sharp(cropBuf).extract({ left: inset, top: inset, width: crop.size - 2 * inset, height: crop.size - 2 * inset }).png().toBuffer();
+  const resA = path.join(root, 'android', 'app', 'src', 'main', 'res');
+  const dens = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
+  for (const [d, k] of Object.entries(dens)) {
+    const dir = path.join(resA, `mipmap-${d}`);
+    const full = Math.round(108 * k), leg = Math.round(48 * k);
+    await png(sharp(cropBuf), full).toFile(path.join(dir, 'ic_launcher_background.png'));
+    await sharp({ create: { width: full, height: full, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png({ compressionLevel: 9 }).toFile(path.join(dir, 'ic_launcher_foreground.png'));
+    const sq = Buffer.from(`<svg width="${leg}" height="${leg}"><rect width="${leg}" height="${leg}" rx="${Math.round(leg * (AND_CFG.legacyCornerRadius ?? 0.18))}" fill="#fff"/></svg>`);
+    const circ = Buffer.from(`<svg width="${leg}" height="${leg}"><circle cx="${leg / 2}" cy="${leg / 2}" r="${leg / 2}" fill="#fff"/></svg>`);
+    // sharp는 한 파이프라인에서 composite를 resize보다 먼저 처리하므로 줄인 뒤 따로 마스크
+    const legBuf = await sharp(visBuf).resize(leg, leg, { kernel: 'lanczos3' }).ensureAlpha().png().toBuffer();
+    await sharp(legBuf).composite([{ input: sq, blend: 'dest-in' }]).png().toFile(path.join(dir, 'ic_launcher.png'));
+    await sharp(legBuf).composite([{ input: circ, blend: 'dest-in' }]).png().toFile(path.join(dir, 'ic_launcher_round.png'));
+  }
+  const adaptiveXml = '<?xml version="1.0" encoding="utf-8"?>\n<!-- 생성: scripts/art-process.mjs (배경 레이어 = 그림, 전경 = 투명) -->\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@mipmap/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n';
+  for (const n of ['ic_launcher', 'ic_launcher_round']) fs.writeFileSync(path.join(resA, 'mipmap-anydpi-v26', `${n}.xml`), adaptiveXml);
+  // 색 리소스(ic_launcher_background)는 잘라낸 그림 위 변 평균색으로 남겨 둔다(스플래시 등 단색이 필요한 곳용)
+  const { data, info } = await sharp(cropBuf).raw().toBuffer({ resolveWithObject: true });
+  const band = Math.max(2, Math.round(info.width * 0.01));
+  const sum = [0, 0, 0];
+  for (let i = 0; i < info.width * band; i++) for (let c = 0; c < 3; c++) sum[c] += data[i * info.channels + c];
+  const bgHex = '#' + sum.map((v) => Math.round(v / (info.width * band)).toString(16).padStart(2, '0')).join('').toUpperCase();
+  fs.writeFileSync(path.join(resA, 'values', 'ic_launcher_background.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <!-- 앱 아이콘 잘라낸 그림 위 변 평균색: scripts/art-process.mjs -->\n    <color name="ic_launcher_background">${bgHex}</color>\n</resources>\n`);
+  const cs = `(${crop.left},${crop.top}) ${crop.size}×${crop.size}`;
+  credit('android/app/src/main/res/mipmap-*/ic_launcher_background.png', andSrc, andMeta, `${cs} 잘라 108dp(mdpi~xxxhdpi)로 축소, 적응형 배경 레이어 전체(전경은 투명)`);
+  credit('android/app/src/main/res/mipmap-*/ic_launcher.png, ic_launcher_round.png', andSrc, andMeta, `${cs} 잘라낸 그림의 가운데 72/108(런처에 보이는 범위) → 레거시 48dp 둥근 사각·원`);
+  manifest.appIcon = { source: path.basename(iconSrc), androidSource: path.basename(andSrc), crop, background: bgHex };
+  console.log(`앱 아이콘: ${path.basename(iconSrc)} · Android ${path.basename(andSrc)} ${cs} · 색 ${bgHex}`);
+} else console.warn(`앱 아이콘 원본 없음: ${iconSrc} / ${andSrc}`);
 fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
 fs.writeFileSync(path.join(out, 'CREDITS.json'), JSON.stringify({ note: '게임 그림 출처. 원본은 저장소 밖(art-src/gpt)에 보관.', files: credits }, null, 2));
 console.log(JSON.stringify({ out, count: Object.keys(manifest.items).length, ...report }, null, 1));

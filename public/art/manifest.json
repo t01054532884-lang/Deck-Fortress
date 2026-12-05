@@ -119,5 +119,15 @@
     "target_single": "art/icons/target_single.png",
     "target_area": "art/icons/target_area.png",
     "supply": "art/icons/supply.png"
+  },
+  "appIcon": {
+    "source": "app_icon.png",
+    "androidSource": "app_icon_adaptive_src.png",
+    "crop": {
+      "left": 157,
+      "top": 122,
+      "size": 715
+    },
+    "background": "#002E3D"
   }
 }
