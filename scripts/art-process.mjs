@@ -1,5 +1,7 @@
-// GPT 그림 원본 → 게임용 스프라이트(개발 2팀). 사용: node scripts/art-process.mjs [원본 폴더]
-// - 원본(기본: ../Deck-Fortress/art-src/gpt/A)은 저장소에 넣지 않는다. 결과만 public/art/ 에 저장.
+// GPT 그림 원본 → 게임용 스프라이트(개발 2팀). 사용: node scripts/art-process.mjs [A 폴더] [B 폴더]
+// - 원본(기본: ../Deck-Fortress/art-src/gpt/A, B)은 저장소에 넣지 않는다. 결과만 public/art/ 에 저장.
+// - 묶음 B: 카드 일러스트 → 가운데 기준 4:3 자르기(원본 가장자리는 잘려도 되게 그려짐) 384×288 webp,
+//   아이콘 시트(3×3) → 칸별 투명 여백 정리 후 64×64 png.
 // - 건물·적: 투명 여백 잘라냄 → 256×256 캔버스, 물체 아래끝 가로 중앙 = 피벗(캔버스 아래에서 8px 위).
 // - 바닥 타일: 192×192(불투명). 이음매 점검 결과를 콘솔에 출력.
 // - public/art/manifest.json(피벗·물체 크기), public/art/CREDITS.json(출처·AI 생성·수정 내용)을 같이 쓴다.
@@ -10,6 +12,11 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = path.resolve(process.argv[2] ?? path.join(root, '..', 'Deck-Fortress', 'art-src', 'gpt', 'A'));
+const srcB = path.resolve(process.argv[3] ?? path.join(root, '..', 'Deck-Fortress', 'art-src', 'gpt', 'B'));
+const CARD_W = 384, CARD_H = 288, CARD_KEEP = 0.8; // 원본 가로 80% 폭에서 4:3
+const ICON = 64, ICON_PAD = 4;
+/** 아이콘 시트 칸 순서(행1: 건설·공격 타워·전술 / 행2: 물리·화염·냉기 / 행3: 단일·범위·보급) */
+const ICON_NAMES = ['kind_construction', 'kind_tower', 'kind_tactic', 'dmg_physical', 'dmg_fire', 'dmg_cold', 'target_single', 'target_area', 'supply'];
 const out = path.join(root, 'public', 'art');
 const SPRITE = 256;
 const PAD_BOTTOM = 8;
@@ -89,6 +96,39 @@ for (const [name, kind] of Object.entries(KIND)) {
   const bottomMarginPct = +(((b.h - 1 - b.y1) / b.h) * 100).toFixed(1);
   credits.push({ file: rel, source: 'GPT 이미지 생성, 제작자 요청, 2026-12-06', aiGenerated: true, original: `${name}.png (${b.w}×${b.h}, 아래 여백 ${bottomMarginPct}%)`, changes: `투명 여백 잘라냄 → ${SPRITE}×${SPRITE} 캔버스, 피벗(물체 아래끝 가로 중앙)을 아래 ${PAD_BOTTOM}px·가로 중앙에 맞춤` });
 }
+// ── 묶음 B: 카드 일러스트·아이콘 ──
+if (fs.existsSync(srcB)) {
+  manifest.cards = {};
+  manifest.icons = {};
+  fs.mkdirSync(path.join(out, 'cards'), { recursive: true });
+  fs.mkdirSync(path.join(out, 'icons'), { recursive: true });
+  for (const file of fs.readdirSync(srcB).filter((n) => /^card_C\d\d.*\.png$/.test(n)).sort()) {
+    const id = file.slice(5, 8);
+    const meta = await sharp(path.join(srcB, file)).metadata();
+    const w = Math.round(meta.width * CARD_KEEP), h = Math.round((w * CARD_H) / CARD_W);
+    const left = Math.round((meta.width - w) / 2), top = Math.round((meta.height - h) / 2);
+    const rel = `art/cards/${id}.webp`;
+    await sharp(path.join(srcB, file)).removeAlpha().extract({ left, top, width: w, height: h }).resize(CARD_W, CARD_H, { kernel: 'lanczos3' }).webp({ quality: 80 }).toFile(path.join(out, 'cards', `${id}.webp`));
+    manifest.cards[id] = rel;
+    credits.push({ file: rel, source: 'GPT 이미지 생성, 제작자 요청, 2026-12-06', aiGenerated: true, original: `${file} (${meta.width}×${meta.height})`, changes: `가운데 기준 ${w}×${h}(4:3) 자르기 → ${CARD_W}×${CARD_H} webp(품질 80)` });
+  }
+  const sheet = path.join(srcB, 'icons_sheet_a.png');
+  if (fs.existsSync(sheet)) {
+    const meta = await sharp(sheet).metadata();
+    const cw = Math.floor(meta.width / 3), ch = Math.floor(meta.height / 3);
+    for (let i = 0; i < 9; i++) {
+      const cell = await sharp(sheet).extract({ left: (i % 3) * cw, top: Math.floor(i / 3) * ch, width: cw, height: ch }).png().toBuffer();
+      const trimmed = await sharp(cell).trim({ threshold: 1 }).png().toBuffer().catch(() => cell);
+      const name = ICON_NAMES[i];
+      const rel = `art/icons/${name}.png`;
+      await sharp(trimmed).resize(ICON - ICON_PAD * 2, ICON - ICON_PAD * 2, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .extend({ top: ICON_PAD, bottom: ICON_PAD, left: ICON_PAD, right: ICON_PAD, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .png({ compressionLevel: 9 }).toFile(path.join(out, 'icons', `${name}.png`));
+      manifest.icons[name] = rel;
+      credits.push({ file: rel, source: 'GPT 이미지 생성, 제작자 요청, 2026-12-06', aiGenerated: true, original: `icons_sheet_a.png 칸 ${i + 1} (${meta.width}×${meta.height} 시트 3×3)`, changes: `칸 분할 → 투명 여백 정리 → ${ICON}×${ICON} png(여백 ${ICON_PAD}px)` });
+    }
+  }
+} else console.warn(`묶음 B 없음: ${srcB}`);
 fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
 fs.writeFileSync(path.join(out, 'CREDITS.json'), JSON.stringify({ note: '게임 그림 출처. 원본은 저장소 밖(art-src/gpt)에 보관.', files: credits }, null, 2));
 console.log(JSON.stringify({ out, count: Object.keys(manifest.items).length, ...report }, null, 1));

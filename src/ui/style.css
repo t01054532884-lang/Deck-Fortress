@@ -84,6 +84,23 @@ button.on { outline: 2px solid var(--gold); }
 @keyframes tutpulse { from { outline-color: rgba(110,200,255,.35); } to { outline-color: rgba(110,200,255,1); } }
 @media (prefers-reduced-motion: reduce) { .tut-hl { animation: none; } }
 .dialog.wide { max-width: 640px; max-height: 92vh; overflow: auto; }
+/* 그림 카드(묶음 B): 일러스트를 배경으로, 아래쪽 어둡게 해서 글자 대비 확보. 아이콘 + 글자 병행 */
+.card.art { position: relative; background-size: cover; background-position: center 35%; justify-content: flex-end; overflow: hidden;
+  box-shadow: inset 0 -60px 40px -10px rgba(8,10,16,.92), inset 0 18px 18px -10px rgba(8,10,16,.75); }
+.card.art .cost { position: absolute; left: 5px; top: 4px; display: flex; align-items: center; gap: 2px; padding: 0 5px 0 2px;
+  background: rgba(10,14,22,.78); border-radius: 8px; color: #ffe08a; }
+.card.art .cn { text-shadow: 0 1px 2px #000, 0 0 4px #000; line-height: 1.15; }
+.card.art { padding-top: 26px; }
+.card.art .cr { text-shadow: 0 1px 2px #000; background: rgba(10,14,22,.7); border-radius: 4px; padding: 0 3px; max-width: 100%;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 전체 사유는 선택 칸에 표시 */
+.card .ico { width: 16px; height: 16px; flex: none; }
+.tags { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: .72em; color: #dfe6f2; }
+.tag { display: inline-flex; align-items: center; gap: 1px; white-space: nowrap; }
+.tag .ico, .tags .ico { width: 14px; height: 14px; }
+.card.art .tags { text-shadow: 0 1px 2px #000; }
+.result .rc { display: flex; align-items: center; gap: 6px; }
+.result .rthumb { width: 40px; height: 30px; object-fit: cover; border-radius: 4px; flex: none; }
+.result .tags { font-size: .78em; color: var(--muted); }
 .card.mul-card { position: relative; outline: 3px dashed #ff9b5a; outline-offset: -3px; opacity: .8; }
 .card.mul-card::after { content: "교체"; position: absolute; right: 6px; top: 4px; font-size: .72em; color: #ff9b5a; font-weight: 700; }
 .sel .mulbtn { margin-top: 6px; align-self: flex-start; }
@@ -106,6 +123,7 @@ button.on { outline: 2px solid var(--gold); }
     grid-template-areas: 'board top' 'board side' 'board hand'; }
   .top { gap: 8px; padding: 2px 6px; font-size: .8em; }
   .top .spacer, .top .saved { display: none; }
+  .top > button { display: none; } /* 로그 내보내기는 타이틀·결과 화면에서(손패 2줄 확보) */
   .side { padding: 4px; gap: 4px; overflow: visible; }
   .side h3, .side .next, .side .hint, .foldHint { display: none; }
   .side .next.combat { display: block; font-weight: 700; font-size: 1.1em; padding: 4px; }
@@ -123,6 +141,14 @@ button.on { outline: 2px solid var(--gold); }
   .hand { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; overflow-y: auto; min-height: 0; align-content: start; }
   .card { min-width: 0; max-width: none; min-height: var(--touch); padding: 2px 4px; font-size: .85em; gap: 0; }
   .card .ct { display: none; }
+  .card.art { min-height: 54px; padding: 18px 4px 2px; }
+  .card.art .cr { font-size: .66em; }
+  .card.art .cost { left: 3px; top: 2px; font-size: .9em; }
+  .card.art .cn { font-size: .95em; word-break: keep-all; }
+  .card .tags { font-size: .66em; gap: 0 3px; }
+  .card .tags .opt { display: none; }
+  .tag .ico, .tags .ico { width: 12px; height: 12px; }
+  .card .ico { width: 13px; height: 13px; }
   .actions { flex-direction: row; min-width: 0; }
   .actions > * { flex: 1; }
   .actions .big { min-height: var(--touch); font-size: 1em; }
