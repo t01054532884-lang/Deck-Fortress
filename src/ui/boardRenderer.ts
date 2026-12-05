@@ -62,7 +62,7 @@ export class BoardRenderer {
   /** 칸이 이 크기(CSS px)보다 작으면 고른 칸 주변을 확대해 보여 준다(기획서 13장 '선택 확대경'). */
   magnifyBelow = 46;
 
-  draw(v: GameView, ghost: PlacementPreview | null, fx: Fx[], now: number, coreSelected: boolean, hlCells: readonly Cell[] = [], focus: Cell | null = null): void {
+  draw(v: GameView, ghost: PlacementPreview | null, fx: Fx[], now: number, coreSelected: boolean, hlCells: readonly Cell[] = [], focus: Cell | null = null, ghostCard: string | null = null): void {
     const c = this.ctx;
     const s = this.cell;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -141,6 +141,13 @@ export class BoardRenderer {
         c.strokeRect(g[0] * s + 2, g[1] * s + 2, s - 4, s - 4);
       }
       const g0 = ghost.cells[0]!;
+      // 그림 모드: 놓일 건물 그림을 반투명으로(확대경에도 그대로 보임)
+      const ghostArt = art && ghostCard ? art : null;
+      if (ghostArt) {
+        const inBoard = ghost.cells.filter((g) => g[0] >= 0 && g[1] >= 0 && g[0] < W && g[1] < H).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+        for (const g of inBoard)
+          ghostArt.draw(c, CARD_ART[ghostCard!] ?? ((g[0] + g[1]) & 1 ? 'wall_block_b' : 'wall_block_a'), (g[0] + 0.5) * s, (g[1] + 0.92) * s, s, false, ghost.valid ? 0.8 : 0.55);
+      }
       if (ghost.range) {
         c.strokeStyle = ghost.valid ? 'rgba(62,207,110,0.8)' : 'rgba(255,90,90,0.8)';
         c.setLineDash([6, 4]);
@@ -151,11 +158,14 @@ export class BoardRenderer {
         c.setLineDash([]);
       }
       // 체크·금지 아이콘(색상만으로 구분하지 않음)
-      c.font = `bold ${s * 0.5}px system-ui`;
+      // 그림이 있으면 그림을 가리지 않게 칸 오른쪽 위에 작게(원 배경)
+      const mx = ghostArt ? (g0[0] + 0.8) * s : (g0[0] + 0.5) * s, my = ghostArt ? (g0[1] + 0.2) * s : (g0[1] + 0.5) * s;
+      if (ghostArt) { c.fillStyle = ghost.valid ? '#1f8f4a' : '#b23b3b'; c.beginPath(); c.arc(mx, my, s * 0.2, 0, Math.PI * 2); c.fill(); }
+      c.font = `bold ${s * (ghostArt ? 0.3 : 0.5)}px system-ui`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = '#fff';
-      c.fillText(ghost.valid ? '✓' : '⊘', (g0[0] + 0.5) * s, (g0[1] + 0.5) * s);
+      c.fillText(ghost.valid ? '✓' : '⊘', mx, my);
       c.textBaseline = 'alphabetic';
     }
 
@@ -217,16 +227,26 @@ export class BoardRenderer {
       }
       c.globalAlpha = 1;
     }
-    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost);
+    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, v.board.spawn]);
   }
 
-  /** 선택 확대경: 고른 칸 둘레 3×3을 1.8배로, 손가락에 가리지 않게 반대쪽 위 모서리에 그린다. */
-  private magnifier(f: Cell, W: number, H: number, ghost: PlacementPreview | null): void {
+  /**
+   * 선택 확대경: 고른 칸 둘레(2칸 폭, 위로 조금 더)를 확대해 모서리에 그린다.
+   * 크기 = 전장 높이의 40% 이하. 고른 칸의 반대쪽(좌우) 위 모서리부터, 고른 칸이나 기지·입구와 겹치면 다음 모서리.
+   */
+  private magnifier(f: Cell, W: number, H: number, ghost: PlacementPreview | null, avoid: Cell[]): void {
     const c = this.ctx, s = this.cell, d = this.dpr;
-    const span = 3, z = 1.8, box = span * s * z;
-    const sx = Math.min(Math.max(f[0] - 1, 0), W - span), sy = Math.min(Math.max(f[1] - 1, 0), H - span);
-    const left = f[0] >= W / 2; // 고른 칸 반대편
-    const bx = left ? 6 : W * s - box - 6, by = 6;
+    const span = 2;
+    const box = Math.min(span * s * 1.6, H * s * 0.4);
+    const sx = Math.min(Math.max(f[0] + 0.5 - span / 2, 0), W - span);
+    const sy = Math.min(Math.max(f[1] + 0.3 - span / 2, 0), H - span); // 건물 그림이 위로 솟아서 위쪽을 조금 더
+    const m = 6;
+    const xs = { l: m, r: W * s - box - m }, ys = { t: m, b: H * s - box - m };
+    const oppX = f[0] < W / 2 ? 'r' : 'l', sameX = oppX === 'r' ? 'l' : 'r';
+    const hit = (bx: number, by: number, cell: Cell) => bx < (cell[0] + 1) * s && bx + box > cell[0] * s && by < (cell[1] + 1) * s && by + box > cell[1] * s;
+    // 손가락은 보통 아래에서 오므로 위 모서리 우선: 반대쪽 위 → 반대쪽 아래 → 같은 쪽 위 → 같은 쪽 아래
+    const cands: [number, number][] = [[xs[oppX], ys.t], [xs[oppX], ys.b], [xs[sameX], ys.t], [xs[sameX], ys.b]];
+    const [bx, by] = cands.find(([x, y]) => !hit(x, y, f) && !avoid.some((a) => hit(x, y, a))) ?? cands.find(([x, y]) => !hit(x, y, f)) ?? cands[0]!;
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = true;
@@ -235,11 +255,14 @@ export class BoardRenderer {
     c.restore();
     c.strokeStyle = ghost ? (ghost.valid ? '#3ecf6e' : '#ff5a5a') : '#fff'; c.lineWidth = 3;
     c.strokeRect(bx, by, box, box);
-    c.fillStyle = 'rgba(10,14,22,0.8)'; c.fillRect(bx, by + box - 18, box, 18);
-    c.fillStyle = '#fff'; c.font = 'bold 12px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(ghost ? (ghost.valid ? `✓ 설치 가능 (${f[0]},${f[1]})` : `⊘ 설치 불가 (${f[0]},${f[1]})`) : `(${f[0]},${f[1]})`, bx + box / 2, by + box - 9);
+    const fh = 16;
+    c.fillStyle = 'rgba(10,14,22,0.82)'; c.fillRect(bx, by + box - fh, box, fh);
+    c.fillStyle = '#fff'; c.font = 'bold 11px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const range = ghost?.range ? ` · 사거리 ${ghost.range}칸` : '';
+    c.fillText(ghost ? (ghost.valid ? `✓ 설치 가능${range}` : `⊘ 설치 불가${range}`) : `(${f[0]},${f[1]})`, bx + box / 2, by + box - fh / 2);
     c.textBaseline = 'alphabetic';
   }
+
 
   private label(cell: Cell, bg: string, text: string, fg: string): void {
     const c = this.ctx, s = this.cell;
