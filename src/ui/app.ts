@@ -1,8 +1,8 @@
 // 준비/전투 화면(기획서 13장). 상태는 Game.view()/이벤트로만 그리고, 변경은 Game.execute로만 한다.
-import type { Cell, DomainEvent, Game, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, TutorialInput } from '../core/api';
+import type { Cell, DomainEvent, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, TutorialInput } from '../core/api';
 import {
   SaveError, TelemetryRecorder, defaultContent, instrumentGame, reasonText,
-  type DeckFortressFactory, type DeckFortressGame,
+  type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
 import type { Platform } from '../platform';
 import { BoardRenderer, STRUCT_STYLE, type Fx } from './boardRenderer';
@@ -13,7 +13,7 @@ const LOG_KEY = 'telemetry';
 const PREFS_KEY = 'prefs';
 const MUL_LIMIT = defaultContent().balance.deck.openingMulliganLimit;
 const LOG_MAX_LINES = 20000;
-export const VERSION = `0.0.2-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
+export const VERSION = `0.0.3-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
 let cmdSeq = 0;
 const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const R = (code: string | undefined) => (code ? reasonText(code) : '');
@@ -27,7 +27,8 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEle
   return el;
 }
 
-type Wrapped = Game & { inner: DeckFortressGame };
+// 텔레메트리 래퍼가 Game 전체(tutorialInput·summary 포함)와 undoStepsToRemove·advanceTicks를 그대로 전달한다(1팀 d998d24).
+type Wrapped = InstrumentedGame;
 
 export class GameApp {
   private game: Wrapped | null = null;
@@ -319,7 +320,7 @@ export class GameApp {
   private inspect(cell: Cell): void {
     const st = this.view!.structures.find((s) => s.cells.some((c) => c[0] === cell[0] && c[1] === cell[1]));
     if (st) {
-      const steps = this.game?.inner.undoStepsToRemove(st.entityId) ?? null;
+      const steps = this.game?.undoStepsToRemove(st.entityId) ?? null;
       const hint = steps === null ? '' : steps === 1 ? ' · 되돌리기로 없앨 수 있음' : ` · 없애려면 되돌리기 ${steps}번(이후 행동 ${steps - 1}개도 취소)`;
       this.notice = `${cardInfo(st.cardId).name} · ${cardInfo(st.cardId).effect}${hint}`;
     } else this.notice = `칸 (${cell[0]},${cell[1]})`;
@@ -355,7 +356,7 @@ export class GameApp {
 
   private tut(input: TutorialInput): void {
     if (!this.view?.tutorial || !this.game) return;
-    this.game.inner.tutorialInput(input);
+    this.game.tutorialInput(input);
     this.view = this.game.view(); // 안내 단계만 바뀜(refresh는 선택 해제를 부를 수 있어 쓰지 않음)
     this.hudKey = '';
   }
@@ -514,7 +515,7 @@ export class GameApp {
   async debugFastForward(toWave: number): Promise<{ wave: number; phase: string }> {
     if (!import.meta.env.VITE_MAX_WAVE || !this.game) throw new Error('W8 측정 빌드 전용');
     const { botPrep } = await import('../sim/bots');
-    const g = this.game as Wrapped & { advanceTicks(n: number): DomainEvent[] };
+    const g = this.game;
     const content = defaultContent();
     for (let guard = 0; guard < 20; guard++) {
       const v = g.view();
@@ -609,7 +610,7 @@ export class GameApp {
     document.querySelectorAll('.toast').forEach((t) => t.remove()); // 마지막 웨이브 토스트가 결과 제목을 가리지 않게
     let detail: HTMLElement | null = null;
     let sum: ResultSummary | null = null;
-    try { sum = this.game?.inner.summary() ?? null; } catch { sum = null; }
+    try { sum = this.game?.summary() ?? null; } catch { sum = null; }
     if (sum) {
       const pct = (x: number) => `${Math.round(x * 100)}%`;
       const rows = sum.byCard.map((b) => h('tr', {},
