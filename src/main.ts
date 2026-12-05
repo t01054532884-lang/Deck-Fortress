@@ -7,6 +7,7 @@ import { GameApp } from './ui/app';
 
 const maxWave = Number(import.meta.env.VITE_MAX_WAVE ?? 1) || 1;
 const factory = createGameFactory(defaultContent(), { maxWave });
+const tutorialFactory = createGameFactory(defaultContent(), { maxWave, tutorial: true });
 
 const host = document.getElementById('app');
-if (host) new GameApp(host, createPlatform(), factory);
+if (host) new GameApp(host, createPlatform(), factory, tutorialFactory);

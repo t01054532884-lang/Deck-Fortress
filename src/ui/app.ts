@@ -1,5 +1,5 @@
 // 준비/전투 화면(기획서 13장). 상태는 Game.view()/이벤트로만 그리고, 변경은 Game.execute로만 한다.
-import type { Cell, DomainEvent, Game, GameView, PlacementPreview, Rotation, SaveData } from '../core/api';
+import type { Cell, DomainEvent, Game, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, TutorialInput } from '../core/api';
 import {
   SaveError, TelemetryRecorder, defaultContent, instrumentGame, reasonText,
   type DeckFortressFactory, type DeckFortressGame,
@@ -10,6 +10,7 @@ import { canRotate, cardInfo, enemyName, enemyRole, needsCell, needsHandTarget }
 
 const SAVE_KEY = 'run';
 const LOG_KEY = 'telemetry';
+const PREFS_KEY = 'prefs';
 const LOG_MAX_LINES = 20000;
 export const VERSION = `0.0.2-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
 let cmdSeq = 0;
@@ -48,6 +49,10 @@ export class GameApp {
   private logLines: string[] = [];
   private logDirty = false;
   private enemyPos = new Map<number, [number, number]>();
+  private prefs: { tutorialDone: boolean } = { tutorialDone: false };
+  private tutBox = h('div', { cls: 'tutbox' });
+  private tutKey = '';
+  private hadTutorial = false;
   // 성능 측정(A-5): 최근 프레임 시간, 동시 적 최대
   private frameTimes: number[] = [];
   readonly perf = { maxEnemies: 0, frames: 0, worstMs: 0 };
@@ -59,9 +64,10 @@ export class GameApp {
   private side = h('div', { cls: 'side' });
   private handbar = h('div', { cls: 'handbar' });
 
-  constructor(private host: HTMLElement, private platform: Platform, private factory: DeckFortressFactory) {
+  constructor(private host: HTMLElement, private platform: Platform, private factory: DeckFortressFactory, private tutorialFactory: DeckFortressFactory) {
     this.boardWrap.append(this.renderer.canvas);
     this.root.append(this.top, this.boardWrap, this.side, this.handbar);
+    this.boardWrap.append(this.tutBox);
     host.append(this.root);
     new ResizeObserver(() => this.layout()).observe(this.boardWrap);
     this.renderer.canvas.addEventListener('pointerup', (e) => this.onBoardTap(e));
@@ -75,6 +81,7 @@ export class GameApp {
   }
 
   private async boot(): Promise<void> {
+    try { const pr = await this.platform.loadText(PREFS_KEY); if (pr) this.prefs = { ...this.prefs, ...(JSON.parse(pr) as object) }; } catch { /* 기본값 */ }
     const prev = await this.platform.loadText(LOG_KEY);
     // 저장 형식: JSON 문자열 하나(= JSON Lines 전체). 객체로 읽히는 줄만 남긴다(깨진 줄 버림).
     if (prev) {
@@ -102,6 +109,7 @@ export class GameApp {
       h('h1', { textContent: 'DECK FORTRESS' }),
       h('p', { textContent: '덱 구성 × 공간 설계 × 자동 전투 — P0 시제품' }),
       cont, fresh,
+      h('button', { textContent: '첫 플레이 안내로 새 게임', onclick: () => has ? this.confirm('안내를 켜고 새 게임을 시작합니다. 현재 진행이 사라집니다.', '새 게임 시작', () => this.newGame(true)) : this.newGame(true) }),
       h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
       h('div', { cls: 'meta', textContent: `버전 ${VERSION} · 콘텐츠 ${defaultContent().contentVersion} · ${this.platform.kind} · 저장: ${where}` }),
     ));
@@ -163,10 +171,10 @@ export class GameApp {
     this.afterLoad(save.checkpointType === 'CombatStartCheckpoint');
   }
 
-  private newGame(): void {
+  private newGame(tutorial = !this.prefs.tutorialDone): void {
     const seed = (Date.now() & 0x7fffffff) >>> 0;
     this.log = this.newLog();
-    this.game = instrumentGame(this.factory.newGame(seed), this.log, { seed });
+    this.game = instrumentGame((tutorial ? this.tutorialFactory : this.factory).newGame(seed), this.log, { seed });
     void this.save();
     this.afterLoad(false);
   }
@@ -297,6 +305,7 @@ export class GameApp {
     }
     if (this.sel?.inst === inst) { this.clearSel(); return; }
     this.sel = { inst, cardId };
+    this.tut({ kind: 'cardSelected', cardInstanceId: inst });
     this.cand = null;
     this.rot = 0;
     this.handTarget = null;
@@ -305,7 +314,15 @@ export class GameApp {
     this.hudKey = '';
   }
 
+  private tut(input: TutorialInput): void {
+    if (!this.view?.tutorial || !this.game) return;
+    this.game.inner.tutorialInput(input);
+    this.view = this.game.view(); // 안내 단계만 바뀜(refresh는 선택 해제를 부를 수 있어 쓰지 않음)
+    this.hudKey = '';
+  }
+
   private clearSel(): void {
+    if (this.sel) this.tut({ kind: 'cardDeselected' });
     this.sel = null; this.cand = null; this.ghost = null; this.handTarget = null; this.rot = 0; this.hudKey = '';
   }
 
@@ -318,6 +335,7 @@ export class GameApp {
   private updateGhost(): void {
     this.ghost = this.sel && this.cand && this.game && needsCell(this.sel.cardId)
       ? this.game.preview(this.sel.inst, this.cand, this.rot) : null;
+    if (this.ghost && this.cand) this.tut({ kind: 'cellSelected', cell: this.cand, rotation: this.rot });
     this.hudKey = '';
   }
 
@@ -407,7 +425,7 @@ export class GameApp {
     }
     this.fx = this.fx.filter((f) => t - f.t < f.dur);
     if (this.view) this.renderHud(); // 키 캐시로 바뀐 경우에만 다시 그림
-    if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07');
+    if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07', this.view.tutorial?.highlight.cells ?? []);
     requestAnimationFrame((n) => this.frame(n));
   }
 
@@ -490,16 +508,68 @@ export class GameApp {
     }
   }
 
+  private markTutorialDone(): void {
+    if (this.prefs.tutorialDone) return;
+    this.prefs.tutorialDone = true;
+    void this.platform.saveText(PREFS_KEY, JSON.stringify(this.prefs)).catch(() => undefined);
+  }
+
+  /** 첫 플레이 안내: 전장 위 비차단 상자(팝업 최대 2개, 알겠어요·건너뛰기). */
+  private renderTutorial(v: GameView): void {
+    const tv = v.tutorial;
+    const key = JSON.stringify(tv ?? null);
+    if (key === this.tutKey) return;
+    this.tutKey = key;
+    this.tutBox.replaceChildren();
+    this.tutBox.hidden = !tv || (tv.popups.length === 0 && !tv.canSkip);
+    if (!tv) return;
+    for (const p of tv.popups) {
+      const text = p.text.replace(/\b[A-Z][A-Z_]{3,}\b/g, (code) => reasonText(code));
+      const box = h('div', { cls: 'tutpop' }, h('span', { textContent: text }));
+      if (p.dismissible) box.append(h('button', { cls: 'small', textContent: '알겠어요', onclick: () => this.tut({ kind: 'dismiss', popupId: p.id }) }));
+      this.tutBox.append(box);
+    }
+    if (tv.canSkip) this.tutBox.append(h('button', { cls: 'small tutskip', textContent: '안내 건너뛰기', onclick: () => { this.tut({ kind: 'skip' }); this.refresh(); } }));
+  }
+
+  /** 결과 화면(기획서 13장): 성공/실패, 도달 웨이브, 누출, 카드·타워별 유효 피해, 감속 기여, 덱, seed. */
   private showEnd(title: string, msg: string): void {
-    this.showOverlay(h('div', { cls: 'dialog' }, h('h2', { textContent: title }), h('p', { textContent: msg }),
-      h('button', { cls: 'primary', textContent: '재도전(새 seed)', onclick: () => this.newGame() }),
-      h('button', { textContent: '로그 내보내기', onclick: () => this.exportLog() }),
-      h('button', { textContent: '타이틀', onclick: () => { this.game = null; this.view = null; void this.showTitle(); } })));
+    document.querySelectorAll('.toast').forEach((t) => t.remove()); // 마지막 웨이브 토스트가 결과 제목을 가리지 않게
+    let detail: HTMLElement | null = null;
+    let sum: ResultSummary | null = null;
+    try { sum = this.game?.inner.summary() ?? null; } catch { sum = null; }
+    if (sum) {
+      const pct = (x: number) => `${Math.round(x * 100)}%`;
+      const rows = sum.byCard.map((b) => h('tr', {},
+        h('td', { textContent: cardInfo(b.cardId).name }), h('td', { textContent: String(b.towers) }),
+        h('td', { textContent: String(Math.round(b.damage)) }), h('td', { textContent: pct(b.share) }),
+        h('td', { textContent: b.slowAssist ? String(Math.round(b.slowAssist)) : '-' })));
+      const best = sum.towers[0];
+      detail = h('div', { cls: 'result' },
+        h('div', { cls: 'kv' },
+          h('span', { textContent: `도달 웨이브 ${sum.reachedWave}/${sum.maxWave}` }),
+          h('span', { textContent: `기지 ${Math.ceil(sum.coreHp)}/${sum.coreMaxHp}` }),
+          h('span', { textContent: `처치 ${sum.totalKills}` }),
+          h('span', { textContent: `누출 ${sum.totalLeaks}${sum.leaksPerWave.length > 1 ? ` (웨이브별 ${sum.leaksPerWave.join('·')})` : ''}` })),
+        h('table', {}, h('thead', {}, h('tr', {}, ...['카드', '기', '유효 피해', '비중', '감속 기여'].map((x) => h('th', { textContent: x })))), h('tbody', {}, ...rows)),
+        h('div', { cls: 'hint', textContent: [
+          best ? `최고 타워: ${cardInfo(best.cardId).name} ${Math.round(best.damage)}` : '',
+          sum.slowAssistTotal ? `감속된 적에게 준 피해 ${Math.round(sum.slowAssistTotal)}` : '',
+          `덱 ${sum.deck.cards.reduce((a, c) => a + c.count, 0)}장 · seed ${sum.seed}`,
+        ].filter(Boolean).join(' · ') }));
+    }
+    this.showOverlay(h('div', { cls: 'dialog wide' }, h('h2', { textContent: title }), h('p', { textContent: msg }), ...(detail ? [detail] : []),
+      h('div', { cls: 'endrow' },
+        h('button', { cls: 'primary', textContent: '재도전(같은 덱·새 seed)', onclick: () => this.newGame(false) }),
+        h('button', { textContent: '로그 내보내기', onclick: () => this.exportLog() }),
+        h('button', { textContent: '타이틀', onclick: () => { this.game = null; this.view = null; void this.showTitle(); } }))));
   }
 
   private refresh(): void {
     if (!this.game) return;
     this.view = this.game.view();
+    if (this.view.tutorial) this.hadTutorial = true;
+    else if (this.hadTutorial) { this.hadTutorial = false; this.markTutorialDone(); }
     if (this.sel && !this.view.hand.some((c) => c.instanceId === this.sel!.inst)) this.clearSel();
     this.renderHud();
   }
@@ -513,11 +583,14 @@ export class GameApp {
 
   private renderHud(): void {
     const v = this.view!;
-    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length]);
+    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length]);
     if (key === this.hudKey) return;
     const first = this.hudKey === '';
     this.hudKey = key;
     if (first || this.renderer.canvas.width === 0) this.layout();
+    this.renderTutorial(v);
+    const hl = v.tutorial?.highlight;
+    const hlBtn = (b: 'confirm' | 'undo' | 'startCombat') => (hl?.buttons.includes(b) ? ' tut-hl' : '');
     const prep = v.phase === 'prep';
     const fighting = v.phase === 'combat' || v.phase === 'paused';
     const phaseName = ({ prep: '준비 단계', paused: '일시정지', combat: '전투 중', waveWon: '웨이브 승리', encounterWon: '승리', defeat: '패배' } as Record<string, string>)[v.phase] ?? v.phase;
@@ -559,9 +632,9 @@ export class GameApp {
 
     const rotBtn = h('button', { textContent: '회전 (R)', disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() });
     const cancelBtn = h('button', { textContent: '취소 (Esc)', disabled: !this.sel, onclick: () => this.clearSel() });
-    const okBtn = h('button', { cls: 'ok', textContent: '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
-    const undoBtn = h('button', { cls: 'undoWide', textContent: '실행 취소 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
-    const undoSmall = h('button', { cls: 'undoInRow', textContent: '↶ 취소', title: '실행 취소', disabled: !v.canUndo, onclick: () => this.undo() });
+    const okBtn = h('button', { cls: 'ok' + hlBtn('confirm'), textContent: '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
+    const undoBtn = h('button', { cls: 'undoWide' + hlBtn('undo'), textContent: '실행 취소 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
+    const undoSmall = h('button', { cls: 'undoInRow' + hlBtn('undo'), textContent: '↶ 취소', title: '실행 취소', disabled: !v.canUndo, onclick: () => this.undo() });
     this.side.replaceChildren(
       h('h3', { cls: 'nextH', textContent: prep ? '다음 적' : '적' }), next,
       h('h3', { textContent: '선택' }), selBox,
@@ -577,6 +650,7 @@ export class GameApp {
         if (this.sel?.inst === c.instanceId) cls.push('sel-card');
         if (this.handTarget === c.instanceId) cls.push('target-card');
         if (!c.playable) cls.push('unplayable');
+        if (hl?.cardInstanceIds.includes(c.instanceId)) cls.push('tut-hl');
         const b = h('button', { cls: cls.join(' '), onclick: () => this.selectCard(c.instanceId, c.cardId) },
           h('span', { cls: 'cost', textContent: `◆${ci.cost}` }), h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
         if (c.reason) b.append(h('span', { cls: 'cr', textContent: R(c.reason) }));
@@ -586,7 +660,7 @@ export class GameApp {
     else hand.append(h('div', { cls: 'hint foldHint', textContent: '전투 중 — 카드 영역 접힘' }));
 
     const actions = h('div', { cls: 'actions' });
-    if (prep) actions.append(h('button', { cls: 'primary big', textContent: '전투 시작 (Space)', onclick: () => this.startCombat() }));
+    if (prep) actions.append(h('button', { cls: 'primary big' + hlBtn('startCombat'), textContent: '전투 시작 (Space)', onclick: () => this.startCombat() }));
     else if (fighting) {
       actions.append(h('button', { cls: 'big', textContent: this.userPaused ? '▶ 계속 (Space)' : '⏸ 일시정지 (Space)', onclick: () => this.togglePause() }));
       actions.append(h('div', { cls: 'speedrow' },
