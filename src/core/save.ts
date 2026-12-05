@@ -17,6 +17,8 @@ export interface DeckFortressSave extends SaveData {
   committedCommandIds: string[];
   /** R-15: 승리·패배로 끝난 저장(타이틀 "이어하기" 비활성). */
   finished: boolean;
+  /** 첫 플레이 안내 상태(안내를 켠 게임만) */
+  tutorial?: unknown;
   /** R-16: PRNG 알고리즘·시드(상태는 state.rng). */
   rng: { algorithm: 'mulberry32'; seed: number };
   checksum: string;
@@ -42,15 +44,16 @@ function fnv1a(text: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-const payloadOf = (s: Pick<DeckFortressSave, 'checkpointType' | 'state' | 'undoStack' | 'committedCommandIds'>) =>
-  JSON.stringify([s.checkpointType, s.state, s.undoStack, s.committedCommandIds]);
+const payloadOf = (s: Pick<DeckFortressSave, 'checkpointType' | 'state' | 'undoStack' | 'committedCommandIds' | 'tutorial'>) =>
+  JSON.stringify([s.checkpointType, s.state, s.undoStack, s.committedCommandIds, ...(s.tutorial !== undefined ? [s.tutorial] : [])]);
 
-export function makeSave(content: Content, checkpointType: CheckpointType, state: DomainState, undoStack: DomainState[], committed: Iterable<string>): DeckFortressSave {
+export function makeSave(content: Content, checkpointType: CheckpointType, state: DomainState, undoStack: DomainState[], committed: Iterable<string>, tutorial?: unknown): DeckFortressSave {
   const body = {
     checkpointType,
     state: JSON.parse(JSON.stringify(state)) as DomainState,
     undoStack: JSON.parse(JSON.stringify(undoStack)) as DomainState[],
     committedCommandIds: [...committed],
+    ...(tutorial !== undefined ? { tutorial: JSON.parse(JSON.stringify(tutorial)) as unknown } : {}),
   };
   return {
     schemaVersion: SCHEMA_VERSION, contentVersion: content.contentVersion, ...body,
