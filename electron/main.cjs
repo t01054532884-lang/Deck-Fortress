@@ -32,8 +32,10 @@ ipcMain.handle('df:export', (_e, name, text) => {
 });
 
 function createWindow() {
+  // DF_SIZE=800x360 : 자동 검증에서 모바일 가로 크기 재현용
+  const [sw, sh] = (process.env.DF_SIZE ?? '').split('x').map(Number);
   const win = new BrowserWindow({
-    width: 1280, height: 720, minWidth: 960, minHeight: 540,
+    width: sw || 1280, height: sh || 720, minWidth: sw ? 320 : 960, minHeight: sh ? 240 : 540, useContentSize: !!sw,
     backgroundColor: '#12151c', title: 'Deck Fortress', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   });

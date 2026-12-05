@@ -84,7 +84,8 @@ button.on { outline: 2px solid var(--gold); }
   .top { gap: 8px; padding: 2px 6px; font-size: .8em; }
   .top .spacer, .top .saved { display: none; }
   .side { padding: 4px; gap: 4px; overflow: visible; }
-  .side h3, .side .next, .side .hint { display: none; }
+  .side h3, .side .next, .side .hint, .foldHint { display: none; }
+  .side .next.combat { display: block; font-weight: 700; font-size: 1.1em; padding: 4px; }
   .sel { min-height: 0; padding: 4px 6px; font-size: .78em; max-height: 3.4em; overflow: hidden; }
   .sel > div:not(.name):not(.why) { display: none; }
   .btnrow { grid-template-columns: repeat(4, 1fr); gap: 4px; }

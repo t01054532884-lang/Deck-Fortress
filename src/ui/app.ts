@@ -76,7 +76,14 @@ export class GameApp {
 
   private async boot(): Promise<void> {
     const prev = await this.platform.loadText(LOG_KEY);
-    if (prev) this.logLines = prev.split('\n').filter(Boolean);
+    // 저장 형식: JSON 문자열 하나(= JSON Lines 전체). 객체로 읽히는 줄만 남긴다(깨진 줄 버림).
+    if (prev) {
+      try {
+        const s: unknown = JSON.parse(prev);
+        if (typeof s === 'string')
+          this.logLines = s.split('\n').filter((l) => { try { const o: unknown = JSON.parse(l); return !!o && typeof o === 'object'; } catch { return false; } });
+      } catch { this.logLines = []; }
+    }
     await this.showTitle();
   }
 
@@ -410,6 +417,29 @@ export class GameApp {
     const avg = a.reduce((s, x) => s + x, 0) / Math.max(1, a.length);
     return { fps: Math.round(1000 / Math.max(avg, 0.001)), p95ms: +(a[Math.floor(a.length * 0.95)] ?? 0).toFixed(1), worstMs: +this.perf.worstMs.toFixed(1), maxEnemies: this.perf.maxEnemies, samples: a.length };
   }
+  /**
+   * A-5 측정 전용(W8 빌드에서만): 1팀 봇(maze)으로 준비를 자동 진행하고 전투는 화면 없이 빠르게 돌려
+   * 지정 웨이브 준비 단계까지 이동한다. 마지막 웨이브 준비도 봇이 채운다. 일반 빌드에서는 동작하지 않는다.
+   */
+  async debugFastForward(toWave: number): Promise<{ wave: number; phase: string }> {
+    if (!import.meta.env.VITE_MAX_WAVE || !this.game) throw new Error('W8 측정 빌드 전용');
+    const { botPrep } = await import('../sim/bots');
+    const g = this.game as Wrapped & { advanceTicks(n: number): DomainEvent[] };
+    const content = defaultContent();
+    for (let guard = 0; guard < 20; guard++) {
+      const v = g.view();
+      if (v.phase !== 'prep') break;
+      botPrep(g, content, 'maze', { towersFirstUntilWave: 2 });
+      if (v.wave >= toWave) break;
+      g.execute({ kind: 'startCombat', commandId: newId() });
+      while (g.view().phase === 'combat') this.handleEvents(g.advanceTicks(2000).filter((e) => e.type !== 'towerFired' && e.type !== 'waveWon'));
+    }
+    this.fx = [];
+    this.refresh();
+    await this.save();
+    const v = g.view();
+    return { wave: v.wave, phase: v.phase };
+  }
   resetPerf(): void { this.frameTimes = []; this.perf.maxEnemies = 0; this.perf.frames = 0; this.perf.worstMs = 0; }
 
   private towerCell(entityId: unknown): [number, number] | null {
@@ -503,7 +533,7 @@ export class GameApp {
       h('button', { cls: 'small', textContent: '로그', title: '플레이테스트 로그 내보내기', onclick: () => this.exportLog() }),
     );
 
-    const next = h('div', { cls: 'next' });
+    const next = h('div', { cls: prep ? 'next' : 'next combat' });
     if (prep) for (const n of v.nextWave) next.append(h('div', { textContent: `${enemyName(n.enemyId)} ×${n.count} · ${enemyRole(n.enemyId)}` }));
     else next.append(h('div', { textContent: `전장의 적 ${v.enemies.length}` }));
 
@@ -553,7 +583,7 @@ export class GameApp {
         b.dataset.inst = c.instanceId;
         hand.append(b);
       }
-    else hand.append(h('div', { cls: 'hint', textContent: '전투 중 — 카드 영역 접힘' }));
+    else hand.append(h('div', { cls: 'hint foldHint', textContent: '전투 중 — 카드 영역 접힘' }));
 
     const actions = h('div', { cls: 'actions' });
     if (prep) actions.append(h('button', { cls: 'primary big', textContent: '전투 시작 (Space)', onclick: () => this.startCombat() }));

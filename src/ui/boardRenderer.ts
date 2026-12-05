@@ -122,6 +122,7 @@ export class BoardRenderer {
       if (e.slowed) { c.strokeStyle = '#6fe3ff'; c.lineWidth = 3; c.stroke(); }
       if (st.glyph) { c.fillStyle = '#111'; c.font = `bold ${r}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(st.glyph, px, py); c.textBaseline = 'alphabetic'; }
       const w = s * 0.6, hp = Math.max(0, e.hp / e.maxHp);
+      if (hp >= 0.999) continue; // 다친 적만 체력바(밀집 시 가독성)
       c.fillStyle = '#000a'; c.fillRect(px - w / 2, py - r - 7, w, 4);
       c.fillStyle = hp > 0.5 ? '#3ecf6e' : hp > 0.25 ? '#f2c14e' : '#ff5a5a';
       c.fillRect(px - w / 2, py - r - 7, w * hp, 4);
