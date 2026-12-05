@@ -210,6 +210,55 @@
       "aiGenerated": true,
       "original": "icons_sheet_a.png 칸 9 (1254×1254 시트 3×3)",
       "changes": "칸 분할 → 투명 여백 정리 → 64×64 png(여백 4px)"
+    },
+    {
+      "file": "build-res/icon.ico",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon.png (1254×1254)",
+      "changes": "16·24·32·48·64·128·256px PNG 묶음 .ico"
+    },
+    {
+      "file": "build-res/icon.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon.png (1254×1254)",
+      "changes": "512×512 png"
+    },
+    {
+      "file": "electron/icon.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon.png (1254×1254)",
+      "changes": "256×256 png(창 아이콘)"
+    },
+    {
+      "file": "public/favicon.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon.png (1254×1254)",
+      "changes": "64×64 png"
+    },
+    {
+      "file": "build-res/store-icon-1024.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon.png (1254×1254)",
+      "changes": "1024×1024 png(스토어·iOS 제출용)"
+    },
+    {
+      "file": "android/app/src/main/res/mipmap-*/ic_launcher_background.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon_adaptive_src.png (1024×1024)",
+      "changes": "(157,122) 715×715 잘라 108dp(mdpi~xxxhdpi)로 축소, 적응형 배경 레이어 전체(전경은 투명)"
+    },
+    {
+      "file": "android/app/src/main/res/mipmap-*/ic_launcher.png, ic_launcher_round.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon_adaptive_src.png (1024×1024)",
+      "changes": "(157,122) 715×715 잘라낸 그림의 가운데 72/108(런처에 보이는 범위) → 레거시 48dp 둥근 사각·원"
     }
   ]
 }
