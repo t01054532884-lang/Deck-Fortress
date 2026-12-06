@@ -29,7 +29,7 @@ export function renderCollection(cards: CollectionCard[], act: CollectionActions
   const tiles = list.map((c) => {
     const has = c.owned > 0;
     const art = cardArtUrl(c.cardId);
-    const b = h('button', { cls: `ctile ${has ? 'owned' : 'missing'}`, onclick: () => { sel = c.cardId; paint(); } },
+    const b = h('button', { cls: `ctile ${has ? 'owned' : 'missing'}${c.rarity === '전설' ? ' legend' : ''}`, onclick: () => { sel = c.cardId; paint(); } },
       h('span', { cls: 'dcost', textContent: String(c.cost) }),
       h('span', { cls: 'cname', textContent: c.name }), // 지도 보상 칸에도 이름이 나오므로 이름은 보여 준다(그림만 실루엣)
       h('span', { cls: 'cfoot', textContent: has ? `×${c.owned}` : c.rewardFrom ? `지역 ${c.rewardFrom} 보상` : '아직 없음' }));

@@ -2,7 +2,7 @@
 import cards from '../../docs/gdd/data/cards.json';
 import enemies from '../../docs/gdd/data/enemies.json';
 
-export interface CardInfo { id: string; name: string; type: string; cost: number; effect: string; footprint: number[][]; tags: string[]; damage?: number; interval?: number; range?: number }
+export interface CardInfo { id: string; name: string; type: string; cost: number; effect: string; footprint: number[][]; tags: string[]; damage?: number; interval?: number; range?: number; rarity?: string; overload?: { damageMultiplier: number; durationSeconds: number }; pulseEffect?: { radius: number; periodSeconds: number; onSeconds: number; damageMultiplier: number; offIntervalMultiplier: number } }
 const C = new Map((cards as CardInfo[]).map((c) => [c.id, c]));
 const E = new Map((enemies as { id: string; name: string; role: string }[]).map((e) => [e.id, e]));
 
@@ -14,6 +14,12 @@ export const isBossEnemy = (id: string): boolean => (E.get(id) as { boss?: boole
 /** 칸이 필요 없는 카드(전술). C08은 손패 대상, C07은 기지 대상. */
 export const needsCell = (id: string): boolean => cardInfo(id).footprint.length > 0;
 export const needsHandTarget = (id: string): boolean => id === 'C08';
+/** 내 공격탑 1기를 대상으로 쓰는 카드(C11 과부하) */
+export const needsTowerTarget = (id: string): boolean => !!cardInfo(id).overload;
+/** 공격탑(과부하 대상이 될 수 있는 건물) */
+export const isAttackTower = (id: string): boolean => cardInfo(id).type === '타워';
+/** 전설 카드(덱당 1장, 금 테두리) */
+export const isLegend = (id: string): boolean => cardInfo(id).rarity === '전설';
 export const canRotate = (id: string): boolean => cardInfo(id).tags.includes('rotate') || isDirectional(id);
 /** 설치 때 공격 방향을 정하는 카드(관통탑). rotation 0=오른쪽 90=아래 180=왼쪽 270=위. */
 export const isDirectional = (id: string): boolean => cardInfo(id).tags.includes('direction');
