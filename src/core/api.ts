@@ -2,6 +2,11 @@
 // 바꿀 때는 관리자팀에 먼저 알리고 1팀이 수정한다. UI는 이 파일의 타입·함수만 쓴다.
 
 export type Cell = readonly [x: number, y: number];
+/**
+ * 회전(도). 화면 좌표(x 오른쪽, y 아래) 기준 시계 방향.
+ * - ㄴ자 방벽: 면적 회전 (x,y)→(−y,x) 후 minX/minY=0 정규화.
+ * - 관통탑(방향 카드): 공격 방향 0=+x(오른쪽) · 90=+y(아래) · 180=−x(왼쪽) · 270=−y(위).
+ */
 export type Rotation = 0 | 90 | 180 | 270;
 export type Phase = 'prep' | 'combat' | 'paused' | 'waveWon' | 'encounterWon' | 'defeat';
 
@@ -30,7 +35,7 @@ export interface PlacementPreview {
   cells: Cell[];
   path: Cell[]; // 설치 후 예상 경로
   range?: number;
-  /** 관통탑: 이 방향으로 공격하는 칸(보드 안만) */
+  /** 관통탑: 이 회전 방향으로 공격하는 칸(0=+x 오른쪽, 90=+y 아래, 180=−x 왼쪽, 270=−y 위). 보드 안 칸만 */
   line?: Cell[];
   /** 지원·보강 성벽: 놓으면 인접 효과를 새로 받거나 바뀌는 공격탑 entityId */
   buffTargets?: string[];
