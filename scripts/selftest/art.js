@@ -11,7 +11,7 @@
     cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', clientX: r.left + (x + 0.5) * s, clientY: r.top + (y + 0.5) * s }));
   };
   await sleep(500);
-  btn('새 게임')?.click(); await sleep(300); btn('새 게임 시작')?.click(); await sleep(300);
+  btn('새 게임')?.click(); await sleep(300); btn('새 게임 시작')?.click(); await sleep(300); document.querySelector('.deckbtn')?.click(); await sleep(300); // 덱 고르기 화면이면 기본 덱
   btn('안내 건너뛰기')?.click(); await sleep(100);
   df.renderer.artMode = !window.__DF_SHAPE;
   const log = [];

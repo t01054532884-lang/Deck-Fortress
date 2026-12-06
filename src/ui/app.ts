@@ -14,7 +14,9 @@ const LOG_KEY = 'telemetry';
 const PREFS_KEY = 'prefs';
 const MUL_LIMIT = defaultContent().balance.deck.openingMulliganLimit;
 const LOG_MAX_LINES = 20000;
-export const VERSION = `0.0.4-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
+/** 웹(Safari localStorage 약 5MB, 저장 백업 사본 포함)에는 마지막 이만큼만 저장해 게임 저장 공간을 지킨다. */
+const LOG_WEB_STORE_LINES = 2500;
+export const VERSION = `0.0.5-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
 let cmdSeq = 0;
 const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const R = (code: string | undefined) => (code ? reasonText(code) : '');
@@ -257,7 +259,10 @@ export class GameApp {
       await this.platform.saveText(SAVE_KEY, JSON.stringify(this.game.snapshot()));
       this.savedAt = new Date().toLocaleTimeString();
     } catch (e) {
+      const first = !this.savedAt.startsWith('저장 실패');
       this.savedAt = `저장 실패(${(e as Error).message})`;
+      // 모바일은 상단 저장 표시가 숨겨져 있어 처음 실패할 때 토스트로 알림
+      if (first) this.toast('저장하지 못했습니다. 브라우저 저장 공간(개인정보 보호 모드·용량)을 확인해 주세요.');
     }
     await this.flushLog();
     this.hudKey = '';
@@ -276,7 +281,8 @@ export class GameApp {
     this.pullLog();
     if (!this.logDirty) return;
     this.logDirty = false;
-    try { await this.platform.saveText(LOG_KEY, JSON.stringify(this.logLines.join('\n'))); } catch { /* 로그 저장 실패는 게임 진행을 막지 않음 */ }
+    const lines = this.platform.kind === 'web' ? this.logLines.slice(-LOG_WEB_STORE_LINES) : this.logLines;
+    try { await this.platform.saveText(LOG_KEY, JSON.stringify(lines.join('\n'))); } catch { /* 로그 저장 실패는 게임 진행을 막지 않음 */ }
   }
   /** JSON Lines(한 줄 = 한 이벤트) 파일로 내보내기. */
   exportLog(): void {

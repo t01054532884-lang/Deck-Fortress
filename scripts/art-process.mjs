@@ -169,6 +169,11 @@ if (fs.existsSync(iconSrc) && fs.existsSync(andSrc)) {
   credit('build-res/icon.png', iconSrc, meta, '512×512 png');
   credit('electron/icon.png', iconSrc, meta, '256×256 png(창 아이콘)');
   credit('public/favicon.png', iconSrc, meta, '64×64 png');
+  // 아이폰 홈 화면(불투명, iOS가 모서리를 둥글게 깎음)·PWA 매니페스트
+  await png(base, 180).toFile(path.join(root, 'public', 'apple-touch-icon.png'));
+  for (const s of [192, 512]) await png(base, s).toFile(path.join(root, 'public', `icon-${s}.png`));
+  credit('public/apple-touch-icon.png', iconSrc, meta, '180×180 png(아이폰 홈 화면)');
+  credit('public/icon-192.png, icon-512.png', iconSrc, meta, 'PWA 매니페스트 아이콘');
   credit(`build-res/store-icon-${store}.png`, iconSrc, meta, `${store}×${store} png(스토어·iOS 제출용)`);
 
   // 4) Android 적응형: 멀리서 본 원본을 crop(정사각)으로 잘라 108dp 배경 레이어 전체에 깐다. 전경은 투명.

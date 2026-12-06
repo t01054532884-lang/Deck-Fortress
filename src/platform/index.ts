@@ -61,9 +61,18 @@ export function createPlatform(): Platform {
     void App.addListener('resume', () => resumeCbs.forEach((f) => f()));
     void App.addListener('backButton', () => backCbs.forEach((f) => f()));
   } else {
+    // 웹(아이폰 Safari·앱인토스 웹뷰 포함): 탭 전환·홈으로 나가기·화면 잠금 = 일시정지(소리가 생기면 여기서 끈다)
     document.addEventListener('visibilitychange', () => {
       (document.hidden ? pauseCbs : resumeCbs).forEach((f) => f());
     });
+    if (kind === 'web') {
+      // 아이폰 Safari는 user-scalable=no를 무시하므로 핀치 확대를 직접 막는다(더블탭 확대는 CSS touch-action: manipulation)
+      for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+      document.addEventListener('contextmenu', (e) => e.preventDefault()); // 길게 누르기 메뉴
+      // 앱인토스 게임 내비게이션 바 자리 확인용: 주소에 ?toss=1 (SDK 연동 전 임시)
+      if (new URLSearchParams(location.search).has('toss')) document.documentElement.classList.add('tossnav');
+    }
   }
 
   return {
