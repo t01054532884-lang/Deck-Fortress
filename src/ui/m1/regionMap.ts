@@ -26,6 +26,8 @@ export interface RegionMapActions {
   onStart(stage: StageInfo): void;
   onDeck(): void;
   onCollection(): void;
+  /** M2 상점(상점 데이터가 없으면 넘기지 않음 → 버튼 없음) */
+  onShop?(): void;
   onBack(): void;
   /** 고르기 보상을 아직 안 고른 스테이지(pickPending)에서 "보상 고르기" */
   onPick?(stage: StageInfo): void;
@@ -64,7 +66,8 @@ export function renderRegionMap(region: RegionInfo, deckSlots: number, act: Regi
     h('span', { cls: 'm1stat', textContent: `덱 칸 ${deckSlots}` }),
     h('span', { cls: 'm1grow' }),
     h('button', { textContent: '덱 편집', onclick: () => act.onDeck() }),
-    h('button', { textContent: '컬렉션', onclick: () => act.onCollection() }));
+    h('button', { textContent: '컬렉션', onclick: () => act.onCollection() }),
+    ...(act.onShop ? [h('button', { cls: 'rshop', textContent: '상점', onclick: () => act.onShop!() })] : []));
 
   // 지도: 길 선(SVG, 영역에 맞춰 늘림) + 점 버튼(절대 위치 %)
   const map = h('div', { cls: 'rmap' });

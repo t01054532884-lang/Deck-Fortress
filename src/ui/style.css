@@ -474,3 +474,47 @@ button.on { outline: 2px solid var(--gold); }
 @media (max-height: 500px) {
   .mazetip { position: fixed; top: 6px; left: 32%; transform: translateX(-50%); z-index: 20; margin: 0; max-width: 56vw; background: rgba(16, 32, 34, .92); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 }
+
+/* ───────── 2-E1 상점(카드팩·오늘의 낱장·조각) — 가로 844×390 기준 ───────── */
+.shop .m1top .rtabs { flex-shrink: 0; }
+.swallet { display: flex; gap: 10px; font-weight: 700; white-space: nowrap; }
+.swallet > span { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); }
+.sgold { color: var(--gold); }
+.sshard { color: #b9a4ff; }
+.scoin, .sgem { display: inline-block; width: 14px; height: 14px; flex-shrink: 0; }
+.scoin { border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ffe9a3, #d9a93a 60%, #8a6a1e); }
+.sgem { transform: rotate(45deg) scale(.8); border-radius: 2px; background: linear-gradient(135deg, #e5dcff, #8f6cf0 60%, #4b3596); }
+.sbody { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.scol { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.smuted { color: var(--muted); }
+.snote { margin: 0; color: var(--muted); font-size: .85em; }
+/* 카드팩 */
+.spack { flex: 1; display: flex; align-items: center; justify-content: center; gap: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.spackart { display: flex; gap: 8px; }
+.sback { width: 74px; height: 104px; border-radius: 8px; border: 2px solid #4a5568;
+  background: repeating-linear-gradient(45deg, #26354a 0 8px, #1f2c3e 8px 16px); box-shadow: 0 4px 10px rgba(0,0,0,.4); }
+.sback.guard { border-color: var(--gold); }
+.spackinfo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.spackinfo .sname { font-size: 1.15em; }
+.spity { color: var(--gold); font-weight: 700; }
+.srow { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.srow button, .ssingle button, .scraft button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; }
+.sbuy:disabled, .ssingle button:disabled, .scraft button:disabled { opacity: .55; }
+/* 오늘의 낱장 */
+.ssingles { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ssingle { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 8px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden;
+  background: linear-gradient(180deg, rgba(14,18,24,.1), rgba(14,18,24,.92) 70%), var(--art, none) center 25% / cover, var(--panel2); }
+.ssingle.empty { border-style: dashed; background: var(--panel); }
+.ssingle.legend { border-color: var(--gold); }
+.ssingle.bought { opacity: .6; }
+.ssingle .srar { position: absolute; left: 8px; top: 8px; font-size: .8em; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.55); }
+.ssingle .scard { min-height: 1.4em; }
+/* 조각 */
+.scraft { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 2px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.sgrid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.sgrid .ctile { height: 104px; }
+@media (max-height: 500px) {
+  .shop .m1title { display: none; }
+  .sback { width: 60px; height: 84px; }
+  .spack { gap: 18px; }
+}

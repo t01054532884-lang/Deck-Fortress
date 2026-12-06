@@ -4,6 +4,7 @@ import {
   ProfileError, SaveError, TelemetryRecorder, defaultContent, instrumentGame, reasonText, storyService,
   type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
+import type { ShopConfig } from '../content/types';
 import { PROFILE_KEY, type Platform } from '../platform';
 import { trimLogLines } from '../platform/logTrim';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
@@ -12,6 +13,7 @@ import { cardArtUrl, iconUrl } from './art';
 import { renderRegionMap } from './m1/regionMap';
 import { renderDeckEdit } from './m1/deckEdit';
 import { renderCollection } from './m1/collection';
+import { renderShop, type ShopTab } from './m2/shop';
 import { renderStageResult } from './m1/stageResult';
 import { renderPickReward } from './m2/pickReward';
 
@@ -31,6 +33,8 @@ const R = (code: string | undefined) => (code ? reasonText(code) : '');
 /** C11 과부하 수치(데이터) — 표시용 */
 const OVERLOAD = cardInfo('C11').overload ?? { damageMultiplier: 1.5, durationSeconds: 10 };
 /** 기기 날짜 'YYYY-MM-DD'(재도전 골드 하루 한도·오늘의 낱장 기준, 기기 자정) */
+/** 상점 설정(economy.json). 없으면 null → 상점 버튼 없음 */
+const shopCfg = (): ShopConfig | null => defaultContent().economy?.shop ?? null;
 const today = (): string => { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 /** 입구 2개 맵에서 길이 끊기는 입구(1팀 blockedSpawn, 0부터) → ' — 입구 2 길이 끊겨요' */
 const blockedText = (b: readonly number[] | undefined) => (b?.length ? `입구 ${b.map((i) => i + 1).join('·')} 길이 막혀요` : '');
@@ -1236,6 +1240,7 @@ export class GameApp {
       },
       onDeck: () => void this.showDeckEdit(),
       onCollection: () => void this.showCollection(),
+      ...(shopCfg() ? { onShop: () => void this.showShop() } : {}),
       onBack: () => { this.closeM1(); void this.showTitle(); },
       onPick: (s) => { if (s.reward.pick) this.showPick({ stageId: s.id, stageName: s.name, ...s.reward.pick }, (ids) => void this.showDeckEdit(ids), () => void this.showRegion(s.id)); },
       dev: [
@@ -1275,6 +1280,24 @@ export class GameApp {
       onBack: () => void this.showRegion(),
       notify: (m) => this.toast(m),
     }, fresh));
+  }
+
+  /** 2-E1 상점(카드팩·오늘의 낱장·조각). 사기·만들기는 1팀 1-E3~E5가 오면 연결 */
+  private shopTab: ShopTab = 'pack';
+  private async showShop(tab: ShopTab = this.shopTab): Promise<void> {
+    const cfg = shopCfg();
+    if (!cfg) { this.toast('상점 데이터가 없어요'); return; }
+    const p = await this.loadProfile();
+    if (!p) return;
+    this.shopTab = tab;
+    const soon = (what: string): void => this.toast(`${what}는 곧 열려요`);
+    this.mountM1(renderShop(p, cfg, today(), tab, {
+      onBack: () => void this.showRegion(),
+      onTab: (t) => void this.showShop(t),
+      onBuyPack: () => soon('팩 열기'),
+      onBuySingle: () => soon('낱장 사기'),
+      onCraft: () => soon('카드 만들기'),
+    }));
   }
 
   /** 2-D 컬렉션 */
