@@ -48,6 +48,15 @@ export interface PlacementPreview {
 }
 
 export interface DomainEvent { type: string; [k: string]: unknown }
+/**
+ * E07 균열 도약 이벤트(명세 5.5, 2팀 표시용). 적은 다른 적 이벤트처럼 spawnId로 가리킨다.
+ * - riftLeapWindup: 준비 시작 틱에 1번. to = 착지 칸(여기서 확정, 바뀌지 않음), seconds = 준비 시간
+ * - riftLeap: 순간이동한 틱에 1번(착지 칸이 그 사이 벽으로 막히면 도약 취소 — 이벤트 없음)
+ * 반대편 균열: bossSummonWarning·bossSummon에 cell(소환 칸)이 붙는다(midPath면 길 가운데 칸).
+ * 이어하기·그리기용 상태는 GameView.enemies[].leap { to, secondsLeft }.
+ */
+export interface RiftLeapWindupEvent { type: 'riftLeapWindup'; spawnId: number; from: Cell; to: Cell; seconds: number }
+export interface RiftLeapEvent { type: 'riftLeap'; spawnId: number; from: Cell; to: Cell }
 
 /** 화면이 그리는 데 필요한 읽기 전용 상태. */
 export interface GameView {
@@ -70,7 +79,7 @@ export interface GameView {
    * frontShield: 앞 방패 배율(E04) — 진행 방향 앞쪽 탑에게 받는 피해 ×값.
    * auraArmor: 균열 갑옷(E07 오라)으로 오른 방어(오른 적에게 작은 방패 아이콘).
    */
-  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number; auraArmor?: number }[];
+  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number; auraArmor?: number; leap?: { to: Cell; secondsLeft: number } }[];
   path: Cell[];
   /** 입구별 경로(입구 2개 맵에서만 있음). path = paths[0] */
   paths?: Cell[][];

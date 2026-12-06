@@ -3,9 +3,13 @@
 // 시간 값은 모두 정수 틱(R-08). 화염 판정 R-01, 같은 틱 순서 R-10, 종료 시 포탄 폐기 R-11.
 // 3단계 안 순서: 타워 공격 → 예약 타격(박격) → 독 지속 피해 → 덫(밟은 적). 인접 효과는 전투 시작 때 한 번 계산.
 import type { Cell, DomainEvent } from '../core/api';
-import type { Content, DamageType, TowerStats } from '../content/types';
+import type { Content, DamageType, EnemyDef, TowerStats } from '../content/types';
+
+type BossPats = NonNullable<EnemyDef['bossPatterns']>;
+type RiftLeapDef = NonNullable<BossPats['riftLeap']>;
+type OppDef = NonNullable<BossPats['oppositeSpawn']>;
 import type { DomainState } from '../core/state';
-import { distAt, nextStep } from '../core/grid';
+import { distAt, nextStep, UNREACHABLE } from '../core/grid';
 import { currentDistance } from '../core/placement';
 import { buffMultipliers, computeBuffs, computeBurns, computePulses, type Buff } from '../core/adjacency';
 import type { PulseEffect } from '../content/types';
@@ -49,7 +53,14 @@ export interface EnemyRt {
   /** E04 앞 방패 배율(진행 방향 앞쪽 탑의 피해에만) */
   frontShield?: number;
   /** E05·E07 보스 패턴 상태 */
-  boss?: { nextRamTick: number; warnTick: number; ramTarget?: string; summoned: boolean; nextOppTick: number; oppWarnTick: number };
+  boss?: {
+    nextRamTick: number; warnTick: number; ramTarget?: string; summoned: boolean; nextOppTick: number; oppWarnTick: number;
+    /** 반대편 균열 소환 칸(경고 때 정함) */
+    oppCell?: Cell;
+    /** E07 균열 도약: 다음에 볼 HP 기준 번호, 준비 중이면 leap(착지 칸은 준비 시작 때 확정) */
+    leapNext?: number;
+    leap?: { from: Cell; to: Cell; untilTick: number };
+  };
   /** E07 균열 갑옷으로 이번 틱 더해진 방어(틱마다 다시 계산) */
   auraArmor?: number;
 }
@@ -395,7 +406,7 @@ function spawnEnemy(content: Content, cs: CombatState, enemyId: string, cell: Ce
     const oppFirst = opp ? cs.tick + opp.firstDelayTicks : Number.MAX_SAFE_INTEGER;
     e.boss = {
       nextRamTick: ram ? first : Number.MAX_SAFE_INTEGER, warnTick: ram ? first - ram.warnTicks : Number.MAX_SAFE_INTEGER, summoned: false,
-      nextOppTick: oppFirst, oppWarnTick: opp ? oppFirst - opp.warnTicks : Number.MAX_SAFE_INTEGER,
+      nextOppTick: oppFirst, oppWarnTick: opp ? oppFirst - opp.warnTicks : Number.MAX_SAFE_INTEGER, leapNext: 0,
     };
   }
   cs.enemies.push(e);
@@ -436,17 +447,77 @@ function bossPatterns(content: Content, cs: CombatState, events: DomainEvent[]):
     if (opp) {
       const b = content.board;
       const si = b.spawns.length > 1 ? (e.spawnIndex === 0 ? 1 : 0) : 0;
-      if (cs.tick === e.boss.oppWarnTick) events.push({ type: 'bossSummonWarning', spawnId: e.spawnId, spawn: si, atTick: e.boss.nextOppTick });
+      if (cs.tick === e.boss.oppWarnTick) {
+        e.boss.oppCell = oppositeCell(content, cs, si, opp);
+        events.push({ type: 'bossSummonWarning', spawnId: e.spawnId, spawn: si, atTick: e.boss.nextOppTick, cell: [e.boss.oppCell[0], e.boss.oppCell[1]] });
+      }
       if (cs.tick === e.boss.nextOppTick) {
-        const cell = b.spawns[si] ?? b.spawn;
+        // 경고 때 정한 칸. 그 사이 벽으로 막혔으면 지금 다시 정함
+        let cell = e.boss.oppCell ?? oppositeCell(content, cs, si, opp);
+        if (distAt(b, cs.dist, cell) === UNREACHABLE) cell = oppositeCell(content, cs, si, opp);
+        e.boss.oppCell = undefined;
         const next = nextStep(b, cs.dist, cell) ?? cell;
         for (let k = 0; k < opp.count; k++) queueSpawn(cs, { tick: cs.tick + 1 + k * opp.gapTicks, enemyId: opp.enemyId, cell: [cell[0], cell[1]], next: [next[0], next[1]], progress: 0, spawn: si });
-        events.push({ type: 'bossSummon', spawnId: e.spawnId, enemyId: opp.enemyId, count: opp.count, spawn: si });
+        events.push({ type: 'bossSummon', spawnId: e.spawnId, enemyId: opp.enemyId, count: opp.count, spawn: si, cell: [cell[0], cell[1]] });
         e.boss.nextOppTick += opp.intervalTicks;
         e.boss.oppWarnTick = e.boss.nextOppTick - opp.warnTicks;
       }
     }
+    if (pat.riftLeap) riftLeap(content, cs, e, pat.riftLeap, events);
   }
+}
+
+/** 반대편 균열 소환 칸: entrance = 그 입구, midPath = 입구→기지 거리장 길에서 기지 거리 max(floor(D/2), minDistToCore)인 칸(D보다 멀면 입구) */
+function oppositeCell(content: Content, cs: CombatState, si: number, opp: OppDef): Cell {
+  const b = content.board;
+  const start = b.spawns[si] ?? b.spawn;
+  if (opp.spawnAt !== 'midPath') return [start[0], start[1]];
+  const total = distAt(b, cs.dist, start);
+  if (total === UNREACHABLE) return [start[0], start[1]];
+  const want = Math.min(total, Math.max(Math.floor(total / 2), opp.minDistToCore));
+  let cur: Cell = [start[0], start[1]];
+  while (distAt(b, cs.dist, cur) > want) {
+    const n = nextStep(b, cs.dist, cur);
+    if (!n) break;
+    cur = n;
+  }
+  return cur;
+}
+
+/**
+ * E07 균열 도약(명세 5.5). 준비: HP가 처음 기준 아래면 그 자리에서 windup 멈춤(공격은 계속 받음), 착지 칸을 지금 확정.
+ * 도약: 준비 끝 틱에 착지 칸으로 순간이동(지나친 칸의 덫·사거리는 발동 없음 — 위치가 바로 바뀜). 상태 이상은 그대로.
+ * 한 틱에 기준을 둘 넘어도 1번만, 다음 기준은 도약이 끝난 뒤 다음 틱부터 본다.
+ */
+function riftLeap(content: Content, cs: CombatState, e: EnemyRt, rl: RiftLeapDef, events: DomainEvent[]): void {
+  const b = content.board;
+  const bs = e.boss!;
+  if (bs.leap) {
+    if (cs.tick < bs.leap.untilTick) return;
+    const { from, to } = bs.leap;
+    bs.leap = undefined;
+    // 착지 칸이 그 사이 막혔으면(벽) 도약 취소 — 제자리에서 이어 감
+    if (distAt(b, cs.dist, to) === UNREACHABLE) return;
+    e.cell = [to[0], to[1]];
+    e.next = nextStep(b, cs.dist, e.cell) ?? e.cell;
+    e.progress = 0;
+    events.push({ type: 'riftLeap', spawnId: e.spawnId, from, to: [to[0], to[1]] });
+    return;
+  }
+  const li = bs.leapNext ?? 0;
+  if (li >= rl.hpThresholds.length || e.hp >= e.maxHp * rl.hpThresholds[li]!) return;
+  bs.leapNext = li + 1;
+  // 착지 칸: 지금 칸에서 거리장 길을 따라 cells칸, 단 기지 거리 minDistToCore보다 가까이는 안 감
+  let to: Cell = [e.cell[0], e.cell[1]];
+  for (let k = 0; k < rl.cells; k++) {
+    const n = nextStep(b, cs.dist, to);
+    if (!n || distAt(b, cs.dist, n) < rl.minDistToCore) break;
+    to = n;
+  }
+  if (to[0] === e.cell[0] && to[1] === e.cell[1]) return; // 이미 기지 가까이: 도약 없음(기준은 씀)
+  const from: Cell = [e.cell[0], e.cell[1]];
+  bs.leap = { from, to, untilTick: cs.tick + rl.windupTicks };
+  events.push({ type: 'riftLeapWindup', spawnId: e.spawnId, from, to: [to[0], to[1]], seconds: rl.windupTicks / cs.hz });
 }
 
 function applyAuras(content: Content, cs: CombatState): void {
@@ -578,7 +649,8 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
   keep = 0;
   for (const e of cs.enemies) {
     const slow = e.slowUntilTick > cs.tick ? e.slowAmount : 0;
-    let move = e.speed * (1 - slow) * dt;
+    // 균열 도약 준비 중에는 이동만 멈춤
+    let move = e.boss?.leap ? 0 : e.speed * (1 - slow) * dt;
     let reached = false;
     while (move > EPS) {
       const remain = 1 - e.progress;
