@@ -92,7 +92,9 @@ export function renderCollection(cards: CollectionCard[], act: CollectionActions
       h('div', { cls: 'ceffect', textContent: c.effect }),
       h('div', { cls: 'cown' + (has ? '' : ' missing'), textContent: has ? `가진 장수 ${c.owned}` : c.rewardFrom ? `지역 ${c.rewardFrom} 첫 클리어 보상으로 얻어요` : '카드팩·조각으로 얻어요' }));
     const info = has ? opt.enhanceInfo?.(c.cardId) ?? null : null;
-    if (info && info.reason !== 'notInPool') detail.append(enhancePanel(c, info, act));
+    const en = info && info.reason !== 'notInPool';
+    detail.classList.toggle('hasen', !!en);
+    if (info && en) detail.append(enhancePanel(c, info, act));
   }
 
   const top = h('header', { cls: 'm1top' },
