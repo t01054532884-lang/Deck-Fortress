@@ -1045,7 +1045,8 @@ export class GameApp {
       try {
         const p = storyService.parseProfile(r.text);
         // 옛 형식(v1)은 코어가 v2로 바꾸며 M1 골드를 1번 소급 → 바로 다시 저장(소급은 flags로 1번만)
-        if (!/"schemaVersion"s*:s*2/.test(r.text)) {
+        const rawVer = (JSON.parse(r.text) as { schemaVersion?: unknown }).schemaVersion;
+        if (rawVer !== p.schemaVersion) {
           await this.saveProfile(p);
           const g = p.wallet?.gold ?? 0;
           if (g > 0) this.toast(`지난 클리어 보상으로 골드 ${g.toLocaleString()}을 받았어요`);
