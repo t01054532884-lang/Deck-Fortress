@@ -203,6 +203,12 @@ export interface StageInfo {
   bestStars: number;
   /** 튜토리얼 스테이지(1-1) */
   tutorial: boolean;
+  /** 보스가 나오는 스테이지 */
+  boss: boolean;
+  /** 맵(지도·스테이지 정보 미리보기용) */
+  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles: Cell[] };
+  /** 웨이브별 묶음(등장 순). 예: [[{enemyId:'E03',count:4},{enemyId:'E01',count:12}], …] */
+  waveGroups: { enemyId: string; count: number }[][];
 }
 
 export interface RegionInfo { id: string; name: string; stages: StageInfo[] }

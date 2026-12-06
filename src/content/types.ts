@@ -77,6 +77,8 @@ export interface EnemyDef {
   armor: number;
   leak: number;
   slowMultiplier: number;
+  /** 보스(보스 HP 막대·패턴 대상) */
+  boss: boolean;
 }
 
 export interface WaveGroup {

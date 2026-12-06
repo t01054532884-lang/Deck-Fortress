@@ -56,6 +56,10 @@ describe('1-A·1-C 지역 목록·스테이지 전투', () => {
     expect(st[0]).toMatchObject({ id: '1-1', tutorial: true, waves: 4, newEnemies: ['E01', 'E02'] });
     expect(st[4]!.newEnemies).toEqual(['E04']);
     expect(st[8]!.newEnemies).toEqual(['E05']);
+    expect(st[8]!.boss).toBe(true);
+    expect(st.slice(0, 8).some((s) => s.boss)).toBe(false);
+    expect(st[1]!.board).toEqual({ width: 12, height: 8, spawn: [0, 1], core: [11, 6], obstacles: [[5, 0], [5, 1], [6, 6], [6, 7]] });
+    expect(st[3]!.waveGroups[5]).toEqual([{ enemyId: 'E03', count: 8 }, { enemyId: 'E01', count: 15 }]);
     expect(st[8]!.reward).toEqual({ cards: [{ cardId: 'R01', name: '관통탑', count: 1 }, { cardId: 'R03', name: '독탑', count: 1 }], deckSlots: 12 });
   });
   it('앞 스테이지를 깨면 다음이 열림', () => {

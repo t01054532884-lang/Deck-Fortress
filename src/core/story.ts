@@ -1,6 +1,6 @@
 // M1 이야기 모드(1-C): 프로필 모델·검증·직렬화, 지역·스테이지 목록, 덱 편집, 스테이지 전투 시작.
 // 순수 TS. 저장소 읽기·쓰기는 플랫폼(2팀)이 하고, 여기서는 텍스트 ↔ 검증된 객체만 다룬다.
-import type { CollectionCard, DeckCardEntry, DeckCheckView, Game, ProfileData, RegionInfo, ResultSummary, StageCompletion, StageInfo, StoryService } from './api';
+import type { Cell, CollectionCard, DeckCardEntry, DeckCheckView, Game, ProfileData, RegionInfo, ResultSummary, StageCompletion, StageInfo, StoryService } from './api';
 import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
@@ -140,6 +140,9 @@ export function createStoryService(content: Content): StoryService & {
             id, name: st.name, regionId: r.id, order: st.order, waves: st.waves.length, enemies, newEnemies,
             reward: { cards: st.reward.cards.map((e) => ({ cardId: e.cardId, name: content.cards.get(e.cardId)!.name, count: e.count })) },
             unlocked: stageUnlocked(p, id), cleared: (rec?.clears ?? 0) > 0, bestStars: rec?.bestStars ?? 0, tutorial: st.tutorial,
+            boss: enemies.some((e) => content.enemies.get(e)?.boss === true),
+            board: { width: st.board.width, height: st.board.height, spawn: st.board.spawn, core: st.board.core, obstacles: st.board.obstacles.map((c) => [c[0], c[1]] as Cell) },
+            waveGroups: st.waves.map((w) => w.groups.map((g) => ({ enemyId: g.enemyId, count: g.count }))),
           };
           if (st.reward.deckSlots !== undefined) info.reward.deckSlots = st.reward.deckSlots;
           return info;

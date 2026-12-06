@@ -268,7 +268,7 @@ export function loadContent(raw: RawContent): Content {
     }
     enemies.set(e.id, {
       id: e.id, name: String(e.name ?? e.id), phase: PHASES.includes(e.phase as ContentPhase) ? (e.phase as ContentPhase) : 'P2',
-      hp: e.hp, speed: e.speed, armor: e.armor, leak: e.leak, slowMultiplier: e.slowMultiplier,
+      hp: e.hp, speed: e.speed, armor: e.armor, leak: e.leak, slowMultiplier: e.slowMultiplier, boss: e.boss === true,
     });
   }
 
