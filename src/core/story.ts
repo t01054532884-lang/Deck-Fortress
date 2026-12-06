@@ -6,7 +6,7 @@ import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
 import { contentForStage } from './stage';
-import { ackPack, buySingle, craftCard, craftCost, dailySingles, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
+import { ackPack, buySingle, craftCard, craftCheck, craftCost, dailySingles, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
 
 export const PROFILE_SCHEMA_VERSION = 2;
 export const TUTORIAL_DECK_ID = 'starter-tutorial';
@@ -337,6 +337,9 @@ export function createStoryService(content: Content): DeckFortressStoryService {
     },
     buySingle(p: ProfileData, slot: number, today: string, ownerKey?: string) {
       return buySingle(content, p, slot, today, ownerKey);
+    },
+    craftCheck(p: ProfileData, cardId: string) {
+      return craftCheck(content, p, cardId);
     },
     craftCost(cardId: string) {
       return content.economy?.shop ? craftCost(content, cardId) : null;

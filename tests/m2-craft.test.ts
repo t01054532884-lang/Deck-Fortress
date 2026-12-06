@@ -44,6 +44,15 @@ describe('카드 만들기 (§4.2)', () => {
     p.enhance!['L04'] = { level: 2, material: 0 };
     expect(S.craftCard!(p, 'L04')).toMatchObject({ cost: 1600, outcome: 'material' });
   });
+  it('craftCheck: 누르기 전에 같은 규칙으로 알려 줌', () => {
+    const p = withShards(150);
+    p.collection['L04'] = 1;
+    p.enhance!['L04'] = { level: 3, material: 0 };
+    expect(S.craftCheck!(p, 'C09')).toEqual({ cost: 100, ok: true });
+    expect(S.craftCheck!(p, 'H01')).toEqual({ cost: 400, ok: false, reason: 'noShards' });
+    expect(S.craftCheck!(p, 'L04')).toEqual({ cost: 1600, ok: false, reason: 'cardMaxed' });
+    expect(S.craftCheck!(p, 'ZZ9')).toEqual({ cost: null, ok: false, reason: 'notInPool' });
+  });
   it('아직 못 본 카드도 만들 수 있다(Q-M2E-6)', () => {
     const p = withShards(400);
     delete p.collection['H03'];

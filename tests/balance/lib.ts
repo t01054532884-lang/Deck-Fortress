@@ -4,6 +4,7 @@ import { createGameFactory } from '../../src/core/game';
 import { contentForStage } from '../../src/core/stage';
 import { instrumentGame, TelemetryRecorder, type TelemetryRecord } from '../../src/core/telemetry';
 import { botPrep, BOT_KINDS, type BotKind } from '../../src/sim/bots';
+import { distAt, UNREACHABLE } from '../../src/core/grid';
 
 export interface ExperimentConfig {
   label?: string;
@@ -34,6 +35,10 @@ export interface ComboMetrics {
   firstNoAttack: number; zeroPlayable: number; preps: number; maxAlive: number;
   /** A-4: 서리 감속이 걸린 적이 받은 다른 타워(서리 제외) 유효 피해 합 / 판, 전체 피해 대비 비율 */
   slowAssistPerRun: number; slowAssistShare: number;
+  /** 마지막 웨이브까지 간 판의 마지막 웨이브 기지 피해 평균(간 판 없으면 null) */
+  lastWaveDmgAvg: number | null; lastWaveRuns: number;
+  /** 보스가 나온 판 중 보스가 기지 거리 3칸 안까지 온 판 비율(보스 없으면 null) */
+  bossNear3: number | null; bossRuns: number;
 }
 export interface ExperimentResult { config: ExperimentConfig; contentVersion: string; waves: number; seconds: number; combos: ComboMetrics[] }
 
@@ -57,16 +62,28 @@ function playRun(content: Content, cfg: ExperimentConfig, bot: BotKind, deckId: 
   const deck = transformDeck(cfg.deckCards ?? content.starterDecks.get(deckId)!.cards, cfg);
   const g = instrumentGame(factory.newGameWithDeck(seed, deck), log, { seed, deckId });
   let maxAlive = 0;
+  let lastWaveDmg: number | null = null;
+  let bossSeen = false;
+  let bossMinDist = Infinity;
+  const W = content.waves.length;
   for (let w = 0; w < 20 && g.view().phase === 'prep'; w++) {
     botPrep(g, content, bot, { fireCone: cfg.fireCone ?? true, towersFirstUntilWave: cfg.towersFirstUntilWave ?? 0 });
+    const hpStart = g.view().coreHp;
+    const waveNo = w + 1;
     if (!g.execute({ kind: 'startCombat', commandId: `start-${w}` }).ok) throw new Error('전투 시작 실패');
     for (let n = 0; n < 2_000_000 && g.view().phase === 'combat'; n++) {
       g.advanceTicks(1);
       const c = g.inner.debugCombat();
       if (c && c.enemies.length > maxAlive) maxAlive = c.enemies.length;
+      if (c) for (const e of c.enemies) {
+        if (!e.boss) continue;
+        bossSeen = true;
+        for (const cell of [e.cell, e.next]) { const d = distAt(content.board, c.dist, cell); if (d !== UNREACHABLE && d < bossMinDist) bossMinDist = d; }
+      }
     }
+    if (waveNo === W) lastWaveDmg = Math.min(hpStart, hpStart - g.view().coreHp);
   }
-  return { records: log.drain(), maxAlive };
+  return { records: log.drain(), maxAlive, lastWaveDmg, bossSeen, bossNear3: bossSeen && bossMinDist <= 3 };
 }
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -80,7 +97,7 @@ export function runExperiment(cfg: ExperimentConfig): ExperimentResult {
   const waves = content.waves.length;
   for (const bot of cfg.bots ?? BOT_KINDS) {
     for (const deckId of cfg.deckCards ? [cfg.stage ?? 'custom'] : cfg.decks ?? [...content.starterDecks.keys()]) {
-      const runs: { records: TelemetryRecord[]; maxAlive: number }[] = [];
+      const runs: ReturnType<typeof playRun>[] = [];
       for (let seed = 1; seed <= seeds; seed++) runs.push(playRun(content, cfg, bot, deckId, seed));
       const rs = runs.map((r) => r.records);
       const ends = rs.map((r) => r.find((x) => x.event === 'encounter_end')!);
@@ -122,6 +139,14 @@ export function runExperiment(cfg: ExperimentConfig): ExperimentResult {
         zeroPlayable: preps.filter((p) => Number(p.playableCount) === 0).length, preps: preps.length,
         maxAlive: Math.max(...runs.map((r) => r.maxAlive)),
         slowAssistPerRun: assist / seeds, slowAssistShare: assist / total,
+        ...(() => {
+          const lw = runs.filter((r) => r.lastWaveDmg !== null);
+          const br = runs.filter((r) => r.bossSeen);
+          return {
+            lastWaveDmgAvg: lw.length ? avg(lw.map((r) => r.lastWaveDmg!)) : null, lastWaveRuns: lw.length,
+            bossNear3: br.length ? br.filter((r) => r.bossNear3).length / br.length : null, bossRuns: br.length,
+          };
+        })(),
       });
     }
   }

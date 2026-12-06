@@ -104,13 +104,13 @@
     "id": "E07",
     "name": "균열 군주",
     "phase": "M2",
-    "hp": 1200,
+    "hp": 1000,
     "speed": 0.55,
     "armor": 2,
     "leak": 20,
     "slowMultiplier": 0.5,
     "boss": true,
-    "role": "지역 2 보스. 균열 갑옷(주변 적 방어 +2)·반대편 균열(다른 입구에서 질주체)",
+    "role": "지역 2 보스. 균열 갑옷(주변 적 방어 +2)·반대편 균열(다른 입구에서 질주체)·균열 도약(HP 66%·33%에 3칸)",
     "bossPatterns": {
       "aura": {
         "radius": 1.5,
@@ -123,6 +123,13 @@
         "count": 3,
         "gapSeconds": 0.3,
         "warnSeconds": 2
+      },
+      "riftLeap": {
+        "hpThresholds": [0.66, 0.33],
+        "cells": 3,
+        "windup": 1.0,
+        "minDistToCore": 2,
+        "triggerSkippedTraps": true
       }
     }
   }

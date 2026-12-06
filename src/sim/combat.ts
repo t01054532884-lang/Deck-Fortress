@@ -59,7 +59,7 @@ export interface EnemyRt {
     oppCell?: Cell;
     /** E07 균열 도약: 다음에 볼 HP 기준 번호, 준비 중이면 leap(착지 칸은 준비 시작 때 확정) */
     leapNext?: number;
-    leap?: { from: Cell; to: Cell; untilTick: number };
+    leap?: { from: Cell; to: Cell; untilTick: number; passed: Cell[] };
   };
   /** E07 균열 갑옷으로 이번 틱 더해진 방어(틱마다 다시 계산) */
   auraArmor?: number;
@@ -494,14 +494,31 @@ function riftLeap(content: Content, cs: CombatState, e: EnemyRt, rl: RiftLeapDef
   const bs = e.boss!;
   if (bs.leap) {
     if (cs.tick < bs.leap.untilTick) return;
-    const { from, to } = bs.leap;
+    const { from, to, passed } = bs.leap;
     bs.leap = undefined;
     // 착지 칸이 그 사이 막혔으면(벽) 도약 취소 — 제자리에서 이어 감
     if (distAt(b, cs.dist, to) === UNREACHABLE) return;
     e.cell = [to[0], to[1]];
     e.next = nextStep(b, cs.dist, e.cell) ?? e.cell;
     e.progress = 0;
-    events.push({ type: 'riftLeap', spawnId: e.spawnId, from, to: [to[0], to[1]] });
+    // 명세 5.6 ①: 지나친 칸(출발 다음 ~ 착지 앞)의 덫을 길 순서대로 1번씩. 재사용 대기 중이면 없음. 착지 칸 덫은 평소대로(이동 단계 뒤 덫 판정)
+    const skipped: string[] = [];
+    if (rl.triggerSkippedTraps) {
+      for (const c of passed) {
+        for (const tr of cs.traps) {
+          if (tr.cell[0] !== c[0] || tr.cell[1] !== c[1] || !alive(e)) continue;
+          const ready = (e.trapReady ??= {})[tr.entityId] ?? 0;
+          if (ready > cs.tick) continue;
+          e.trapReady[tr.entityId] = cs.tick + tr.cooldownTicks;
+          const ev = hit(e, tr.damage, tr.damageType, tr.entityId, events, cs.tick);
+          events.push({ type: 'trapTriggered', entityId: tr.entityId, spawnId: e.spawnId, amount: ev.amount, byLeap: true, order: skipped.length });
+          skipped.push(tr.entityId);
+        }
+      }
+    }
+    const lev: DomainEvent = { type: 'riftLeap', spawnId: e.spawnId, from, to: [to[0], to[1]] };
+    if (skipped.length) lev.skippedTraps = skipped;
+    events.push(lev);
     return;
   }
   const li = bs.leapNext ?? 0;
@@ -509,14 +526,17 @@ function riftLeap(content: Content, cs: CombatState, e: EnemyRt, rl: RiftLeapDef
   bs.leapNext = li + 1;
   // 착지 칸: 지금 칸에서 거리장 길을 따라 cells칸, 단 기지 거리 minDistToCore보다 가까이는 안 감
   let to: Cell = [e.cell[0], e.cell[1]];
+  const path: Cell[] = [];
   for (let k = 0; k < rl.cells; k++) {
     const n = nextStep(b, cs.dist, to);
     if (!n || distAt(b, cs.dist, n) < rl.minDistToCore) break;
     to = n;
+    path.push(n);
   }
   if (to[0] === e.cell[0] && to[1] === e.cell[1]) return; // 이미 기지 가까이: 도약 없음(기준은 씀)
   const from: Cell = [e.cell[0], e.cell[1]];
-  bs.leap = { from, to, untilTick: cs.tick + rl.windupTicks };
+  // 지나친 칸 = 출발 다음 ~ 착지 앞(준비 시작 때의 길)
+  bs.leap = { from, to, untilTick: cs.tick + rl.windupTicks, passed: path.slice(0, -1) };
   events.push({ type: 'riftLeapWindup', spawnId: e.spawnId, from, to: [to[0], to[1]], seconds: rl.windupTicks / cs.hz });
 }
 
