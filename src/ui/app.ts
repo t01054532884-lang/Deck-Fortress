@@ -1448,13 +1448,40 @@ export class GameApp {
   }
 
   /** 2-D 컬렉션 */
-  private async showCollection(): Promise<void> {
+  private async showCollection(sel?: string): Promise<void> {
     const p = await this.loadProfile();
     if (!p) return;
+    const info = storyService.enhanceInfo ? (id: string) => storyService.enhanceInfo!(p, id) : undefined;
     this.mountM1(renderCollection(storyService.listCollection(p), {
       onBack: () => void this.showRegion(),
       onDeck: () => void this.showDeckEdit(),
-    }, [...this.freshCards]));
+      ...(storyService.enhance ? { onEnhance: (id: string) => this.enhanceCard(p, id) } : {}),
+    }, [...this.freshCards], {
+      level: (id) => p.enhance?.[id]?.level ?? 0,
+      ...(info ? { enhanceInfo: info } : {}),
+      wallet: { gold: p.wallet?.gold ?? 0, shards: p.shards ?? 0 },
+      ...(sel ? { sel } : {}),
+    }));
+  }
+
+  /** 1-E6 강화: 되돌릴 수 없으니 확인 창 1번(명세 §5.1) → 코어 enhance → 바로 저장 → 컬렉션 다시 */
+  private enhanceCard(p: ProfileData, id: string): void {
+    const info = storyService.enhanceInfo?.(p, id);
+    if (!info?.canEnhance) return;
+    const name = cardInfo(id).name;
+    const mat = Math.min(info.materialHave, info.materialNeed);
+    const uses = [`골드 ${info.gold}`, ...(mat ? [`같은 카드 ${mat}장`] : []), ...(info.shardsNeeded ? [`조각 ${info.shardsNeeded}`] : [])].join(' · ');
+    const eff = info.nextEffect === null ? '' : ` (효과 +${Math.round(info.nextEffect * 100)}%)`;
+    this.confirm(`${name}을(를) ${info.level + 1}단계로 강화해요${eff}. ${uses}을(를) 써요. 강화는 되돌릴 수 없어요.`, '강화', () => {
+      try {
+        const r = storyService.enhance!(p, id);
+        void this.saveProfile(r.profile).then(() => { this.hideOverlay(); this.toast(`${name} 강화 ${r.level}단계!`); void this.showCollection(id); });
+      } catch (e) {
+        this.hideOverlay();
+        this.toast(`강화할 수 없어요: ${(e as Error).message}`);
+        void this.showCollection(id);
+      }
+    });
   }
 
   /** 지역 스테이지 전투 시작(사용 중인 덱). 1-1은 튜토리얼 미완료면 안내가 켜진다(코어가 판단). */

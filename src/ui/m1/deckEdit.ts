@@ -45,6 +45,8 @@ export function renderDeckEdit(start: ProfileData, story: StoryService, act: Dec
       h('span', { cls: 'dname', textContent: ci.name }),
       h('span', { cls: 'dtype', textContent: ci.type }),
       h('span', { cls: 'dcount', textContent: extra }));
+    const dots = levelDots(profile.enhance?.[id]?.level ?? 0);
+    if (dots) b.append(dots);
     if (art) b.style.backgroundImage = `linear-gradient(180deg, rgba(14,18,24,.62), rgba(14,18,24,.9) 75%), url("${art}")`;
     b.dataset.card = id;
     return b;
@@ -114,3 +116,12 @@ export function renderDeckEdit(start: ProfileData, story: StoryService, act: Dec
 }
 
 export { KIND_NAME };
+
+/** 카드 테 점(강화 단계). 숫자는 상세에서만(명세 §5.2) */
+export function levelDots(level: number): HTMLElement | null {
+  if (!level) return null;
+  const el = h('span', { cls: 'elv', textContent: '●'.repeat(level), title: `강화 ${level}단계` });
+  el.setAttribute('aria-label', `강화 ${level}단계`);
+  return el;
+}
+
