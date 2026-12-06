@@ -1,7 +1,7 @@
 // 준비/전투 화면(기획서 13장). 상태는 Game.view()/이벤트로만 그리고, 변경은 Game.execute로만 한다.
 import type { Cell, DomainEvent, GameView, PlacementPreview, ProfileData, ResultSummary, Rotation, SaveData, StageCompletion, StarterDeckInfo, TutorialInput } from '../core/api';
 import {
-  ProfileError, SaveError, TelemetryRecorder, defaultContent, instrumentGame, reasonText, storyService,
+  ProfileError, SaveError, ShopError, TelemetryRecorder, defaultContent, instrumentGame, reasonText, storyService,
   type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
 import type { ShopConfig } from '../content/types';
@@ -14,7 +14,7 @@ import { renderRegionMap } from './m1/regionMap';
 import { renderDeckEdit } from './m1/deckEdit';
 import { renderCollection } from './m1/collection';
 import { pityText, renderShop, type ShopTab } from './m2/shop';
-import { fakePackResult, renderPackOpen } from './m2/packOpen';
+import { renderPackOpen } from './m2/packOpen';
 import { renderStageResult } from './m1/stageResult';
 import { renderPickReward } from './m2/pickReward';
 
@@ -1222,6 +1222,8 @@ export class GameApp {
   private async showRegion(focus?: string): Promise<void> {
     const p = await this.loadProfile();
     if (!p) return;
+    // 팩 연출 중에 꺼졌으면 "열린 팩 결과"를 한 번(§2.5)
+    if (p.pack?.pending) { this.showPackOpen(p, true, () => void this.showRegion(focus)); return; }
     const regions = storyService.listRegions(p);
     // 보여 줄 지역: focus 스테이지가 있는 지역 → 고른 탭 → 열린 지역 중 마지막
     const byFocus = focus ? regions.findIndex((r) => r.stages.some((s) => s.id === focus)) : -1;
@@ -1273,7 +1275,7 @@ export class GameApp {
   }
 
   /** 2-C 덱 편집. 바뀔 때마다 프로필에 바로 저장. */
-  private async showDeckEdit(fresh: string[] = []): Promise<void> {
+  private async showDeckEdit(fresh: string[] = [...this.freshCards]): Promise<void> {
     const p = await this.loadProfile();
     if (!p) return;
     this.mountM1(renderDeckEdit(p, storyService, {
@@ -1285,31 +1287,60 @@ export class GameApp {
 
   /** 2-E1 상점(카드팩·오늘의 낱장·조각). 사기·만들기는 1팀 1-E3~E5가 오면 연결 */
   private shopTab: ShopTab = 'pack';
+  /** 이번 실행에서 팩으로 처음 얻은 카드(컬렉션·덱 편집 NEW). 저장하지 않음 */
+  private freshCards = new Set<string>();
   private async showShop(tab: ShopTab = this.shopTab): Promise<void> {
     const cfg = shopCfg();
     if (!cfg) { this.toast('상점 데이터가 없어요'); return; }
     const p = await this.loadProfile();
     if (!p) return;
+    if (p.pack?.pending) { this.showPackOpen(p, true); return; }
     this.shopTab = tab;
     const soon = (what: string): void => this.toast(`${what}는 곧 열려요`);
     this.mountM1(renderShop(p, cfg, today(), tab, {
       onBack: () => void this.showRegion(),
       onTab: (t) => void this.showShop(t),
-      onBuyPack: () => this.showPackPreview(),
+      onBuyPack: () => void this.buyPack(),
       onBuySingle: () => soon('낱장 사기'),
       onCraft: () => soon('카드 만들기'),
     }, storyService.packOdds?.()));
   }
 
-  /** 2-E3 팩 열기 연출 미리보기(1-E3 openPack 전): 가짜 결과, 골드·저장 변화 없음 */
-  private async showPackPreview(): Promise<void> {
-    const odds = storyService.packOdds?.();
-    const cfg = shopCfg();
+  /** 2-E3 골드 팩 사기: openPack(코어) → 바로 저장 → 연출 */
+  private async buyPack(): Promise<void> {
     const p = await this.loadProfile();
-    if (!odds || !cfg || !p) return;
+    if (!p || !storyService.openPack) return;
+    let r;
+    try { r = storyService.openPack(p, 'gold', today()); } catch (e) {
+      if (e instanceof ShopError && e.code === 'noGold') { this.toast('골드가 모자라요'); void this.showShop('pack'); return; }
+      this.toast(`팩을 열 수 없어요: ${(e as Error).message}`);
+      return;
+    }
+    // 명세 §2.5: 결과·골드·천장·난수를 연출 전에 바로 저장(꺼져도 결과 유지)
+    await this.saveProfile(r.profile);
+    this.showPackOpen(r.profile, false);
+  }
+
+  /** 팩 연출. p.pack.pending을 그린다(방금 연 팩 또는 다시 켰을 때 "열린 팩 결과"). 다 보면 ackPack → 저장 */
+  private showPackOpen(p: ProfileData, replay: boolean, after?: () => void): void {
+    const pend = p.pack?.pending;
+    const cfg = shopCfg();
+    if (!pend || !cfg) { (after ?? (() => void this.showShop('pack')))(); return; }
+    for (const c of pend.cards) if (c.outcome === 'new') this.freshCards.add(c.cardId);
+    const ack = async (): Promise<void> => {
+      const q = (await this.loadProfile()) ?? p;
+      if (q.pack?.pending && storyService.ackPack) await this.saveProfile(storyService.ackPack(q));
+    };
+    const gold = p.wallet?.gold ?? 0;
+    const price = cfg.pack.price;
     this.mountM1(renderPackOpen({
-      cards: fakePackResult(odds, p), pityLine: pityText(p, cfg), preview: true, againLabel: '한 번 더 보기',
-    }, { onDone: () => void this.showShop('pack'), onAgain: () => void this.showPackPreview() }));
+      cards: pend.cards, pityLine: pityText(p, cfg), replay, ...(pend.pityHit ? { pityHit: pend.pityHit } : {}),
+      ...(pend.source === 'gold' && gold >= price ? { againLabel: `한 팩 더 (골드 ${price})` } : {}),
+    }, {
+      onDone: () => void ack().then(() => (after ? after() : void this.showShop('pack'))),
+      onAgain: () => void ack().then(() => this.buyPack()),
+      onDeck: () => void ack().then(() => this.showDeckEdit()),
+    }));
   }
 
   /** 2-D 컬렉션 */
@@ -1319,7 +1350,7 @@ export class GameApp {
     this.mountM1(renderCollection(storyService.listCollection(p), {
       onBack: () => void this.showRegion(),
       onDeck: () => void this.showDeckEdit(),
-    }));
+    }, [...this.freshCards]));
   }
 
   /** 지역 스테이지 전투 시작(사용 중인 덱). 1-1은 튜토리얼 미완료면 안내가 켜진다(코어가 판단). */

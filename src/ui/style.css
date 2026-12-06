@@ -536,7 +536,9 @@ button.on { outline: 2px solid var(--gold); }
 .sopity { margin: 0; padding-left: 18px; font-size: .88em; display: flex; flex-direction: column; gap: 3px; }
 
 /* 2-E3 팩 열기 */
-.packopen .pkprev { background: #5a3d12; color: #ffd98a; }
+.packopen .pkpity { background: #5a3d12; color: #ffd98a; font-weight: 700; }
+.ctile.fresh { outline: 2px solid var(--gold); outline-offset: -2px; }
+.ctile.fresh::after { content: 'NEW'; position: absolute; right: 4px; top: 4px; font-size: .62em; font-weight: 800; color: #1a1a1a; background: var(--gold); border-radius: 4px; padding: 1px 4px; }
 .porow { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 22px; }
 .poslot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .poslot .porar, .poslot .potag { visibility: hidden; }
