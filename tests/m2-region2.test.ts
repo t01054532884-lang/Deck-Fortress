@@ -99,8 +99,10 @@ describe('1-G2 기준 덱·봇(입구 2개)', async () => {
       expect(r.issues.map((i) => i.code), key).toEqual([]);
     }
   });
-  it('봇이 입구 2개 맵에서 두 길 모두에 공격탑을 짓는다(2-3·2-4·2-6·2-8·2-9, 웨이브 3 준비 끝)', () => {
-    for (const id of ['2-3', '2-4', '2-6', '2-8', '2-9']) {
+  // 고정 seed 7·고정 덱이라 결과는 늘 같다. 웨이브 1~2 전투를 돌려서 무거우므로 스테이지마다 나누고
+  // 전체 테스트 부하에서 기본 5초에 걸리지 않게 timeout을 넉넉히 준다(간헐 실패 = 시간 초과).
+  it.each(['2-3', '2-4', '2-6', '2-8', '2-9'])('봇이 입구 2개 맵에서 두 길 모두에 공격탑을 짓는다(%s, 웨이브 3 준비 끝)', (id) => {
+    {
       const c = contentForStage(content, id);
       const g = DeckFortressGame.create(c, 7, M2_STAGE_DECKS[id]!, { skipDeckRules: true });
       for (let w = 0; w < 3; w++) {
@@ -116,5 +118,5 @@ describe('1-G2 기준 덱·봇(입구 2개)', async () => {
       }).length);
       expect(covers.every((n) => n >= 1), `${id} ${covers}`).toBe(true);
     }
-  });
+  }, 60_000);
 });
