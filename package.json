@@ -1,7 +1,7 @@
 {
   "name": "deck-fortress",
   "private": true,
-  "version": "0.0.5",
+  "version": "0.0.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,11 +18,13 @@
     "bench": "vitest run tests/perf --mode bench",
     "sim:balance": "node scripts/sim-balance.mjs",
     "art": "node scripts/art-process.mjs",
-    "art:icon": "node scripts/art-process.mjs && node scripts/icon-preview.cjs"
+    "art:icon": "node scripts/art-process.mjs && node scripts/icon-preview.cjs",
+    "build:ios": "npm run build && cap sync ios"
   },
   "devDependencies": {
     "@capacitor/android": "^8.6.3",
     "@capacitor/cli": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "sharp": "^0.35.6",

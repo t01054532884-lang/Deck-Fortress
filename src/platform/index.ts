@@ -75,14 +75,14 @@ export function createPlatform(): Platform {
     document.addEventListener('visibilitychange', () => {
       (document.hidden ? pauseCbs : resumeCbs).forEach((f) => f());
     });
-    if (kind === 'web') {
-      // 아이폰 Safari는 user-scalable=no를 무시하므로 핀치 확대를 직접 막는다(더블탭 확대는 CSS touch-action: manipulation)
-      for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
-      document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-      document.addEventListener('contextmenu', (e) => e.preventDefault()); // 길게 누르기 메뉴
-      // 앱인토스 게임 내비게이션 바 자리 확인용: 주소에 ?toss=1 (SDK 연동 전 임시)
-      if (new URLSearchParams(location.search).has('toss')) document.documentElement.classList.add('tossnav');
-    }
+    // 앱인토스 게임 내비게이션 바 자리 확인용: 주소에 ?toss=1 (SDK 연동 전 임시)
+    if (kind === 'web' && new URLSearchParams(location.search).has('toss')) document.documentElement.classList.add('tossnav');
+  }
+  if (kind === 'web' || kind === 'ios') {
+    // 아이폰 Safari·iOS 앱(WKWebView)은 user-scalable=no를 무시하므로 핀치 확대를 직접 막는다(더블탭 확대는 CSS touch-action: manipulation)
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    document.addEventListener('contextmenu', (e) => e.preventDefault()); // 길게 누르기 메뉴
   }
 
   return {

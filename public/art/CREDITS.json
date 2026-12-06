@@ -261,6 +261,13 @@
       "changes": "1024×1024 png(스토어·iOS 제출용)"
     },
     {
+      "file": "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon.png (1254×1254)",
+      "changes": "1024×1024 png, 알파 없음(iOS 앱 아이콘)"
+    },
+    {
       "file": "android/app/src/main/res/mipmap-*/ic_launcher_background.png",
       "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
       "aiGenerated": true,
