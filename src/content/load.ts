@@ -333,7 +333,20 @@ export function loadContent(raw: RawContent): Content {
       if (bp.oppositeSpawn !== undefined) {
         const r = bp.oppositeSpawn;
         if (!isObj(r) || !isNum(r.firstDelaySeconds) || !isNum(r.intervalSeconds) || typeof r.enemyId !== 'string' || !isInt(r.count) || !isNum(r.gapSeconds) || !isNum(r.warnSeconds)) err(`${where}: bossPatterns.oppositeSpawn 형식`);
-        else ed.bossPatterns.oppositeSpawn = { firstDelayTicks: toTicks(r.firstDelaySeconds, `${where}: oppositeSpawn.firstDelaySeconds`), intervalTicks: toTicks(r.intervalSeconds, `${where}: oppositeSpawn.intervalSeconds`), enemyId: r.enemyId, count: r.count, gapTicks: toTicks(r.gapSeconds, `${where}: oppositeSpawn.gapSeconds`), warnTicks: toTicks(r.warnSeconds, `${where}: oppositeSpawn.warnSeconds`) };
+        else ed.bossPatterns.oppositeSpawn = { firstDelayTicks: toTicks(r.firstDelaySeconds, `${where}: oppositeSpawn.firstDelaySeconds`), intervalTicks: toTicks(r.intervalSeconds, `${where}: oppositeSpawn.intervalSeconds`), enemyId: r.enemyId, count: r.count, gapTicks: toTicks(r.gapSeconds, `${where}: oppositeSpawn.gapSeconds`), warnTicks: toTicks(r.warnSeconds, `${where}: oppositeSpawn.warnSeconds`), spawnAt: 'entrance', minDistToCore: 0 };
+        if (isObj(r) && ed.bossPatterns.oppositeSpawn) {
+          if (r.spawnAt !== undefined && r.spawnAt !== 'entrance' && r.spawnAt !== 'midPath') err(`${where}: oppositeSpawn.spawnAt은 entrance 또는 midPath`);
+          else if (r.spawnAt !== undefined) ed.bossPatterns.oppositeSpawn.spawnAt = r.spawnAt;
+          if (r.minDistToCore !== undefined && (!isInt(r.minDistToCore) || (r.minDistToCore as number) < 1)) err(`${where}: oppositeSpawn.minDistToCore 1 이상 정수 아님`);
+          else if (r.minDistToCore !== undefined) ed.bossPatterns.oppositeSpawn.minDistToCore = r.minDistToCore as number;
+        }
+      }
+      if (bp.riftLeap !== undefined) {
+        const r = bp.riftLeap;
+        const th = isObj(r) ? r.hpThresholds : undefined;
+        const okTh = Array.isArray(th) && th.length > 0 && th.every((x, i) => isNum(x) && x > 0 && x < 1 && (i === 0 || x < (th[i - 1] as number)));
+        if (!isObj(r) || !okTh || !isInt(r.cells) || (r.cells as number) < 1 || !isNum(r.windup) || (r.windup as number) <= 0 || !isInt(r.minDistToCore) || (r.minDistToCore as number) < 1) err(`${where}: bossPatterns.riftLeap 형식(hpThresholds 0~1 내림차순, cells·minDistToCore 1 이상 정수, windup 초)`);
+        else ed.bossPatterns.riftLeap = { hpThresholds: th as number[], cells: r.cells as number, windupTicks: toTicks(r.windup, `${where}: riftLeap.windup`), minDistToCore: r.minDistToCore as number };
       }
       if (bp.summon !== undefined) {
         const r = bp.summon;

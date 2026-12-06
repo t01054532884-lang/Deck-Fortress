@@ -104,6 +104,7 @@ export class DeckFortressGame implements Game {
         if (isPoisoned(e, cs!.tick)) ev.poisoned = true;
         if (e.boss) ev.boss = true;
         if (e.auraArmor) ev.auraArmor = e.auraArmor;
+        if (e.boss?.leap) ev.leap = { to: [e.boss.leap.to[0], e.boss.leap.to[1]], secondsLeft: Math.max(0, e.boss.leap.untilTick - cs!.tick) / cs!.hz };
         if (e.frontShield !== undefined) {
           ev.frontShield = e.frontShield;
           const hx = e.next[0] - e.cell[0];
