@@ -23,7 +23,7 @@ workflows:
       vars:
         # App Store Connect "덱 포트리스" 앱의 Apple ID(숫자, 앱 정보 → 일반 정보 → Apple ID).
         # 제작자가 App Store Connect에 앱을 만든 뒤 여기에 넣는다. 비어 있으면 빌드 번호 단계가 1부터 시작한다.
-        APP_STORE_APPLE_ID: ""
+        APP_STORE_APPLE_ID: 6843750478 # App Store Connect "덱 포트리스" 앱 Apple ID(2026-12-07 생성)
       node: 22
       xcode: latest
     scripts:
