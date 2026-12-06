@@ -249,4 +249,35 @@ export interface GoldConfig {
   firstClear: number; firstClearBoss: number; retryWin: number; retryWinDailyLimit: number;
   starTwo: number; starThree: number; bossStarMultiplier: number; adGold: number; adGoldDailyLimit: number;
 }
-export interface EconomyConfig { gold: GoldConfig }
+/** 등급별 값(상점 등급 = rarities). */
+export type RarityTable<T> = Readonly<Record<string, T>>;
+export interface PackConfig {
+  price: number;
+  /** 등급 → 카드 ID(같은 등급 안은 같은 확률) */
+  pool: RarityTable<readonly string[]>;
+  /** 칸마다 등급 → % (합 100) */
+  slots: readonly RarityTable<number>[];
+  pity: { heroPacks: number; legendPacks: number };
+  adPackDailyLimit: number;
+}
+export interface ShardConfig { fromDuplicate: RarityTable<number>; craft: RarityTable<number> }
+export interface DailySinglesConfig { slots: readonly RarityTable<number>[]; price: RarityTable<number> }
+export interface EnhanceConfig {
+  maxLevel: number;
+  /** 등급 → 단계마다 재료 장수(길이 maxLevel) */
+  materials: RarityTable<readonly number[]>;
+  goldBase: RarityTable<number>;
+  goldStep: readonly number[];
+  effectPerLevel: readonly number[];
+}
+/** M2 상점(1-E1). 데이터에 없으면 null(M1 데이터 호환). */
+export interface ShopConfig {
+  rarities: readonly string[];
+  /** 카드 데이터 등급 → 상점 등급(예: 기본 → 일반) */
+  rarityAlias: RarityTable<string>;
+  pack: PackConfig;
+  shards: ShardConfig;
+  dailySingles: DailySinglesConfig;
+  enhance: EnhanceConfig;
+}
+export interface EconomyConfig { gold: GoldConfig; shop: ShopConfig | null }

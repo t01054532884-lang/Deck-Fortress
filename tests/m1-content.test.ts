@@ -87,7 +87,9 @@ describe('1-B story 덱 규칙', () => {
     expect(r.issues).toEqual([{ code: 'not_owned', cardId: 'C05', message: '박격포: 가진 장수보다 많이 넣었어요 (가짐 1장)' }]);
   });
   it('전설 2장 → too_many_legendary(데이터 전설 등급 검사)', () => {
-    const c2 = loadContent(applyContentOverride(RAW_DEFAULT_CONTENT, { cards: { C07: { rarity: '전설' }, C08: { rarity: '전설' } } }));
+    // 카드 등급만 바꾸면 상점 풀(일반 C07·C08) 검사에 걸리므로 economy는 골드만 둔다
+    const raw2 = applyContentOverride(RAW_DEFAULT_CONTENT, { cards: { C07: { rarity: '전설' }, C08: { rarity: '전설' } } });
+    const c2 = loadContent({ ...raw2, economy: { gold: (RAW_DEFAULT_CONTENT.economy as { gold: unknown }).gold } });
     const d = [...tut.cards.filter((e) => e.cardId !== 'C02'), { cardId: 'C07', count: 1 }, { cardId: 'C08', count: 1 }];
     expect(checkDeck(c2, d, { rule: 'story', slots: 10 }).issues.map((i) => i.code)).toEqual(['too_many_legendary']);
   });

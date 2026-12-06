@@ -5,6 +5,7 @@ import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
 import { contentForStage } from './stage';
+import { packOdds } from './shop';
 
 export const PROFILE_SCHEMA_VERSION = 2;
 export const TUTORIAL_DECK_ID = 'starter-tutorial';
@@ -312,6 +313,9 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       return out;
     },
 
+    packOdds() {
+      return packOdds(content);
+    },
     choosePick(p: ProfileData, stageId: string, cardIds: string[]): ProfileData {
       const opts = content.stages.get(stageId)?.reward.pick;
       const pk = p.picks?.[stageId];
