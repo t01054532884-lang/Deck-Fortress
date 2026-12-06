@@ -35,8 +35,9 @@ const R = (code: string | undefined) => (code ? reasonText(code) : '');
 const OVERLOAD = cardInfo('C11').overload ?? { damageMultiplier: 1.5, durationSeconds: 10 };
 /** 기기 날짜 'YYYY-MM-DD'(재도전 골드 하루 한도·오늘의 낱장 기준, 기기 자정) */
 /** 상점 설정(economy.json). 없으면 null → 상점 버튼 없음 */
-/** 더 만들 수 없는 카드인지: 조각을 넉넉히 준 복사본으로 코어 craftCard를 돌려 cardMaxed만 본다(규칙은 코어 한 곳) */
+/** 더 만들 수 없는 카드인지: 코어 craftCheck(reason cardMaxed). 없으면 예전 방식(조각 넉넉한 복사본으로 craftCard) */
 const craftMaxed = (p: ProfileData, cardId: string): boolean => {
+  if (storyService.craftCheck) return storyService.craftCheck(p, cardId).reason === 'cardMaxed';
   if (!storyService.craftCard) return false;
   try { storyService.craftCard({ ...p, shards: Number.MAX_SAFE_INTEGER }, cardId); return false; } catch (e) { return e instanceof ShopError && e.code === 'cardMaxed'; }
 };
@@ -101,6 +102,8 @@ export class GameApp {
     const sp = spawnsOf(this.view)[e.spawn as number];
     return sp && sp[0] === rc[0] && sp[1] === rc[1] ? undefined : rc;
   }
+  private leapFlashed = new Set<string>();
+  private leapTrapTipShown = false;
   private leapTipShown = false;
   private notice = '';
   private log: TelemetryRecorder | null = null;
@@ -368,6 +371,8 @@ export class GameApp {
     this.bossTipShown = false;
     this.oppTipShown = false;
     this.leapTipShown = false;
+    this.leapTrapTipShown = false;
+    this.leapFlashed.clear();
     this.mulSel = null;
     this.hideOverlay();
     this.clearSel();
@@ -837,6 +842,7 @@ export class GameApp {
             // E07 균열 도약이 지나친 덫: 착지 틱에 길 순서(order)대로 하나씩 번쩍
             const delay = ((e.order as number | undefined) ?? 0) * 120 / Math.max(1, this.speed);
             this.fx.push({ kind: 'flash', a: c, t: now + delay, dur: 320, color: '#ffb347' });
+            this.leapFlashed.add(e.entityId as string);
           } else if (c) this.fx.push({ kind: 'trap', a: c, t: now, dur: 180, color: 'rgba(255,220,150,0.55)' });
           break;
         }
@@ -901,6 +907,15 @@ export class GameApp {
           // E07 균열 도약: 출발·착지 칸 번쩍(준비 표시는 view.leap로 그림 — 취소되면 view에서 사라짐)
           const from = e.from as Cell, to = e.to as Cell;
           for (const cl of [from, to]) this.fx.push({ kind: 'flash', a: [cl[0], cl[1]], t: now, dur: 450, color: '#c9a2ff' });
+          // 지나친 덫: trapTriggered(byLeap)로 이미 번쩍인 것 말고 남은 것만 길 순서대로(이벤트가 빠져도 보이게)
+          const skipped = (e.skippedTraps as string[] | undefined) ?? [];
+          skipped.forEach((id, i) => {
+            if (this.leapFlashed.has(id)) return;
+            const c = this.towerCell(id);
+            if (c) this.fx.push({ kind: 'flash', a: c, t: now + i * 120 / Math.max(1, this.speed), dur: 320, color: '#ffb347' });
+          });
+          this.leapFlashed.clear();
+          if (skipped.length && !this.leapTrapTipShown) { this.leapTrapTipShown = true; this.toast(`보스가 건너뛴 길의 덫 ${skipped.length}개가 한꺼번에 터졌어요`); }
           break;
         }
         case 'riftLeapWindup':
