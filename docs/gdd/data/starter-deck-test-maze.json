@@ -1,6 +1,7 @@
 {
   "id": "starter-test-maze",
   "name": "1차 테스트 A형 — 미로·관통",
+  "description": "방벽으로 긴 직선 통로를 만들고 관통탑으로 줄지어 오는 적을 꿰뚫는다. 보강 성벽 옆 탑은 피해 +10%.",
   "cards": [
     {
       "cardId": "C01",

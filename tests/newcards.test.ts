@@ -66,7 +66,7 @@ describe('① 인접 효과 공통 처리', () => {
   it('같은 이름(동력) 효과는 겹치지 않고 큰 쪽만: 발전기 0.85 + 동력 기둥 0.93 → 0.85', () => {
     const s = [st('C03', [4, 2]), st('C09', [5, 2]), st('N08', [3, 2])];
     const b = computeBuffs(content, s).get(s[0]!.entityId)!;
-    expect(b).toEqual([{ name: 'power', stat: 'interval', multiplier: 0.85, sourceEntityId: s[1]!.entityId }]);
+    expect(b).toEqual([{ name: 'power', label: '동력', stat: 'interval', multiplier: 0.85, sourceEntityId: s[1]!.entityId }]);
     const two = [st('C03', [4, 2]), st('C09', [5, 2]), st('C09', [3, 2])];
     expect(tower(two, 'C03').intervalTicks).toBe(13);
     const pillarOnly = [st('C03', [4, 2]), st('N08', [5, 2])];
@@ -249,7 +249,7 @@ describe('뷰 필드(api 추가분)', () => {
     expect(g.preview('card-911', [5, 2]).buffTargets).toEqual([towerId]);
     expect(g.preview('card-911', [8, 1]).buffTargets).toBeUndefined();
     play(g, 'card-911', [5, 2]);
-    expect(g.view().structures.find((x) => x.entityId === towerId)!.buffs).toEqual([{ name: 'power', stat: 'interval', multiplier: 0.85 }]);
+    expect(g.view().structures.find((x) => x.entityId === towerId)!.buffs).toEqual([{ name: 'power', stat: 'interval', multiplier: 0.85, label: '동력', text: '공격 간격 ×0.85' }]);
   });
   it('덫 passable, 독 걸린 적 poisoned', () => {
     const g = g0();
@@ -260,5 +260,62 @@ describe('뷰 필드(api 추가분)', () => {
     let seen = false;
     for (let i = 0; i < 400 && !seen && p.view().phase === 'combat'; i++) { p.advanceTicks(1); seen = p.view().enemies.some((e) => e.poisoned); }
     expect(seen).toBe(true);
+  });
+});
+
+describe('준비 단계 buffs = 전투 값(같은 계산 함수)', () => {
+  it('설치·되돌리기·철거마다 buffs가 바로 바뀌고, 전투 시작 때 확정된 수치와 같다', () => {
+    const g = gameFromState((s) => {
+      s.wave = 2; s.preparedWave = 2; s.supply = 12; s.openingMulliganUsed = true;
+      s.structures = [st('C03', [4, 2]), { ...st('C09', [5, 2]), placedWave: 1 }];
+      for (const [id, cardId] of [['card-920', 'N01'], ['card-921', 'H02']] as const) { s.cards.push({ instanceId: id, cardId }); s.zones.hand.push(id); }
+    });
+    const towerId = g.view().structures[0]!.entityId;
+    const buffsOf = () => g.view().structures.find((x) => x.entityId === towerId)!.buffs ?? [];
+    expect(buffsOf().map((b) => b.name)).toEqual(['power']);
+    play(g, 'card-920', [4, 3]); // 보강 성벽
+    expect(buffsOf().map((b) => b.name)).toEqual(['power', 'reinforce']);
+    g.execute({ kind: 'undo', commandId: cid() });
+    expect(buffsOf().map((b) => b.name)).toEqual(['power']);
+    const gen = g.view().structures.find((x) => x.cardId === 'C09')!.entityId;
+    g.execute({ kind: 'demolish', commandId: cid(), entityId: gen });
+    expect(buffsOf()).toEqual([]);
+    g.execute({ kind: 'undo', commandId: cid() });
+    play(g, 'card-920', [4, 3]);
+    const shown = buffsOf();
+    // 전투 시작 → 전투 타워 수치가 화면 buffs와 같은 계산 결과
+    g.execute({ kind: 'startCombat', commandId: cid() });
+    const rt = g.debugCombat()!.towers.find((t) => t.entityId === towerId)!;
+    expect(rt.buffs.map(({ name, stat, multiplier }) => ({ name, stat, multiplier }))).toEqual(shown.map(({ name, stat, multiplier }) => ({ name, stat, multiplier })));
+    expect(shown.map((b) => b.text)).toEqual(['공격 간격 ×0.85', '피해 +10%']);
+    expect(rt.stats.damage).toBeCloseTo(8 * 1.1, 9);
+    expect(rt.stats.intervalTicks).toBe(Math.round(15 * 0.85));
+  });
+});
+
+describe('덱 고르기 화면용 목록', () => {
+  it('listStarterDecks: id·이름·설명·카드(이름·비용·종류), 출발 가능, 기본 덱 표시', () => {
+    const list = gameFactory.listStarterDecks();
+    expect(list.map((d) => d.id)).toEqual(['starter-default', 'starter-dense', 'starter-test-maze', 'starter-test-slow', 'starter-test-link']);
+    for (const d of list) {
+      expect(d.name.length).toBeGreaterThan(0);
+      expect(d.description.length).toBeGreaterThan(0);
+      expect(d.total).toBe(12);
+      expect(d.canDepart).toBe(true);
+      for (const c of d.cards) expect(c).toMatchObject({ name: content.cards.get(c.cardId)!.name, cost: content.cards.get(c.cardId)!.cost, kind: content.cards.get(c.cardId)!.kind });
+    }
+    expect(list.filter((d) => d.isDefault).map((d) => d.id)).toEqual(['starter-default']);
+    const maze = list.find((d) => d.id === 'starter-test-maze')!;
+    expect(maze.cards.find((c) => c.cardId === 'R01')).toMatchObject({ name: '관통탑', count: 2, kind: 'tower', rarity: '희귀' });
+  });
+  it('인접 효과 문구: 보강 "피해 +10%", 공명 3종 "피해 +20%"', () => {
+    const g = gameFromState((s) => {
+      s.structures = [st('H02', [5, 3]), st('C03', [6, 3]), st('C06', [4, 3]), st('N04', [5, 2]), st('N01', [6, 4])];
+    });
+    const arrow = g.view().structures.find((x) => x.cardId === 'C03')!;
+    expect(arrow.buffs!.map((b) => [b.label, b.text])).toEqual([['보강', '피해 +10%'], ['공명', '피해 +20%']]);
+    const rapid = g.view().structures.find((x) => x.cardId === 'N04')!;
+    // (5,2) 연사탑은 공명로(지원)하고만 붙어 있어 연계(다른 종류 공격탑 인접)는 없음
+    expect(rapid.buffs!.map((b) => [b.label, b.text])).toEqual([['공명', '피해 +20%']]);
   });
 });

@@ -2,6 +2,11 @@
 // 바꿀 때는 관리자팀에 먼저 알리고 1팀이 수정한다. UI는 이 파일의 타입·함수만 쓴다.
 
 export type Cell = readonly [x: number, y: number];
+/**
+ * 회전(도). 화면 좌표(x 오른쪽, y 아래) 기준 시계 방향.
+ * - ㄴ자 방벽: 면적 회전 (x,y)→(−y,x) 후 minX/minY=0 정규화.
+ * - 관통탑(방향 카드): 공격 방향 0=+x(오른쪽) · 90=+y(아래) · 180=−x(왼쪽) · 270=−y(위).
+ */
 export type Rotation = 0 | 90 | 180 | 270;
 export type Phase = 'prep' | 'combat' | 'paused' | 'waveWon' | 'encounterWon' | 'defeat';
 
@@ -30,7 +35,7 @@ export interface PlacementPreview {
   cells: Cell[];
   path: Cell[]; // 설치 후 예상 경로
   range?: number;
-  /** 관통탑: 이 방향으로 공격하는 칸(보드 안만) */
+  /** 관통탑: 이 회전 방향으로 공격하는 칸(0=+x 오른쪽, 90=+y 아래, 180=−x 왼쪽, 270=−y 위). 보드 안 칸만 */
   line?: Cell[];
   /** 지원·보강 성벽: 놓으면 인접 효과를 새로 받거나 바뀌는 공격탑 entityId */
   buffTargets?: string[];
@@ -51,7 +56,7 @@ export interface GameView {
    * rotation: 관통탑 방향(0=오른쪽 90=아래 180=왼쪽 270=위)·ㄴ자 회전. passable: 덫(적이 지나감).
    * buffs: 인접 효과(공격탑만, 준비 단계에서도 계산). 같은 name은 하나만.
    */
-  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval'; multiplier: number }[] }[];
+  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval'; multiplier: number; label?: string; text?: string }[] }[];
   enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean }[];
   path: Cell[];
   /** drawCount: 재정비 카드일 때 지금 쓰면 뽑게 될 장수(R-06). 1이면 UI가 확인 창을 띄운다. */
@@ -137,6 +142,19 @@ export interface GameFactory {
   /** deckId: 시작 덱 id(예: 'starter-default', 'starter-dense'). 생략하면 기본 덱. */
   newGame(seed: number, deckId?: string): Game;
   restore(save: SaveData): Game;
+  /** 덱 고르기 화면용 시작 덱 목록(선택 구현). UI는 content를 직접 읽지 않는다. */
+  listStarterDecks?(): StarterDeckInfo[];
+}
+
+export interface StarterDeckInfo {
+  id: string;
+  name: string;
+  description: string;
+  isDefault: boolean;
+  total: number;
+  canDepart: boolean;
+  /** 덱에 든 카드(데이터 순서) */
+  cards: { cardId: string; name: string; count: number; cost: number; kind: 'tower' | 'construction' | 'tactic' | 'support' | 'trap'; rarity: string; effect: string }[];
 }
 
 /** 플랫폼 경계(개발 2팀 구현). 게임 로직은 이 인터페이스만 본다. */

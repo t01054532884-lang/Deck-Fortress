@@ -1,6 +1,7 @@
 {
   "id": "starter-test-slow",
   "name": "1차 테스트 B형 — 감속·범위",
+  "description": "서리탑으로 붙잡고 화염·박격·가시 덫으로 넓게 태운다. 중갑체는 독탑이 방어를 무시하고 처리.",
   "cards": [
     {
       "cardId": "C01",
