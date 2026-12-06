@@ -20,7 +20,7 @@ export interface AdjacentEffect {
 }
 
 export interface TrapStats { damage: number; damageType: DamageType; hitCooldownTicks: number; forbidAdjacentToSpawnCore: boolean }
-export type ContentPhase = 'P0' | 'P1' | 'P2';
+export type ContentPhase = 'P0' | 'P1' | 'P2' | 'M1';
 
 export interface TowerStats {
   damage: number;
@@ -124,7 +124,11 @@ export interface BalanceConfig {
   economy: { carryMax: number; totalCap: number; demolitionRefundRatio: number };
   construction: { attackTowerCap: number; supportCap: number };
   combat: { tickHz: number; firstSpawnDelay: number; firstSpawnDelayTicks: number; groupGapSeconds: number; slowStacks: boolean };
-  scope: { P0CardIds: string[]; P0EnemyIds: string[]; playtestCardIds: string[] };
+  scope: { P0CardIds: string[]; P0EnemyIds: string[]; playtestCardIds: string[]; M1EnemyIds: string[] };
+  /** M1 이야기 모드 덱 규칙(M1-착수-준비 §2) */
+  storyDeck: { slotsStart: number; maxCopies: number; maxLegendary: number; legendaryRarity: string; exactSize: boolean; minAttackCards: number; minConstructionCards: number; maxTactics: number; savedDecks: number };
+  /** 별 조건: ★2 = 기지 HP 비율 이상, ★3 = 누출 이하 */
+  stars: { hpRatioForTwo: number; leaksForThree: number };
 }
 
 export interface DeckEntry {
@@ -142,13 +146,39 @@ export interface Content {
   waves: WaveDef[];
   starterDeck: DeckEntry[];
   /** 모든 시작 덱(id → 카드 목록). 기본 덱 + G1 비교용 밀집형 덱 등. */
-  starterDecks: ReadonlyMap<string, { name: string; description: string; cards: DeckEntry[] }>;
+  starterDecks: ReadonlyMap<string, { name: string; description: string; cards: DeckEntry[]; deckRule: 'prototype' | 'story' }>;
+  /** 맵(id → 보드). 기본 맵(map-prototype, M01) 포함 */
+  maps: ReadonlyMap<string, MapDef>;
+  /** 스테이지(id → 정의). 지역 스테이지 + 테스트 스테이지(G1) */
+  stages: ReadonlyMap<string, StageDef>;
+  regions: RegionDef[];
   defaultDeckId: string;
   /** 데이터에 없어 기획서 본문 값으로 보충한 항목 등 경고. */
   warnings: string[];
   /** 지금 빌드에서 쓸 수 있는 카드(P0 + 1차 플레이테스트 세트) */
   usableCardIds: ReadonlySet<string>;
 }
+
+export interface MapDef { id: string; name: string; board: BoardDef }
+
+export interface StageReward { cards: DeckEntry[]; deckSlots?: number }
+
+export interface StageDef {
+  id: string;
+  name: string;
+  /** 지역 스테이지면 지역 id, 테스트 스테이지면 null */
+  regionId: string | null;
+  /** 지역 안 순서(0부터). 앞 스테이지를 깨면 열린다 */
+  order: number;
+  mapId: string;
+  board: BoardDef;
+  deckRule: 'story' | 'prototype';
+  waves: WaveDef[];
+  reward: StageReward;
+  tutorial: boolean;
+}
+
+export interface RegionDef { id: string; name: string; stageIds: string[] }
 
 export interface RawContent {
   cards: unknown;
@@ -159,4 +189,7 @@ export interface RawContent {
   /** 추가 시작 덱(선택). */
   extraDecks?: unknown[];
   map: unknown;
+  /** M1: 맵 목록·스테이지(선택) */
+  maps?: unknown;
+  stages?: unknown;
 }

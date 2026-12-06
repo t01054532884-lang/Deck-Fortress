@@ -35,23 +35,23 @@
   {
     "id": "E04",
     "name": "방패체",
-    "phase": "P2",
+    "phase": "M1",
     "hp": 80,
     "speed": 0.9,
     "armor": 1,
     "leak": 2,
     "slowMultiplier": 1,
-    "role": "아트 탐색용. 방향 방어 규칙 미확정, 초기 구현 제외"
+    "role": "앞 방패: 진행 방향 앞쪽 탑에게 받는 피해 ×0.5. 지역 1-5 첫 등장"
   },
   {
     "id": "E05",
     "name": "고대 공성체",
-    "phase": "P2",
+    "phase": "M1",
     "hp": 900,
     "speed": 0.5,
     "armor": 2,
     "leak": 20,
     "slowMultiplier": 0.5,
-    "role": "보스. 공격 패턴 미확정, P0/P1 등장 제외"
+    "role": "지역 1 보스. 공성 망치(탑 멈춤)·그림자 부르기"
   }
 ]

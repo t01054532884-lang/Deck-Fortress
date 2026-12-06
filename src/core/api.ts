@@ -164,3 +164,85 @@ export interface IPlatformServices {
   onPause(cb: () => void): void;
   onResume(cb: () => void): void;
 }
+
+// ── M1 이야기 모드: 프로필·지역·스테이지·덱 편집 (1-A~1-C) ──
+// 프로필 저장·읽기(키 df.profile)는 플랫폼(2팀). 코어는 직렬화·검증·버전(profile schemaVersion)만 한다.
+
+export interface DeckCardEntry { cardId: string; count: number }
+
+/** 프로필(전투 세이브와 버전이 따로). JSON 직렬화 가능 */
+export interface ProfileData {
+  schemaVersion: number;
+  /** 컬렉션: cardId → 가진 복사본 수 */
+  collection: Record<string, number>;
+  /** 저장 덱(개수는 데이터 storyDeck.savedDecks, M1 = 3) */
+  decks: { name: string; cards: DeckCardEntry[] }[];
+  /** 사용 중인 덱 번호(0부터) */
+  activeDeck: number;
+  /** 덱 칸(시작 10, 1-9 첫 클리어 뒤 12). 덱은 정확히 이 장수 */
+  deckSlots: number;
+  /** 스테이지 기록: 클리어 횟수·최고 별(0~3) */
+  stages: Record<string, { clears: number; bestStars: number }>;
+  tutorialDone: boolean;
+}
+
+export interface StageInfo {
+  id: string;
+  name: string;
+  regionId: string;
+  /** 지역 안 순서(0부터) */
+  order: number;
+  waves: number;
+  /** 이 스테이지에 나오는 적 id(등장 순) */
+  enemies: string[];
+  /** 지역 안에서 이 스테이지에 처음 나오는 적 */
+  newEnemies: string[];
+  reward: { cards: { cardId: string; name: string; count: number }[]; deckSlots?: number };
+  unlocked: boolean;
+  cleared: boolean;
+  bestStars: number;
+  /** 튜토리얼 스테이지(1-1) */
+  tutorial: boolean;
+}
+
+export interface RegionInfo { id: string; name: string; stages: StageInfo[] }
+
+/** 덱 검사 결과(덱 편집 화면). code는 deckRules의 issue 코드 */
+export interface DeckCheckView {
+  canStart: boolean;
+  total: number;
+  slots: number;
+  issues: { code: string; message: string; cardId?: string }[];
+}
+
+/** 컬렉션 화면용 카드(이 지역에서 얻을 수 있는 카드 + 가진 카드) */
+export interface CollectionCard {
+  cardId: string;
+  name: string;
+  cost: number;
+  kind: 'tower' | 'construction' | 'tactic' | 'support' | 'trap';
+  rarity: string;
+  effect: string;
+  owned: number;
+  /** 아직 없으면 어디서 얻는지(첫 클리어 보상 스테이지 id), 시작 카드면 null */
+  rewardFrom: string | null;
+}
+
+export interface StoryService {
+  /** 처음 실행: 튜토리얼 덱이 컬렉션과 저장 덱 1번에 들어간 새 프로필 */
+  newProfile(): ProfileData;
+  /** 저장된 텍스트/객체 → 검증된 프로필. 손상 시 ProfileError(code) — 조용히 새로 만들지 말 것 */
+  parseProfile(raw: unknown): ProfileData;
+  /** 저장용 텍스트(체크섬 포함) */
+  serializeProfile(p: ProfileData): string;
+  listRegions(p: ProfileData): RegionInfo[];
+  listCollection(p: ProfileData): CollectionCard[];
+  /** 덱 편집 검사(정확한 장수·같은 카드 2·전설 1·가진 장수) */
+  checkDeck(p: ProfileData, cards: DeckCardEntry[]): DeckCheckView;
+  /** 아래 셋은 새 프로필을 돌려준다(원본은 그대로) */
+  setDeck(p: ProfileData, index: number, cards: DeckCardEntry[]): ProfileData;
+  renameDeck(p: ProfileData, index: number, name: string): ProfileData;
+  setActiveDeck(p: ProfileData, index: number): ProfileData;
+  /** 사용 중인 덱으로 스테이지 전투 시작. 잠긴 스테이지·규칙 위반 덱이면 오류 */
+  newStageGame(seed: number, p: ProfileData, stageId: string): Game;
+}
