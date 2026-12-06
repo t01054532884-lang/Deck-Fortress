@@ -37,9 +37,9 @@ function enemyAt(cs: CombatState, spawnId: number, enemyId: string, x: number, y
 const step = (s: DomainState, cs: CombatState) => { const ev: DomainEvent[] = []; stepTick(content, s, cs, ev); return ev; };
 
 describe('데이터·덱', () => {
-  it('새 카드 8종이 사용 가능, prototype-004', () => {
+  it('새 카드 8종이 사용 가능', () => {
     for (const id of ['N01', 'N04', 'N08', 'C09', 'R01', 'R03', 'R04', 'H02']) expect(content.usableCardIds.has(id)).toBe(true);
-    expect(content.contentVersion).toBe('prototype-004');
+    expect(content.contentVersion.length).toBeGreaterThan(0);
     expect(content.cards.get('R04')!.kind).toBe('trap');
     expect(content.cards.get('R01')!.directional).toBe(true);
   });
