@@ -422,3 +422,40 @@ button.on { outline: 2px solid var(--gold); }
   .side .next.sp2 { display: flex; font-size: .74em; gap: 1px; }
   .side .next.sp2 .sprow > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* M2 2-C2 보스 고르기 보상 */
+.pkbody { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 12px 10px; }
+.pkhint { color: var(--muted); font-size: .9em; }
+.pkcards { display: flex; gap: 14px; justify-content: center; flex: 1; min-height: 0; align-items: stretch; }
+.pkcard { position: relative; width: 168px; max-height: 230px; display: flex; flex-direction: column; gap: 3px; padding: 6px; text-align: left;
+  border-radius: 12px; border: 2px solid #3a4558; background: var(--panel2); cursor: pointer; transition: transform .15s, border-color .15s, box-shadow .15s; }
+.pkcard.picked { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(242,193,78,.35), 0 6px 18px rgba(0,0,0,.4); transform: translateY(-4px); }
+.pkcard .dcost { position: absolute; left: 7px; top: 7px; width: 24px; height: 24px; border-radius: 50%; background: #1d3b56; border: 1px solid var(--accent);
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: .82em; z-index: 1; }
+.pkart { height: 84px; flex-shrink: 0; border-radius: 8px; overflow: hidden; background: #1a202b; display: flex; align-items: center; justify-content: center; }
+.pkart img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
+.pkart span { font-size: 2.2em; font-weight: 700; color: var(--muted); }
+.pkcard b { font-size: 1em; }
+.pktype { font-size: .74em; color: var(--muted); }
+.pkeff { font-size: .74em; line-height: 1.3; color: #cfd6e2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.pkbtns { display: flex; gap: 8px; }
+.pkbtns button { min-height: 44px; min-width: 220px; }
+.pkask { position: absolute; inset: 0; z-index: 2; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+.pkask[hidden] { display: none; }
+.pkaskbox { background: var(--panel); border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; min-width: 300px; }
+.pkaskbox p { margin: 0; color: var(--muted); }
+.pkaskbox button { min-height: 44px; }
+@media (max-height: 430px) and (orientation: landscape) {
+  .pkcard { width: 150px; }
+  .pkart { height: 64px; }
+  .pkhint { font-size: .8em; }
+}
+
+/* M2 2-B2 지역 탭 */
+.rtabs { display: flex; gap: 4px; background: var(--panel); border-radius: 10px; padding: 3px; }
+.rtabs button { min-height: 38px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+.rtabs button.on { background: var(--panel2); color: var(--gold); }
+.rtabs button.locked { opacity: .65; }
+.rtabs .rlock { width: 13px; height: 13px; fill: currentColor; stroke: currentColor; }
+.rpick { margin-top: auto; }
+.rpick + .rgo { margin-top: 0; }

@@ -35,15 +35,13 @@ const POISON = '#7ddc4a';
 /** 1팀 api 선택 필드(병합 전후 모두 컴파일되게 교차 타입으로 읽는다) */
 type StructV = GameView['structures'][number] & { rotation?: number; passable?: boolean; buffs?: { name: string; stat: string; multiplier: number }[] };
 type EnemyV = GameView['enemies'][number] & { poisoned?: boolean };
-type PreviewV = PlacementPreview & { line?: Cell[]; buffTargets?: string[]; paths?: Cell[][] };
-/** M2 입구 2개(1팀 1-A2): 입구 2개 맵에서만 board.spawns·paths가 있다. 없으면 입구 1개 */
-type ViewSpawns = { board: { spawns?: Cell[] }; paths?: Cell[][] };
+type PreviewV = PlacementPreview & { line?: Cell[]; buffTargets?: string[] };
 /** 입구별 경로 색: 입구 1 노랑(기존), 입구 2 청록. 미리보기는 밝은 색 */
 export const SPAWN_COLORS = ['#f2c14e', '#5fd3c6'] as const;
 const SPAWN_PREVIEW = ['#ffe08a', '#b4f2ea'] as const;
 /** 입구 목록·입구별 경로(입구 1개 맵이면 [spawn]·[path]) */
-export function spawnsOf(v: GameView): Cell[] { return (v as unknown as ViewSpawns).board.spawns ?? [v.board.spawn]; }
-export function pathsOf(v: GameView): Cell[][] { return (v as unknown as ViewSpawns).paths ?? [v.path]; }
+export function spawnsOf(v: GameView): Cell[] { return v.board.spawns ?? [v.board.spawn]; }
+export function pathsOf(v: GameView): Cell[][] { return v.paths ?? [v.path]; }
 /** 인접 효과 한 줄 문구: 피해 ×1.1 → "+10%", 간격 ×0.9 → "빠름 10%" */
 /** 코어 label이 없을 때(병합 전) 효과 이름 한국어 */
 export const BUFF_NAME: Record<string, string> = { power: '동력', reinforce: '보강', resonance: '공명', rapidLink: '연계' };
@@ -223,6 +221,8 @@ export class BoardRenderer {
       if (st.stunned) for (const cell of st.cells) this.stunnedCell(cell, now);
       if (st.warned) this.warnCell(st.cells[0]!, now);
     }
+    // 배치 미리보기가 입구 길을 끊으면 그 입구를 빨갛게 깜빡(입구 2개 맵, 입구 그림 위에)
+    if (ghost && !ghost.valid && multi) for (const i of ghost.blockedSpawn ?? []) { const sp = spawns[i]; if (sp) this.warnCell(sp, now); }
     // 준비 단계: 인접 효과 받는 탑에 작은 표시(효과 개수), 미리보기에서 효과가 바뀌는 탑은 청록 테두리 + 연결선
     if (v.phase === 'prep') {
       for (const st of structs) if (st.buffs?.length) this.buffDot(st.cells[0]!, st.buffs.length);

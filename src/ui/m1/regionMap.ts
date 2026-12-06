@@ -27,6 +27,8 @@ export interface RegionMapActions {
   onDeck(): void;
   onCollection(): void;
   onBack(): void;
+  /** 고르기 보상을 아직 안 고른 스테이지(pickPending)에서 "보상 고르기" */
+  onPick?(stage: StageInfo): void;
   /** 개발용 버튼(목업 진행 채우기 등). 일반 흐름에서는 넘기지 않는다. */
   dev?: { label: string; run: () => void }[];
 }
@@ -39,7 +41,10 @@ export function stars(n: number, max = 3): string {
 type NodeState = 'locked' | 'open' | 'cleared';
 const stateOf = (s: StageInfo): NodeState => (s.cleared ? 'cleared' : s.unlocked ? 'open' : 'locked');
 
-export function renderRegionMap(region: RegionInfo, deckSlots: number, act: RegionMapActions, selected?: number): HTMLElement {
+/** 지역 탭(지역 1 ↔ 2). locked면 자물쇠, 누르면 앱이 안내 */
+export interface RegionTabs { regions: { id: string; name: string; locked: boolean }[]; current: number; onSwitch(i: number): void }
+
+export function renderRegionMap(region: RegionInfo, deckSlots: number, act: RegionMapActions, selected?: number, tabs?: RegionTabs): HTMLElement {
   const stages = region.stages;
   const states = stages.map(stateOf);
   let sel = selected ?? Math.max(0, states.lastIndexOf('open') >= 0 ? states.lastIndexOf('open') : states.lastIndexOf('cleared'));
@@ -47,7 +52,14 @@ export function renderRegionMap(region: RegionInfo, deckSlots: number, act: Regi
 
   const top = h('header', { cls: 'm1top' },
     h('button', { cls: 'm1back', textContent: '‹ 타이틀', onclick: () => act.onBack() }),
-    h('b', { cls: 'm1title', textContent: region.name }),
+    ...(tabs && tabs.regions.length > 1
+      ? [h('div', { cls: 'rtabs' }, ...tabs.regions.map((r, i) => {
+        const b = h('button', { cls: (i === tabs.current ? 'on' : '') + (r.locked ? ' locked' : ''), textContent: r.name, onclick: () => tabs.onSwitch(i) });
+        if (r.locked) b.prepend(lockIcon());
+        b.setAttribute('aria-pressed', String(i === tabs.current));
+        return b;
+      }))]
+      : [h('b', { cls: 'm1title', textContent: region.name })]),
     h('span', { cls: 'm1stat', textContent: `★ ${total}/${stages.length * 3}` }),
     h('span', { cls: 'm1stat', textContent: `덱 칸 ${deckSlots}` }),
     h('span', { cls: 'm1grow' }),
@@ -91,7 +103,11 @@ export function renderRegionMap(region: RegionInfo, deckSlots: number, act: Regi
     const st = states[sel]!;
     const fresh = new Set(s.order > 0 ? s.newEnemies : []); // 첫 스테이지는 전부 처음이라 표시 안 함
     const best = s.bestStars;
-    const reward = s.reward.cards.map((c) => c.name + (c.count > 1 ? ` ×${c.count}` : '')).join(' + ') + (s.reward.deckSlots ? ` · 덱 칸 ${s.reward.deckSlots}` : '');
+    const pick = s.reward.pick;
+    const reward = [
+      ...s.reward.cards.map((c) => c.name + (c.count > 1 ? ` ×${c.count}` : '')),
+      ...(pick ? [`${pick.cards.map((c) => c.name).join('·')} 중 ${pick.count}장 고르기`] : []),
+    ].join(' + ') + (s.reward.deckSlots ? ` · 덱 칸 ${s.reward.deckSlots}` : '');
     info.replaceChildren(
       h('div', { cls: 'rhead' },
         h('b', { textContent: `${s.id} ${s.name}` }),
@@ -105,8 +121,9 @@ export function renderRegionMap(region: RegionInfo, deckSlots: number, act: Regi
       })),
       miniBoard(s),
       h('div', { cls: 'rreward' }, h('span', { textContent: best > 0 ? '첫 클리어 보상(받음)' : '첫 클리어 보상' }), h('b', { cls: best > 0 ? 'got' : '', textContent: reward })),
+      ...(s.pickPending && act.onPick ? [h('button', { cls: 'primary rgo rpick', textContent: '보스 보상 고르기', onclick: () => act.onPick!(s) })] : []),
       h('button', {
-        cls: 'primary rgo', disabled: st === 'locked',
+        cls: (s.pickPending ? '' : 'primary ') + 'rgo', disabled: st === 'locked',
         textContent: st === 'locked' ? `잠김 — ${stages[sel - 1]?.id ?? ''} 먼저` : st === 'cleared' ? '다시 출전' : '출전',
         onclick: () => act.onStart(s),
       }),
@@ -137,7 +154,11 @@ function miniBoard(s: StageInfo): HTMLCanvasElement {
   g.fillStyle = '#7d828a';
   for (const [x, y] of s.board.obstacles) { g.beginPath(); g.roundRect(x * c + 1.5, y * c + 1.5, c - 3, c - 3, 3); g.fill(); }
   const dot = (p: readonly [number, number] | readonly number[], col: string) => { g.fillStyle = col; g.fillRect(p[0] * c + 1, p[1] * c + 1, c - 2, c - 2); };
-  dot(s.board.spawn, '#9a6cff');
+  const spawns = s.board.spawns?.length ? s.board.spawns : [s.board.spawn];
+  spawns.forEach((sp, i) => {
+    dot(sp, '#9a6cff');
+    if (spawns.length > 1) { g.fillStyle = '#fff'; g.font = 'bold 9px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), (sp[0] + 0.5) * c, (sp[1] + 0.55) * c); }
+  });
   dot(s.board.core, '#f2c14e');
   return cv;
 }
