@@ -1,0 +1,30 @@
+{
+  "id": "starter-test-slow",
+  "name": "1차 테스트 B형 — 감속·범위",
+  "cards": [
+    {
+      "cardId": "C01",
+      "count": 2
+    },
+    {
+      "cardId": "C06",
+      "count": 2
+    },
+    {
+      "cardId": "C04",
+      "count": 2
+    },
+    {
+      "cardId": "C05",
+      "count": 2
+    },
+    {
+      "cardId": "R03",
+      "count": 2
+    },
+    {
+      "cardId": "R04",
+      "count": 2
+    }
+  ]
+}

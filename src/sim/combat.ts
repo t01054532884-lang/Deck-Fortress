@@ -1,11 +1,13 @@
 // 고정 틱 전투 시뮬레이션(기획서 10장). core 타입·경로만 참조한다.
 // 틱 순서: 예정 스폰 → 상태 만료 → 타워 공격(entityId 순) → 예약 타격(예약 순) → 사망 제거 → 이동/기지 도달 → 누출 일괄 → 패배 우선 → 성공.
 // 시간 값은 모두 정수 틱(R-08). 화염 판정 R-01, 같은 틱 순서 R-10, 종료 시 포탄 폐기 R-11.
+// 3단계 안 순서: 타워 공격 → 예약 타격(박격) → 독 지속 피해 → 덫(밟은 적). 인접 효과는 전투 시작 때 한 번 계산.
 import type { Cell, DomainEvent } from '../core/api';
 import type { Content, DamageType, TowerStats } from '../content/types';
 import type { DomainState } from '../core/state';
 import { distAt, nextStep } from '../core/grid';
 import { currentDistance } from '../core/placement';
+import { buffMultipliers, computeBuffs, type Buff } from '../core/adjacency';
 
 const EPS = 1e-9;
 const NO_SHELLS: readonly Shell[] = [];
@@ -27,24 +29,34 @@ export interface EnemyRt {
   progress: number;
   slowAmount: number;
   slowUntilTick: number;
+  /** 독(갱신형, 중첩 없음): poisonUntilTick까지, poisonNextTick마다 poisonDamage(방어 무시) */
+  poisonDamage?: number;
+  poisonUntilTick?: number;
+  poisonNextTick?: number;
+  poisonTickTicks?: number;
+  poisonSource?: string;
+  /** 덫 entityId → 이 적에게 다시 피해를 줄 수 있는 틱 */
+  trapReady?: Record<string, number>;
 }
 
-export interface TowerRt { entityId: string; cardId: string; cell: Cell; stats: TowerStats; cooldownTicks: number }
+/** 관통탑 방향(회전 0=오른쪽, 90=아래, 180=왼쪽, 270=위 — 화면 좌표 y 아래) */
+const DIRS: Record<number, [number, number]> = { 0: [1, 0], 90: [0, 1], 180: [-1, 0], 270: [0, -1] };
+
+export interface TowerRt { entityId: string; cardId: string; cell: Cell; stats: TowerStats; cooldownTicks: number; dir: [number, number]; buffs: Buff[] }
+export interface TrapRt { entityId: string; cardId: string; cell: Cell; damage: number; damageType: DamageType; cooldownTicks: number }
+
+export const isPoisoned = (e: EnemyRt, tick: number): boolean => e.poisonUntilTick !== undefined && e.poisonUntilTick >= tick;
 
 /**
- * 타워 수치 수정자(P1 발전기·증폭기·강화·과부하가 붙을 자리). P0에서는 항상 빈 목록.
- * 수치는 반드시 effectiveTowerStats 한 곳에서 "정의값 × 수정자"로 계산한다.
+ * 타워 수치 = 정의값 × 인접 효과(이 한 지점에서만 계산). 간격 배율이 붙으면 틱 수는 반올림(최소 1틱, R-08 정수 틱 유지).
+ * 독 피해도 피해 배율을 받는다.
  */
-export interface TowerModifier { damageMul?: number; rangeAdd?: number }
-
-export function effectiveTowerStats(base: TowerStats, mods: readonly TowerModifier[] = []): TowerStats {
-  let damage = base.damage;
-  let range = base.range;
-  for (const m of mods) {
-    if (m.damageMul !== undefined) damage *= m.damageMul;
-    if (m.rangeAdd !== undefined) range += m.rangeAdd;
-  }
-  return { ...base, damage, range };
+export function effectiveTowerStats(base: TowerStats, buffs: readonly Buff[] = []): TowerStats {
+  if (buffs.length === 0) return base;
+  const { damageMul, intervalMul } = buffMultipliers(buffs);
+  const out: TowerStats = { ...base, damage: base.damage * damageMul, intervalTicks: Math.max(1, Math.round(base.intervalTicks * intervalMul)) };
+  if (base.poison) out.poison = { ...base.poison, damagePerTick: base.poison.damagePerTick * damageMul };
+  return out;
 }
 
 export interface Shell { entityId: string; x: number; y: number; impactTick: number; damage: number; radius: number; damageType: DamageType }
@@ -59,6 +71,7 @@ export interface CombatState {
   nextSpawnId: number;
   enemies: EnemyRt[];
   towers: TowerRt[];
+  traps: TrapRt[];
   shells: Shell[];
   dist: Int16Array;
   killed: number;
@@ -103,28 +116,55 @@ export function buildSchedule(content: Content, wave: number): { tick: number; e
 
 export function createCombat(content: Content, s: DomainState): CombatState {
   const towers: TowerRt[] = [];
+  const traps: TrapRt[] = [];
+  const buffs = computeBuffs(content, s.structures);
   for (const st of s.structures) {
     const def = content.cards.get(st.cardId);
+    if (def?.kind === 'trap' && def.trap) {
+      traps.push({ entityId: st.entityId, cardId: st.cardId, cell: st.cells[0]!, damage: def.trap.damage, damageType: def.trap.damageType, cooldownTicks: def.trap.hitCooldownTicks });
+      continue;
+    }
     if (def?.kind !== 'tower' || !def.tower) continue;
-    towers.push({ entityId: st.entityId, cardId: st.cardId, cell: st.cells[0]!, stats: effectiveTowerStats(def.tower), cooldownTicks: 0 });
+    const b = buffs.get(st.entityId) ?? [];
+    towers.push({ entityId: st.entityId, cardId: st.cardId, cell: st.cells[0]!, stats: effectiveTowerStats(def.tower, b), cooldownTicks: 0, dir: DIRS[st.rotation] ?? [1, 0], buffs: b });
   }
   towers.sort((a, b) => entitySeq(a.entityId) - entitySeq(b.entityId));
+  traps.sort((a, b) => entitySeq(a.entityId) - entitySeq(b.entityId));
   return {
     tick: 0, hz: content.balance.combat.tickHz, schedule: buildSchedule(content, s.wave), scheduleIdx: 0, nextSpawnId: 1,
-    enemies: [], towers, shells: [], dist: currentDistance(content, s), killed: 0, leaked: 0, outcome: null,
+    enemies: [], towers, traps, shells: [], dist: currentDistance(content, s), killed: 0, leaked: 0, outcome: null,
   };
 }
 
 const dist2 = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
 const alive = (e: EnemyRt) => e.hp > 0;
 
+/** 관통탑 직선 판정: 탑 중심에서 방향으로 0.5~length+0.5칸, 폭 width칸(칸 단위 직사각형) */
+function inLine(t: TowerRt, e: EnemyRt): boolean {
+  const line = t.stats.line!;
+  const rx = posX(e) - t.cell[0];
+  const ry = posY(e) - t.cell[1];
+  const along = rx * t.dir[0] + ry * t.dir[1];
+  const perp = Math.abs(rx * t.dir[1] - ry * t.dir[0]);
+  return along >= 0.5 - EPS && along <= line.length + 0.5 + EPS && perp <= line.width / 2 + EPS;
+}
+
 function pickTarget(content: Content, cs: CombatState, t: TowerRt): EnemyRt | null {
   let best: EnemyRt | null = null;
   let bestRem = Infinity;
+  // 독탑: 독이 없는 적을 먼저 노린다(같은 조건이면 기본 규칙)
+  const poison = t.stats.poison !== undefined;
+  let bestFresh = false;
   for (const e of cs.enemies) {
     if (!alive(e)) continue;
-    if (dist2(t.cell[0], t.cell[1], posX(e), posY(e)) > t.stats.range + EPS) continue;
+    if (t.stats.line) { if (!inLine(t, e)) continue; }
+    else if (dist2(t.cell[0], t.cell[1], posX(e), posY(e)) > t.stats.range + EPS) continue;
     const rem = remainingPath(content, cs, e);
+    if (poison) {
+      const fresh = !isPoisoned(e, cs.tick);
+      if (fresh !== bestFresh && best) { if (fresh) { best = e; bestRem = rem; bestFresh = true; } continue; }
+      if (!best) bestFresh = fresh;
+    }
     if (rem < bestRem - EPS || (Math.abs(rem - bestRem) <= EPS && best && e.spawnId < best.spawnId)) {
       best = e;
       bestRem = rem;
@@ -153,6 +193,22 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
   if (st.aoeRadius !== undefined) {
     // 박격: 발사 시 지점 고정, impactDelay 뒤 판정
     cs.shells.push({ entityId: t.entityId, x: tx, y: ty, impactTick: cs.tick + Math.max(1, st.impactDelayTicks ?? 0), damage: st.damage, radius: st.aoeRadius, damageType: st.damageType });
+    return;
+  }
+  if (st.line) {
+    // 관통: 직선 안 모든 적(살아 있는 적만)
+    for (const e of cs.enemies) if (alive(e) && inLine(t, e)) hit(e, st.damage, st.damageType, t.entityId, events, cs.tick);
+    return;
+  }
+  if (st.poison) {
+    // 독: 직접 피해 없음. 갱신형(시간만 다시 채우고 중첩하지 않음)
+    const p = st.poison;
+    if (!isPoisoned(target, cs.tick)) target.poisonNextTick = cs.tick + p.tickTicks;
+    target.poisonUntilTick = cs.tick + p.durationTicks;
+    target.poisonDamage = p.damagePerTick;
+    target.poisonTickTicks = p.tickTicks;
+    target.poisonSource = t.entityId;
+    events.push({ type: 'poisonApplied', entityId: t.entityId, spawnId: target.spawnId, untilTick: target.poisonUntilTick });
     return;
   }
   if (st.coneDegrees !== undefined) {
@@ -205,7 +261,10 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
   }
 
   // 2. 상태 만료
-  for (const e of cs.enemies) if (e.slowAmount > 0 && e.slowUntilTick <= cs.tick) e.slowAmount = 0;
+  for (const e of cs.enemies) {
+    if (e.slowAmount > 0 && e.slowUntilTick <= cs.tick) e.slowAmount = 0;
+    if (e.poisonUntilTick !== undefined && e.poisonUntilTick < cs.tick) e.poisonUntilTick = e.poisonNextTick = e.poisonDamage = undefined;
+  }
 
   // 3. 타워 공격(entityId 순) → 예약 타격(예약 순). HP ≤ 0 적은 타깃·범위 피해에서 제외(R-10)
   for (const t of cs.towers) {
@@ -223,6 +282,23 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
     for (const e of cs.enemies) {
       if (!alive(e)) continue;
       if (dist2(sh.x, sh.y, posX(e), posY(e)) <= sh.radius + EPS) hit(e, sh.damage, sh.damageType, sh.entityId, events, cs.tick);
+    }
+  }
+  // 독 지속 피해(방어 무시)
+  for (const e of cs.enemies) {
+    if (!alive(e) || e.poisonNextTick === undefined || e.poisonNextTick > cs.tick || e.poisonUntilTick === undefined || e.poisonNextTick > e.poisonUntilTick) continue;
+    hit(e, e.poisonDamage!, 'poison', e.poisonSource!, events, cs.tick);
+    e.poisonNextTick += e.poisonTickTicks!;
+  }
+  // 덫: 적 위치가 덫 칸 안이면, 같은 적에게 cooldown마다 1회
+  for (const tr of cs.traps) {
+    for (const e of cs.enemies) {
+      if (!alive(e) || Math.abs(posX(e) - tr.cell[0]) > 0.5 + EPS || Math.abs(posY(e) - tr.cell[1]) > 0.5 + EPS) continue;
+      const ready = (e.trapReady ??= {})[tr.entityId] ?? 0;
+      if (ready > cs.tick) continue;
+      e.trapReady[tr.entityId] = cs.tick + tr.cooldownTicks;
+      const ev = hit(e, tr.damage, tr.damageType, tr.entityId, events, cs.tick);
+      events.push({ type: 'trapTriggered', entityId: tr.entityId, spawnId: e.spawnId, amount: ev.amount });
     }
   }
 

@@ -9,7 +9,7 @@ export interface DeckIssue { code: DeckIssueCode; message: string; cardId?: stri
 
 export interface DeckSummary {
   total: number;
-  byKind: { tower: number; construction: number; tactic: number; support: number };
+  byKind: { tower: number; construction: number; tactic: number; support: number; trap: number };
   averageCost: number;
 }
 
@@ -21,19 +21,20 @@ export interface DeckCheck {
   issues: DeckIssue[];
 }
 
-export function checkDeck(content: Content, deck: readonly DeckEntry[], unlocked: readonly string[] = content.balance.scope.P0CardIds): DeckCheck {
+export function checkDeck(content: Content, deck: readonly DeckEntry[], unlocked: Iterable<string> = content.usableCardIds): DeckCheck {
+  const unlockedSet = new Set(unlocked);
   const rules = content.balance.deck;
   const issues: DeckIssue[] = [];
   const counts = new Map<string, number>();
   for (const e of deck) counts.set(e.cardId, (counts.get(e.cardId) ?? 0) + e.count);
 
-  const summary: DeckSummary = { total: 0, byKind: { tower: 0, construction: 0, tactic: 0, support: 0 }, averageCost: 0 };
+  const summary: DeckSummary = { total: 0, byKind: { tower: 0, construction: 0, tactic: 0, support: 0, trap: 0 }, averageCost: 0 };
   let costSum = 0;
   let saveBlocked = false;
   for (const [cardId, n] of counts) {
     const def = content.cards.get(cardId);
     if (!def) { issues.push({ code: 'unknown_card', cardId, message: `알 수 없는 카드 ${cardId}` }); saveBlocked = true; continue; }
-    if (!unlocked.includes(cardId)) { issues.push({ code: 'card_not_unlocked', cardId, message: `${def.name}: 해금되지 않은 카드` }); saveBlocked = true; }
+    if (!unlockedSet.has(cardId)) { issues.push({ code: 'card_not_unlocked', cardId, message: `${def.name}: 해금되지 않은 카드` }); saveBlocked = true; }
     if (n > rules.maxCopies) issues.push({ code: 'too_many_copies', cardId, message: `${def.name}: 같은 카드는 최대 ${rules.maxCopies}장 (${n}장)` });
     summary.total += n;
     summary.byKind[def.kind] += n;

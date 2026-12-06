@@ -6,12 +6,13 @@ import { cloneState, emptyStats, type DomainState } from './state';
 import { accumulateStats, summarize } from './summary';
 import { TutorialController } from './tutorial';
 import { cardIdOf, initialState, prepStart } from './deck';
-import { cardUsability, demolish, mulligan, playCard, redrawDrawCount, type Applied } from './commands';
+import { cardUsability, demolish, isPlaceable, mulligan, playCard, redrawDrawCount, type Applied } from './commands';
 import { checkPlacement, currentPath } from './placement';
 import { pathFrom } from './grid';
 import { seedToState } from './prng';
 import { makeSave, parseSave, type CheckpointType, type DeckFortressSave } from './save';
-import { createCombat, enemyPos, stepTick, type CombatState } from '../sim/combat';
+import { createCombat, enemyPos, isPoisoned, stepTick, type CombatState } from '../sim/combat';
+import { computeBuffs } from './adjacency';
 
 /** R-08: advance() 한 번에 처리하는 최대 틱. 남은 시간은 누적값으로 다음 호출에 넘긴다. */
 const MAX_TICKS_PER_ADVANCE = 10;
@@ -89,10 +90,12 @@ export class DeckFortressGame implements Game {
       coreMaxHp: s.coreMaxHp,
       supply: s.supply,
       board: { width: c.board.width, height: c.board.height, spawn: c.board.spawn, core: c.board.core },
-      structures: s.structures.map((st) => ({ entityId: st.entityId, cardId: st.cardId, cells: st.cells.map((x) => [x[0], x[1]] as Cell), level: st.level })),
+      structures: this.structureViews(),
       enemies: (cs?.enemies ?? []).map((e) => {
         const [x, y] = enemyPos(e);
-        return { spawnId: e.spawnId, enemyId: e.enemyId, x, y, hp: e.hp, maxHp: e.maxHp, slowed: e.slowAmount > 0 && e.slowUntilTick > cs!.tick };
+        const ev: GameView['enemies'][number] = { spawnId: e.spawnId, enemyId: e.enemyId, x, y, hp: e.hp, maxHp: e.maxHp, slowed: e.slowAmount > 0 && e.slowUntilTick > cs!.tick };
+        if (isPoisoned(e, cs!.tick)) ev.poisoned = true;
+        return ev;
       }),
       path: cs ? pathFrom(c.board, cs.dist, c.board.spawn) : currentPath(c, s),
       hand: s.zones.hand.map((instanceId) => {
@@ -114,7 +117,7 @@ export class DeckFortressGame implements Game {
     const blocked = cardUsability(c, this.s, cardInstanceId);
     const def = c.cards.get(cardIdOf(this.s, cardInstanceId) ?? '');
     const path = currentPath(c, this.s);
-    if (!def || (def.kind !== 'construction' && def.kind !== 'tower')) {
+    if (!def || !isPlaceable(def.kind)) {
       return { valid: false, reason: blocked ?? 'INVALID_TARGET', cells: [], path };
     }
     const check = checkPlacement(c, this.s, def, cell, rotation);
@@ -122,7 +125,39 @@ export class DeckFortressGame implements Game {
     const reason = blocked ?? (check.ok ? undefined : check.reason);
     if (reason) out.reason = reason;
     if (def.tower) out.range = def.tower.range;
+    if (def.tower?.line && check.cells[0]) {
+      const dir = ({ 0: [1, 0], 90: [0, 1], 180: [-1, 0], 270: [0, -1] } as Record<number, [number, number]>)[check.ok ? check.rotation : rotation] ?? [1, 0];
+      const [ax, ay] = check.cells[0];
+      out.line = [];
+      for (let k = 1; k <= def.tower.line.length; k++) {
+        const x = ax + dir[0] * k;
+        const y = ay + dir[1] * k;
+        if (x >= 0 && y >= 0 && x < c.board.width && y < c.board.height) out.line.push([x, y]);
+      }
+    }
+    if (check.ok && (def.adjacentEffect || def.kind === 'tower')) {
+      // 놓았다고 가정한 사본에서 인접 효과가 달라지는 탑
+      const ghost = { entityId: '~preview', cardId: def.id, anchor: cell, rotation: check.rotation, cells: check.cells, level: 1, originalBuildCost: def.cost, placedWave: this.s.wave };
+      const before = computeBuffs(c, this.s.structures);
+      const after = computeBuffs(c, [...this.s.structures, ghost]);
+      const targets = [...after.keys()].filter((id) => id !== '~preview' && JSON.stringify(after.get(id)) !== JSON.stringify(before.get(id)));
+      if (targets.length) out.buffTargets = targets;
+    }
     return out;
+  }
+
+  private structureViews(): GameView['structures'] {
+    const c = this.content;
+    const buffs = computeBuffs(c, this.s.structures);
+    return this.s.structures.map((st) => {
+      const def = c.cards.get(st.cardId);
+      const v: GameView['structures'][number] = { entityId: st.entityId, cardId: st.cardId, cells: st.cells.map((x) => [x[0], x[1]] as Cell), level: st.level };
+      if (def?.rotatable || def?.directional) v.rotation = st.rotation;
+      if (def?.kind === 'trap') v.passable = true;
+      const b = buffs.get(st.entityId);
+      if (b?.length) v.buffs = b.map(({ name, stat, multiplier }) => ({ name, stat, multiplier }));
+      return v;
+    });
   }
 
   /**

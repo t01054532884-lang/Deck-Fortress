@@ -191,6 +191,90 @@
     "draw": 2
   },
   {
+    "id": "N01",
+    "name": "보강 성벽",
+    "type": "건설",
+    "cost": 2,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "adjacentEffect": {
+      "name": "reinforce",
+      "stat": "damage",
+      "multiplier": 1.1
+    },
+    "effect": "1칸을 점유해 경로를 바꾼다. 상하좌우 인접 공격탑 피해 +10%(중첩 불가).",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "wall",
+      "adjacent"
+    ],
+    "rarity": "일반"
+  },
+  {
+    "id": "N04",
+    "name": "연사탑",
+    "type": "타워",
+    "cost": 2,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "damage": 3,
+    "interval": 0.35,
+    "range": 2.5,
+    "damageType": "physical",
+    "selfAdjacentEffect": {
+      "name": "rapidLink",
+      "stat": "interval",
+      "multiplier": 0.9,
+      "condition": "differentAttackTower"
+    },
+    "effect": "단일 적에게 물리 3, 0.35초 간격. 다른 종류 공격탑과 상하좌우로 붙어 있으면 공격 간격 ×0.9.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "tower",
+      "physical",
+      "adjacent"
+    ],
+    "rarity": "일반"
+  },
+  {
+    "id": "N08",
+    "name": "동력 기둥",
+    "type": "지원",
+    "cost": 1,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "adjacentEffect": {
+      "name": "power",
+      "stat": "interval",
+      "multiplier": 0.93
+    },
+    "effect": "상하좌우 인접 공격탑 공격 간격 ×0.93. 발전기와 같은 이름(동력) 효과라 큰 쪽만 적용.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "support",
+      "adjacent"
+    ],
+    "rarity": "일반"
+  },
+  {
     "id": "C09",
     "name": "발전기",
     "type": "지원",
@@ -203,13 +287,18 @@
         0
       ]
     ],
-    "effect": "상하좌우로 직접 인접한 공격 타워의 공격 간격 ×0.85. 동일 효과 중첩 불가, 지원 건물에는 효과 없음.",
+    "effect": "상하좌우로 직접 인접한 공격 타워의 공격 간격 ×0.85. 같은 이름(동력) 효과는 큰 쪽만, 지원 건물에는 효과 없음.",
     "target": "빈 건설 가능 칸",
     "tags": [
       "support",
       "adjacent"
     ],
-    "rarity": "일반"
+    "rarity": "일반",
+    "adjacentEffect": {
+      "name": "power",
+      "stat": "interval",
+      "multiplier": 0.85
+    }
   },
   {
     "id": "C10",
@@ -263,5 +352,123 @@
       "core"
     ],
     "rarity": "일반"
+  },
+  {
+    "id": "R01",
+    "name": "관통탑",
+    "type": "타워",
+    "cost": 4,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "damage": 9,
+    "interval": 1.2,
+    "range": 4,
+    "damageType": "physical",
+    "line": {
+      "length": 4,
+      "width": 1
+    },
+    "effect": "설치 때 정한 한 방향(4방향) 직선 4칸 안 모든 적에게 물리 9, 1.2초 간격.",
+    "target": "빈 건설 가능 칸 + 방향",
+    "tags": [
+      "tower",
+      "physical",
+      "line",
+      "direction"
+    ],
+    "rarity": "희귀"
+  },
+  {
+    "id": "R03",
+    "name": "독탑",
+    "type": "타워",
+    "cost": 3,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "damage": 0,
+    "interval": 1.5,
+    "range": 3,
+    "damageType": "poison",
+    "poison": {
+      "damagePerTick": 2,
+      "tickSeconds": 1,
+      "durationSeconds": 4
+    },
+    "effect": "단일 적에게 독: 1초마다 2 피해(방어 무시) 4초. 다시 맞으면 시간 갱신(중첩 없음). 독이 없는 적을 먼저 노림. 1.5초 간격.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "tower",
+      "poison"
+    ],
+    "rarity": "희귀"
+  },
+  {
+    "id": "R04",
+    "name": "가시 덫",
+    "type": "덫",
+    "cost": 2,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "trap": {
+      "damage": 5,
+      "damageType": "physical",
+      "hitCooldownSeconds": 1,
+      "forbidAdjacentToSpawnCore": true
+    },
+    "effect": "적이 지나갈 수 있는 건물. 위를 지나는 적에게 물리 5(방어 적용), 같은 적에게 1초당 1회. 입구·기지 옆에는 설치 불가.",
+    "target": "빈 칸(경로 위 가능)",
+    "tags": [
+      "trap",
+      "physical"
+    ],
+    "rarity": "희귀"
+  },
+  {
+    "id": "H02",
+    "name": "공명로",
+    "type": "지원",
+    "cost": 3,
+    "phase": "P1",
+    "copies": 0,
+    "footprint": [
+      [
+        0,
+        0
+      ]
+    ],
+    "adjacentEffect": {
+      "name": "resonance",
+      "stat": "damage",
+      "byDistinctTowerKinds": {
+        "2": 1.1,
+        "3": 1.2,
+        "4": 1.3
+      }
+    },
+    "effect": "상하좌우 인접 공격탑의 서로 다른 종류 수가 2/3/4면 그 탑들 피해 +10/20/30%.",
+    "target": "빈 건설 가능 칸",
+    "tags": [
+      "support",
+      "adjacent"
+    ],
+    "rarity": "영웅"
   }
 ]
