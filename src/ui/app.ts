@@ -5,7 +5,7 @@ import {
   type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
 import { PROFILE_KEY, type Platform } from '../platform';
-import { BoardRenderer, BUFF_NAME, buffText, STRUCT_STYLE, type Fx } from './boardRenderer';
+import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, needsCell, needsHandTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
 import { renderRegionMap } from './m1/regionMap';
@@ -877,8 +877,21 @@ export class GameApp {
       h('button', { cls: 'small menu', textContent: '≡ 메뉴', title: '메뉴(지도로 나가기·로그)', onclick: () => this.showMenu() }),
     );
 
-    const next = h('div', { cls: prep ? 'next' : 'next combat' });
-    if (prep) for (const n of v.nextWave) next.append(h('div', { textContent: `${enemyName(n.enemyId)} ×${n.count} · ${enemyRole(n.enemyId)}` }));
+    const next = h('div', { cls: prep ? (spawnsOf(v).length > 1 ? 'next sp2' : 'next') : 'next combat' });
+    const nSpawns = spawnsOf(v).length;
+    if (prep && nSpawns > 1) {
+      // 입구 2개: 입구별 한 줄(판 위 경로 색과 같은 점 + 번호)
+      const waveV = v.nextWave as { enemyId: string; count: number; spawn?: number }[];
+      for (let i = 0; i < nSpawns; i++) {
+        const items = waveV.filter((n) => (n.spawn ?? 0) === i);
+        const dot = h('span', { cls: 'spdot', textContent: String(i + 1) });
+        dot.style.background = SPAWN_COLORS[i] ?? SPAWN_COLORS[0];
+        const row = h('div', { cls: 'sprow' + (items.length ? '' : ' none') }, dot,
+          h('span', { textContent: items.length ? items.map((n) => `${enemyName(n.enemyId)} ×${n.count}`).join(' · ') : '이번 웨이브 없음' }));
+        row.title = items.map((n) => `${enemyName(n.enemyId)} — ${enemyRole(n.enemyId)}`).join(' / ');
+        next.append(row);
+      }
+    } else if (prep) for (const n of v.nextWave) next.append(h('div', { textContent: `${enemyName(n.enemyId)} ×${n.count} · ${enemyRole(n.enemyId)}` }));
     else next.append(h('div', { textContent: `전장의 적 ${v.enemies.length}` }));
 
     const selBox = h('div', { cls: this.mulSel || (!this.sel && this.mulOffered()) ? 'sel mul' : 'sel' });
