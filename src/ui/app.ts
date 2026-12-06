@@ -266,6 +266,19 @@ export class GameApp {
     } catch (e) {
       if (e instanceof SaveError && e.code === 'content_version') {
         // 규칙·수치가 바뀐 이전 버전 저장: 이어할 수 없음을 안내하고 새 게임(손상 아님)
+        const sid = stageId;
+        if (sid) {
+          // 스테이지 판: 끊긴 건 그 전투 하나뿐. 별·카드·지역 진행(프로필)은 그대로 → 같은 스테이지 다시 / 지도
+          const drop = () => { void this.platform.store.clear(SAVE_KEY); void this.platform.store.clear(STAGE_KEY); };
+          this.showOverlay(h('div', { cls: 'dialog' },
+            h('h2', { textContent: '이전 버전의 저장입니다' }),
+            h('p', { textContent: `게임 수치가 바뀌어(콘텐츠 ${defaultContent().contentVersion}) 하던 ${sid} 전투는 이어할 수 없어요. 별·카드·지역 진행은 그대로예요.` }),
+            h('div', { cls: 'btnrow2' },
+              h('button', { textContent: '지역 지도', onclick: () => { drop(); this.hideOverlay(); this.showRegion(sid); } }),
+              h('button', { cls: 'primary', textContent: `${sid} 처음부터`, onclick: () => { drop(); this.hideOverlay(); void this.startStage(sid); } })),
+            h('div', { cls: 'meta', textContent: e.message })));
+          return;
+        }
         this.showOverlay(h('div', { cls: 'dialog' },
           h('h2', { textContent: '이전 버전의 저장입니다' }),
           h('p', { textContent: `게임 규칙·수치가 바뀌어(콘텐츠 ${defaultContent().contentVersion}) 이 저장은 이어할 수 없습니다. 새 게임을 시작해 주세요.` }),

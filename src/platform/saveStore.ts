@@ -46,7 +46,18 @@ export function unwrap(raw: string): string {
 export class SaveStore {
   constructor(private raw: RawStorage) {}
 
-  async save(key: string, text: string): Promise<void> {
+  /** 키별 저장 줄: 같은 키에 저장이 겹치면(한 프레임에 두 번 등) 임시본을 서로 덮어 검증이 깨지므로 차례로 처리한다. */
+  private queue = new Map<string, Promise<void>>();
+
+  save(key: string, text: string): Promise<void> {
+    const prev = this.queue.get(key) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(() => this.saveNow(key, text));
+    this.queue.set(key, next);
+    void next.finally(() => { if (this.queue.get(key) === next) this.queue.delete(key); }).catch(() => undefined);
+    return next;
+  }
+
+  private async saveNow(key: string, text: string): Promise<void> {
     JSON.parse(text); // 직렬화 검증(유효 JSON만 저장)
     const wrapped = wrap(text);
     const tmp = `${key}.tmp`;
