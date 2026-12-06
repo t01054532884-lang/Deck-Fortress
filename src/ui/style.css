@@ -466,3 +466,11 @@ button.on { outline: 2px solid var(--gold); }
 /* 전설 카드(덱당 1장): 금 테두리 + 은은한 빛 */
 .card.legend, .ctile.legend, .dtile.legend { border: 2px solid #ffcc33 !important; box-shadow: 0 0 0 1px #7a5a00 inset, 0 0 10px rgba(255, 204, 51, .45); }
 .card.legend .cn::after, .dtile.legend .dname::after { content: ' ★'; color: #ffcc33; font-size: .8em; }
+/* 입구 2개 첫 준비 안내(가벼운 한 줄, 닫기) */
+.mazetip { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 8px; border-radius: 8px; background: rgba(95, 211, 198, .12); border: 1px solid rgba(95, 211, 198, .45); font-size: .85em; }
+.mazetip span { flex: 1; }
+.mazetip button { min-width: 28px; min-height: 28px; padding: 0 6px; }
+/* 낮은 가로 화면(폰): 옆 칸을 밀지 않게 전장 위쪽 가운데 띠로 */
+@media (max-height: 500px) {
+  .mazetip { position: fixed; top: 6px; left: 32%; transform: translateX(-50%); z-index: 20; margin: 0; max-width: 56vw; background: rgba(16, 32, 34, .92); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+}

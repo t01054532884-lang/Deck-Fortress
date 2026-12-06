@@ -418,7 +418,8 @@ export class BoardRenderer {
       c.globalAlpha = 1;
     }
     const boss = v.enemies.find((e) => e.boss);
-    if (boss) this.bossBar(boss, W * s);
+    // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
+    if (boss) this.bossBar(boss, W * s, v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
     if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns]);
   }
 
@@ -497,11 +498,12 @@ export class BoardRenderer {
   }
 
   /** 보스 체력 막대(전장 위쪽 가운데). 50% 지점에 눈금(그림자 부르기) */
-  private bossBar(e: GameView['enemies'][number], width: number): void {
+  private bossBar(e: GameView['enemies'][number], width: number, alpha = 1): void {
     const c = this.ctx, s = this.cell;
     const w = Math.min(width * 0.62, s * 9), h = Math.max(10, s * 0.22), x = (width - w) / 2, y = Math.max(16, s * 0.42);
     const hp = Math.max(0, e.hp / e.maxHp);
     c.save();
+    c.globalAlpha = alpha;
     c.fillStyle = 'rgba(10,12,18,0.8)'; c.fillRect(x - 3, y - 3, w + 6, h + 6);
     c.fillStyle = '#3a1d1d'; c.fillRect(x, y, w, h);
     c.fillStyle = hp > 0.5 ? '#e0603a' : '#ff3b3b'; c.fillRect(x, y, w * hp, h);

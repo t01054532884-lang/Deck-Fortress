@@ -93,7 +93,7 @@ export class GameApp {
   private mulOpen = false;
   private mulSel: string[] | null = null;
   /** tutorialDone: true면 다음 새 게임에 안내 끔. shapeMode: true면 도형 모드(G1 비교용). deckId: 마지막으로 고른 시작 덱(없으면 기본 덱). */
-  private prefs: { tutorialDone: boolean; shapeMode: boolean; deckId?: string } = { tutorialDone: false, shapeMode: false };
+  private prefs: { tutorialDone: boolean; shapeMode: boolean; deckId?: string; mazeTipSeen?: string[] } = { tutorialDone: false, shapeMode: false };
   private tutBox = h('div', { cls: 'tutbox' });
   private tutKey = '';
   private hadTutorial = false;
@@ -689,12 +689,26 @@ export class GameApp {
     void this.save();
   }
 
+  /** 입구 2개 스테이지 첫 준비(웨이브 1)에서 1번만: 방벽 미로 안내(튜토리얼 팝업 한도와 별개) */
+  private mazeTipOn(): boolean {
+    const v = this.view, sid = this.stageId;
+    return !!v && !!sid && v.phase === 'prep' && v.wave === 1 && !v.tutorial && spawnsOf(v).length > 1 && !(this.prefs.mazeTipSeen ?? []).includes(sid);
+  }
+  private markMazeTip(): void {
+    const sid = this.stageId;
+    if (!sid || (this.prefs.mazeTipSeen ?? []).includes(sid)) return;
+    this.prefs.mazeTipSeen = [...(this.prefs.mazeTipSeen ?? []), sid];
+    this.savePrefs();
+    this.hudKey = '';
+  }
+
   private startCombat(): void {
     if (!this.game || this.view?.phase !== 'prep') return;
     const res = this.game.execute({ kind: 'startCombat', commandId: newId() });
     if (!res.ok) { this.toast(`시작 불가: ${R(res.reason)}`); return; }
     this.mulOpen = false;
     this.mulSel = null;
+    if (this.mazeTipOn()) this.markMazeTip(); // 첫 준비에서 봤으면 그 스테이지는 끝(다시 안 띄움)
     this.simSec = 0; this.lastShot.clear(); this.notice = ''; // 전투 시작: 화면 시계·사격 위치·준비 중 설명 정리
     this.clearSel();
     this.userPaused = false;
@@ -1076,6 +1090,7 @@ export class GameApp {
       if (why) selBox.append(h('div', { cls: `why ${why[1] ? 'ok' : 'bad'}`, textContent: why[0] }));
     } else {
       selBox.append(h('div', { cls: 'hint', textContent: prep ? '① 카드 탭 → ② 칸 탭 → ③ 확정' : '전투 중에는 건설할 수 없습니다.' }));
+      if (this.mazeTipOn()) selBox.append(h('div', { cls: 'mazetip' }, h('span', { textContent: '💡 방벽으로 길을 늘리면 탑이 더 오래 쏴요' }), h('button', { cls: 'small', textContent: '✕', title: '닫기', ariaLabel: '안내 닫기', onclick: () => this.markMazeTip() })));
       if (this.notice) selBox.append(h('div', { textContent: this.notice }));
       if (this.mulOffered()) selBox.append(h('button', { cls: 'small mulbtn', textContent: `첫 손패 교체 (최대 ${MUL_LIMIT}장)`, onclick: () => this.startMulligan() }));
     }
