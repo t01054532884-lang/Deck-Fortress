@@ -1,0 +1,14 @@
+{
+  "_doc": "M2 경제 수치(docs/plan/M2-상점-강화-토스-명세.md §1.1). 1-F2는 gold만 쓴다. 팩·낱장·조각·강화는 1-E1에서 더한다.",
+  "gold": {
+    "firstClear": 100,
+    "firstClearBoss": 300,
+    "retryWin": 20,
+    "retryWinDailyLimit": 10,
+    "starTwo": 20,
+    "starThree": 40,
+    "bossStarMultiplier": 2,
+    "adGold": 40,
+    "adGoldDailyLimit": 5
+  }
+}

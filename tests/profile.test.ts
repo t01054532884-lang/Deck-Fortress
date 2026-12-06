@@ -13,7 +13,7 @@ describe('1-C 프로필', () => {
     expect(p.decks.map((d) => d.name)).toEqual(['덱 1', '덱 2', '덱 3']);
     expect(p.decks[0]!.cards.reduce((a, e) => a + e.count, 0)).toBe(10);
     expect(p.decks[1]!.cards).toEqual([]);
-    expect(p).toMatchObject({ activeDeck: 0, deckSlots: 10, stages: {}, tutorialDone: false, schemaVersion: 1 });
+    expect(p).toMatchObject({ activeDeck: 0, deckSlots: 10, stages: {}, tutorialDone: false, schemaVersion: 2 });
     expect(S.checkDeck(p, p.decks[0]!.cards).canStart).toBe(true);
   });
   it('직렬화 → 읽기 왕복', () => {
