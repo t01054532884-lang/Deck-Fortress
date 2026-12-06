@@ -12,6 +12,7 @@ import { renderRegionMap } from './m1/regionMap';
 import { renderDeckEdit } from './m1/deckEdit';
 import { renderCollection } from './m1/collection';
 import { renderStageResult } from './m1/stageResult';
+import { renderPickReward } from './m2/pickReward';
 
 const SAVE_KEY = 'run';
 /** 진행 중인 판이 지역 스테이지면 그 id(없으면 G1 테스트 판). 체크포인트 복원 때 스테이지 콘텐츠로 되살린다. */
@@ -26,6 +27,8 @@ export const VERSION = `0.0.6-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.me
 let cmdSeq = 0;
 const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const R = (code: string | undefined) => (code ? reasonText(code) : '');
+/** 입구 2개 맵에서 길이 끊기는 입구(1팀 blockedSpawn, 0부터) → ' — 입구 2 길이 끊겨요' */
+const blockedText = (b: readonly number[] | undefined) => (b?.length ? `입구 ${b.map((i) => i + 1).join('·')} 길이 막혀요` : '');
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -61,6 +64,8 @@ export class GameApp {
   private m1: HTMLElement | null = null;
   /** 지금 판의 스테이지 id(G1 테스트 판이면 null) */
   private stageId: string | null = null;
+  /** 지역 지도에서 보고 있는 지역(탭). null = 열린 지역 중 마지막 */
+  private regionIdx: number | null = null;
   /** 결과를 프로필에 한 번만 반영하기 위한 표시 */
   private stageDone = false;
   /** 공성 망치 첫 경고 안내(판마다 한 번) */
@@ -561,7 +566,7 @@ export class GameApp {
       ...(this.cand && needsCell(this.sel.cardId) ? { cell: this.cand, rotation: this.rot } : {}),
       ...(this.handTarget ? { targetCardInstanceId: this.handTarget } : {}),
     });
-    if (!res.ok) { this.toast(`사용 실패: ${R(res.reason)}`); this.updateGhost(); return; }
+    if (!res.ok) { this.toast(`사용 실패: ${blockedText(res.blockedSpawn) || R(res.reason)}`); this.updateGhost(); return; }
     this.mulOpen = false; // 다른 명령 뒤에는 교체 불가(R-04)
     // 성공 이벤트를 받은 뒤에만 설치 연출(이벤트 이름에 의존하지 않고 결과 view의 새 건물로 판단)
     const before = new Set(this.view?.structures.map((s) => s.entityId));
@@ -894,9 +899,8 @@ export class GameApp {
     const nSpawns = spawnsOf(v).length;
     if (prep && nSpawns > 1) {
       // 입구 2개: 입구별 한 줄(판 위 경로 색과 같은 점 + 번호)
-      const waveV = v.nextWave as { enemyId: string; count: number; spawn?: number }[];
       for (let i = 0; i < nSpawns; i++) {
-        const items = waveV.filter((n) => (n.spawn ?? 0) === i);
+        const items = v.nextWave.filter((n) => (n.spawn ?? 0) === i);
         const dot = h('span', { cls: 'spdot', textContent: String(i + 1) });
         dot.style.background = SPAWN_COLORS[i] ?? SPAWN_COLORS[0];
         const row = h('div', { cls: 'sprow' + (items.length ? '' : ' none') }, dot,
@@ -921,7 +925,7 @@ export class GameApp {
       let why: [string, boolean] | null = null;
       if (needsCell(this.sel.cardId)) {
         if (!this.cand) why = ['② 전장 칸을 탭하세요', true];
-        else if (this.ghost) why = this.ghost.valid ? ['✓ 설치 가능 — ③ 확정', true] : [`⊘ ${R(this.ghost.reason) || '설치 불가'}`, false];
+        else if (this.ghost) why = this.ghost.valid ? ['✓ 설치 가능 — ③ 확정', true] : [`⊘ ${blockedText(this.ghost.blockedSpawn) || R(this.ghost.reason) || '설치 불가'}`, false];
         if (this.cand && this.ghost && isDirectional(this.sel.cardId)) {
           const line = (this.ghost as { line?: Cell[] }).line ?? [];
           const onPath = line.filter((q) => v.path.some((p) => p[0] === q[0] && p[1] === q[1])).length;
@@ -1052,7 +1056,13 @@ export class GameApp {
   private async showRegion(focus?: string): Promise<void> {
     const p = await this.loadProfile();
     if (!p) return;
-    const region = storyService.listRegions(p)[0];
+    const regions = storyService.listRegions(p);
+    // 보여 줄 지역: focus 스테이지가 있는 지역 → 고른 탭 → 열린 지역 중 마지막
+    const byFocus = focus ? regions.findIndex((r) => r.stages.some((s) => s.id === focus)) : -1;
+    const lastOpen = Math.max(0, regions.map((r) => r.stages[0]?.unlocked ?? false).lastIndexOf(true));
+    const ri = byFocus >= 0 ? byFocus : this.regionIdx !== null && regions[this.regionIdx] ? this.regionIdx : lastOpen;
+    this.regionIdx = ri;
+    const region = regions[ri];
     if (!region) { this.toast('지역 데이터가 없습니다'); return; }
     const idx = focus ? region.stages.findIndex((s) => s.id === focus) : -1;
     const el = renderRegionMap(region, p.deckSlots, {
@@ -1066,6 +1076,7 @@ export class GameApp {
       onDeck: () => void this.showDeckEdit(),
       onCollection: () => void this.showCollection(),
       onBack: () => { this.closeM1(); void this.showTitle(); },
+      onPick: (s) => { if (s.reward.pick) this.showPick({ stageId: s.id, stageName: s.name, ...s.reward.pick }, (ids) => void this.showDeckEdit(ids), () => void this.showRegion(s.id)); },
       dev: [
         { label: '개발: 다음 스테이지 ★3 클리어', run: () => {
           const s = region.stages.find((x) => x.unlocked && !x.cleared);
@@ -1073,14 +1084,24 @@ export class GameApp {
           const fake = { result: 'won', coreHp: 20, coreMaxHp: 20, totalLeaks: 0 } as unknown as ResultSummary;
           const c = storyService.completeStage(p, s.id, fake);
           // 전투 없이 결과만 반영하고 2-E 결과 화면을 띄운다(실제 기록이 바뀐다 — 개발 확인용)
-          void this.saveProfile(c.profile).then(() => this.mountM1(renderStageResult(c, { stageId: s.id, stageName: s.name, line: '개발 버튼으로 클리어(전투 없음)', detail: null }, {
+          void this.saveProfile(c.profile).then(() => this.showCompletion(c, s.id, s.name, '개발 버튼으로 클리어(전투 없음)', null, {
             onMap: () => void this.showRegion(c.unlocked[0] ?? s.id), onRetry: () => void this.startStage(s.id), onDeck: () => void this.showDeckEdit(),
             onAddToDeck: (ids) => void this.showDeckEdit(ids), onExportLog: () => this.toast('전투가 없어 로그가 없습니다'),
-          })));
+          }));
         } },
         { label: '개발: 진행 초기화', run: () => this.confirm('진행 기록(카드·별·덱)을 처음 상태로 되돌립니다.', '초기화', () => void this.saveProfile(storyService.newProfile()).then(() => this.showRegion())) },
       ],
-    }, idx >= 0 ? idx : undefined);
+    }, idx >= 0 ? idx : undefined, {
+      regions: regions.map((r) => ({ id: r.id, name: r.name, locked: !(r.stages[0]?.unlocked ?? false) })),
+      current: ri,
+      onSwitch: (i) => {
+        const r = regions[i];
+        if (!r || i === ri) return;
+        if (!(r.stages[0]?.unlocked ?? false)) { const prev = regions[i - 1]?.stages.at(-1); this.toast(prev ? `${prev.id} ${prev.name}을(를) 깨면 열려요` : '아직 잠겨 있어요'); return; }
+        this.regionIdx = i;
+        void this.showRegion();
+      },
+    });
     this.mountM1(el);
   }
 
@@ -1147,12 +1168,42 @@ export class GameApp {
     document.querySelectorAll('.toast').forEach((t) => t.remove());
     const st = storyService.listRegions(done.profile).flatMap((r) => r.stages).find((x) => x.id === sid);
     const leave = () => { this.game = null; this.view = null; };
-    this.mountM1(renderStageResult(done, { stageId: sid, stageName: st?.name ?? '', line: msg, detail: this.resultDetail() }, {
+    this.showCompletion(done, sid, st?.name ?? '', msg, this.resultDetail(), {
       onMap: () => { leave(); void this.showRegion(done.unlocked[0] ?? sid); },
       onRetry: () => void this.startStage(sid),
       onDeck: () => { leave(); void this.showDeckEdit(); },
       onAddToDeck: (ids) => { leave(); void this.showDeckEdit(ids); },
       onExportLog: () => this.exportLog(),
+    });
+  }
+
+  /** 결과 화면. 첫 클리어 고르기 보상(2-9)이 있으면 먼저 고르기 화면 → 고른 카드를 보상에 넣어 결과 화면 */
+  private showCompletion(c: StageCompletion, sid: string, name: string, line: string, detail: HTMLElement | null, act: Parameters<typeof renderStageResult>[2]): void {
+    const result = (cc: StageCompletion) => this.mountM1(renderStageResult(cc, { stageId: sid, stageName: name, line, detail }, act));
+    if (!c.pick) { result(c); return; }
+    const pick = c.pick;
+    this.showPick({ stageId: sid, stageName: name, count: pick.count, cards: pick.cards }, (ids) => {
+      const got = pick.cards.filter((x) => ids.includes(x.cardId)).map((x) => ({ cardId: x.cardId, name: x.name, count: 1 }));
+      result({ ...c, rewardCards: [...c.rewardCards, ...got] });
+    }, () => result(c));
+  }
+
+  /** 2-C2 고르기 화면: 고르면 choosePick → 프로필 저장 → after(ids). 나중에 → later(고르기 대기로 남음) */
+  private showPick(info: { stageId: string; stageName: string; count: number; cards: { cardId: string; name: string }[] }, after: (ids: string[]) => void, later: () => void): void {
+    this.mountM1(renderPickReward(info, {
+      onChosen: (ids) => void (async () => {
+        const p = await this.loadProfile();
+        if (!p) return;
+        try {
+          const np = storyService.choosePick!(p, info.stageId, ids);
+          await this.saveProfile(np);
+          after(ids);
+        } catch (e) {
+          this.toast(`고르지 못했어요: ${(e as Error).message}`);
+          later();
+        }
+      })(),
+      onLater: () => { this.toast('지도에서 이 스테이지를 누르면 다시 고를 수 있어요'); later(); },
     }));
   }
 
