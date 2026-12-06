@@ -206,3 +206,58 @@ button.on { outline: 2px solid var(--gold); }
   .tutpop { font-size: .8em; padding: 5px 8px; max-width: 100%; }
   .dialog { min-width: 0; width: calc(100vw - 24px); }
 }
+
+/* ───────── M1 화면(지도·덱 편집·컬렉션·결과) — 가로 844×390 기준, 칸·버튼 44px 이상 ───────── */
+.m1screen { position: fixed; inset: 0; z-index: 8; background: var(--bg); display: flex; flex-direction: column;
+  padding: calc(6px + var(--sat)) calc(10px + var(--sar)) calc(6px + var(--sab)) calc(10px + var(--sal)); gap: 6px; }
+.m1top { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-right: var(--toss-nav-w); }
+.m1top button { min-height: 44px; padding: 0 12px; }
+.m1top .m1back { padding: 0 10px; }
+.m1title { font-size: 1.05em; white-space: nowrap; }
+.m1stat { color: var(--muted); font-size: .9em; white-space: nowrap; }
+.m1grow { flex: 1; }
+.rbody { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.rmap { position: relative; flex: 1; min-width: 0; border-radius: 12px; border: 1px solid var(--line);
+  background: radial-gradient(circle at 20% 80%, #2f4a2c, transparent 55%), radial-gradient(circle at 85% 30%, #3a3f2a, transparent 50%), #22301f; overflow: hidden; }
+.rpath { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rpath .seg { stroke: #d9b45a; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 2 7; }
+.rpath .seg.locked { stroke: #59606b; }
+.rnode { position: absolute; transform: translate(-50%, -50%); width: 52px; height: 52px; min-width: 0; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; border: 3px solid #d9b45a; background: #2b3442; font-weight: 700; z-index: 1; }
+.rnode.boss { width: 64px; height: 64px; border-color: #ff6b5a; background: #3b2626; }
+.rnode.cleared { background: #1f5a37; border-color: var(--ok); }
+.rnode.locked { background: #262a31; border-color: #4a515c; color: #6d7580; }
+.rnode.picked { outline: 3px solid var(--gold); outline-offset: 3px; }
+.rnode .rnum { font-size: .9em; }
+.rnode .rlock { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; fill: #8a929c; stroke: #8a929c; background: #1b1f26; border-radius: 50%; padding: 2px; }
+.rstar { position: absolute; transform: translate(-50%, 24px); font-size: .8em; color: var(--gold); letter-spacing: 1px; pointer-events: none; text-shadow: 0 1px 2px #000; }
+.rinfo { width: 300px; flex-shrink: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+.rhead { display: flex; align-items: center; gap: 8px; font-size: 1.05em; }
+.badge { font-size: .75em; padding: 2px 8px; border-radius: 999px; background: var(--panel2); }
+.badge.boss { background: #6b2a24; color: #ffd2c9; }
+.rrow { display: flex; justify-content: space-between; color: var(--muted); font-size: .9em; }
+.rbest { color: var(--gold); }
+.renemies { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: .8em; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); }
+.chip.new { border-color: var(--gold); color: var(--gold); }
+.chip.boss { border-color: #ff6b5a; color: #ffb3a8; }
+.rmini { width: 144px; height: 96px; align-self: center; border-radius: 6px; image-rendering: pixelated; }
+.rreward { display: flex; flex-direction: column; font-size: .85em; color: var(--muted); }
+.rreward b { color: var(--text); font-size: 1.05em; }
+.rreward b.got { color: var(--muted); }
+.rgo { min-height: 48px; margin-top: auto; }
+.rdev { display: flex; gap: 4px; flex-wrap: wrap; }
+.rdev button { min-height: 36px; font-size: .75em; padding: 0 8px; opacity: .8; }
+/* 세로(아직 방향 미확정): 정보 패널을 아래로 */
+@media (orientation: portrait) {
+  .rbody { flex-direction: column; }
+  .rinfo { width: auto; max-height: 48%; }
+  .m1stat { display: none; }
+}
+/* 낮은 가로 화면(아이폰 가로 390 높이): 글자·여백 줄이기 */
+@media (max-height: 430px) and (orientation: landscape) {
+  .m1screen { font-size: 14px; }
+  .rinfo { width: 270px; gap: 4px; padding: 8px 10px; }
+  .rmini { width: 120px; height: 80px; }
+}
