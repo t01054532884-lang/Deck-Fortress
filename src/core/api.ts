@@ -33,7 +33,9 @@ export interface PlacementPreview {
   valid: boolean;
   reason?: string;
   cells: Cell[];
-  path: Cell[]; // 설치 후 예상 경로
+  path: Cell[]; // 설치 후 예상 경로(입구 1)
+  /** 입구별 설치 후 예상 경로(입구 2개 맵에서만 있음) */
+  paths?: Cell[][];
   range?: number;
   /** 관통탑: 이 회전 방향으로 공격하는 칸(0=+x 오른쪽, 90=+y 아래, 180=−x 왼쪽, 270=−y 위). 보드 안 칸만 */
   line?: Cell[];
@@ -52,7 +54,8 @@ export interface GameView {
   coreMaxHp: number;
   supply: number;
   /** obstacles: 장애물 칸(바위 — 건설 불가·통행 불가). 장애물 없는 맵은 빈 배열 */
-  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles?: Cell[] };
+  /** spawns: 입구 목록(M2 입구 2개 맵). spawn = spawns[0] */
+  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles?: Cell[]; spawns?: Cell[] };
   /**
    * rotation: 관통탑 방향(0=오른쪽 90=아래 180=왼쪽 270=위)·ㄴ자 회전. passable: 덫(적이 지나감).
    * buffs: 인접 효과(공격탑만, 준비 단계에서도 계산). 같은 name은 하나만.
@@ -64,10 +67,13 @@ export interface GameView {
    */
   enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number }[];
   path: Cell[];
+  /** 입구별 경로(입구 2개 맵에서만 있음). path = paths[0] */
+  paths?: Cell[][];
   /** drawCount: 재정비 카드일 때 지금 쓰면 뽑게 될 장수(R-06). 1이면 UI가 확인 창을 띄운다. */
   hand: { instanceId: string; cardId: string; playable: boolean; reason?: string; drawCount?: number }[];
   pileCounts: { draw: number; discard: number; pending: number };
-  nextWave: { enemyId: string; count: number }[];
+  /** spawn: 나오는 입구 번호(입구 2개 맵에서만 있음) */
+  nextWave: { enemyId: string; count: number; spawn?: number }[];
   canUndo: boolean;
   /** 첫 플레이 안내(기획서 13장). 안내를 켜고 시작한 게임에서 진행 중일 때만 있음. */
   tutorial?: TutorialView;
@@ -211,7 +217,7 @@ export interface StageInfo {
   /** 보스가 나오는 스테이지 */
   boss: boolean;
   /** 맵(지도·스테이지 정보 미리보기용) */
-  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles: Cell[] };
+  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles: Cell[]; spawns: Cell[] };
   /** 웨이브별 묶음(등장 순). 예: [[{enemyId:'E03',count:4},{enemyId:'E01',count:12}], …] */
   waveGroups: { enemyId: string; count: number }[][];
 }

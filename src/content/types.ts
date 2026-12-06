@@ -93,6 +93,8 @@ export interface WaveGroup {
   count: number;
   interval: number; // 그룹 안 개체 간격(초)
   intervalTicks: number;
+  /** 나오는 입구 번호(0부터). 입구 1개 맵은 0 */
+  spawn: number;
 }
 
 export interface WaveDef {
@@ -107,7 +109,10 @@ export interface WaveDef {
 export interface BoardDef {
   width: number;
   height: number;
+  /** 첫 입구(= spawns[0], 하위 호환) */
   spawn: Cell;
+  /** 입구 목록(1~2개). M2 입구 2개 맵 */
+  spawns: Cell[];
   core: Cell;
   obstacles: Cell[];
   neighborOrder: Cell[];

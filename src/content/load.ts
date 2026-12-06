@@ -107,6 +107,7 @@ export function loadContent(raw: RawContent): Content {
     width: isInt(m.width) ? m.width : (err('map-prototype: width'), 0),
     height: isInt(m.height) ? m.height : (err('map-prototype: height'), 0),
     spawn: (isCell(spawns[0]) ? spawns[0] : [0, 0]) as Cell,
+    spawns: [(isCell(spawns[0]) ? spawns[0] : [0, 0]) as Cell],
     core: isCell(m.core) ? m.core : (err('map-prototype: core'), [0, 0] as Cell),
     obstacles: Array.isArray(m.obstacles) ? (m.obstacles.filter(isCell) as Cell[]) : [],
     neighborOrder: order.filter(isCell) as Cell[],
@@ -129,20 +130,25 @@ export function loadContent(raw: RawContent): Content {
     const where = `${label} ${rm.id}`;
     const sp = Array.isArray(rm.spawns) ? rm.spawns : [];
     if (!isInt(rm.width) || !isInt(rm.height) || rm.width <= 0 || rm.height <= 0) { err(`${where}: width/height`); return null; }
-    if (sp.length !== 1 || !isCell(sp[0])) { err(`${where}: 입구는 1개만 지원`); return null; }
+    if (sp.length < 1 || sp.length > 2 || !sp.every(isCell)) { err(`${where}: 입구는 1~2개`); return null; }
     if (!isCell(rm.core)) { err(`${where}: core`); return null; }
     const obs = Array.isArray(rm.obstacles) ? rm.obstacles : [];
     if (!obs.every(isCell)) err(`${where}: obstacles 형식`);
-    const bd: BoardDef = { width: rm.width, height: rm.height, spawn: sp[0] as Cell, core: rm.core, obstacles: obs.filter(isCell) as Cell[], neighborOrder: order.filter(isCell) as Cell[] };
+    const bd: BoardDef = { width: rm.width, height: rm.height, spawn: sp[0] as Cell, spawns: sp as Cell[], core: rm.core, obstacles: obs.filter(isCell) as Cell[], neighborOrder: order.filter(isCell) as Cell[] };
     const inB = (c: Cell) => c[0] >= 0 && c[1] >= 0 && c[0] < bd.width && c[1] < bd.height;
     let ok = true;
-    if (!inB(bd.spawn)) { err(`${where}: 입구가 보드 밖`); ok = false; }
+    for (const s of bd.spawns) if (!inB(s)) { err(`${where}: 입구 ${s} 보드 밖`); ok = false; }
+    if (bd.spawns.length === 2 && bd.spawns[0]![0] === bd.spawns[1]![0] && bd.spawns[0]![1] === bd.spawns[1]![1]) { err(`${where}: 두 입구가 같은 칸`); ok = false; }
+    for (const s of bd.spawns) if (s[0] === bd.core[0] && s[1] === bd.core[1]) { err(`${where}: 입구와 기지가 같은 칸`); ok = false; }
     if (!inB(bd.core)) { err(`${where}: 기지가 보드 밖`); ok = false; }
     for (const o of bd.obstacles) {
       if (!inB(o)) { err(`${where}: 장애물 ${o} 보드 밖`); ok = false; }
-      if ((o[0] === bd.spawn[0] && o[1] === bd.spawn[1]) || (o[0] === bd.core[0] && o[1] === bd.core[1])) { err(`${where}: 장애물 ${o}이 입구/기지 위`); ok = false; }
+      if (bd.spawns.some((s) => o[0] === s[0] && o[1] === s[1]) || (o[0] === bd.core[0] && o[1] === bd.core[1])) { err(`${where}: 장애물 ${o}이 입구/기지 위`); ok = false; }
     }
-    if (ok && bd.neighborOrder.length === 4 && distAt(bd, distanceField(bd, makeBlocked(bd, [])), bd.spawn) === UNREACHABLE) err(`${where}: 입구에서 기지까지 길이 없음`);
+    if (ok && bd.neighborOrder.length === 4) {
+      const df = distanceField(bd, makeBlocked(bd, []));
+      bd.spawns.forEach((s, i) => { if (distAt(bd, df, s) === UNREACHABLE) err(`${where}: 입구 ${i + 1}에서 기지까지 길이 없음`); });
+    }
     return { id: rm.id, name: typeof rm.name === 'string' ? rm.name : rm.id, board: bd };
   };
   const maps = new Map<string, MapDef>();
@@ -299,7 +305,7 @@ export function loadContent(raw: RawContent): Content {
 
   // ── waves ──
   /** 웨이브 목록 검증. numbered = waves.json처럼 wave 번호·supplyIncome이 있는 형식, 아니면 순서대로 번호·보급은 공식 값 */
-  const parseWaves = (list: unknown, label: string, allowed: readonly string[], numbered: boolean): WaveDef[] => {
+  const parseWaves = (list: unknown, label: string, allowed: readonly string[], numbered: boolean, spawnCount = 1): WaveDef[] => {
     const out: WaveDef[] = [];
     if (!Array.isArray(list)) { err(`${label}: 배열 아님`); return out; }
     for (const [i, w] of list.entries()) {
@@ -309,10 +315,16 @@ export function loadContent(raw: RawContent): Content {
       if (n !== i + 1) err(`${where}: 웨이브 번호는 1부터 연속이어야 함(위치 ${i + 1})`);
       const groups: WaveGroup[] = [];
       for (const g of Array.isArray(w.groups) ? w.groups : []) {
-        if (!Array.isArray(g) || typeof g[0] !== 'string' || !isInt(g[1]) || g[1] <= 0 || !isNum(g[2]) || g[2] < 0) { err(`${where}: 그룹 형식 [enemyId,count,interval] 오류`); continue; }
+        if (!Array.isArray(g) || typeof g[0] !== 'string' || !isInt(g[1]) || g[1] <= 0 || !isNum(g[2]) || g[2] < 0) { err(`${where}: 그룹 형식 [enemyId,count,interval(,spawn)] 오류`); continue; }
+        // 입구 2개 맵은 모든 묶음에 입구 번호 필수(M2 §9.2), 1개 맵은 생략 = 0
+        let spawnIdx = 0;
+        if (g[3] !== undefined) {
+          if (!isInt(g[3]) || g[3] < 0 || g[3] >= spawnCount) err(`${where}: 입구 번호 ${String(g[3])} 범위 밖(입구 ${spawnCount}개)`);
+          else spawnIdx = g[3];
+        } else if (spawnCount > 1) err(`${where}: 입구 2개 맵은 묶음마다 입구 번호가 필요`);
         if (!enemies.has(g[0])) err(`${where}: 없는 적 ${g[0]} 참조`);
         else if (!allowed.includes(g[0])) err(`${where}: 범위 밖 적 ${g[0]}`);
-        groups.push({ enemyId: g[0], count: g[1], interval: g[2], intervalTicks: toTicks(g[2], `${where}: 그룹 간격`) });
+        groups.push({ enemyId: g[0], count: g[1], interval: g[2], intervalTicks: toTicks(g[2], `${where}: 그룹 간격`), spawn: spawnIdx });
       }
       if (groups.length === 0) err(`${where}: 그룹 없음`);
       const sum = groups.reduce((s, g) => s + g.count, 0);
@@ -380,7 +392,7 @@ export function loadContent(raw: RawContent): Content {
     const md = typeof rs.mapId === 'string' ? maps.get(rs.mapId) : undefined;
     if (!md) { err(`${where}: 없는 맵 ${String(rs.mapId)}`); return null; }
     const deckRule = rs.deckRule === 'prototype' ? 'prototype' : rs.deckRule === 'story' ? 'story' : (err(`${where}: deckRule`), 'story' as const);
-    const sw = rs.waves === 'default' ? waves : parseWaves(rs.waves, `${where} waves`, stageEnemies, false);
+    const sw = rs.waves === 'default' ? waves : parseWaves(rs.waves, `${where} waves`, stageEnemies, false, md.board.spawns.length);
     const rewardCards: DeckEntry[] = [];
     const rr = isObj(rs.firstClearReward) ? rs.firstClearReward : {};
     for (const e of Array.isArray(rr.cards) ? rr.cards : []) {

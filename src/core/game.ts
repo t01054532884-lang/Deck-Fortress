@@ -8,7 +8,7 @@ import { TutorialController } from './tutorial';
 import { contentForEncounter } from './stage';
 import { cardIdOf, initialState, prepStart } from './deck';
 import { cardUsability, demolish, isPlaceable, mulligan, playCard, redrawDrawCount, type Applied } from './commands';
-import { checkPlacement, currentPath } from './placement';
+import { checkPlacement, currentPath, currentPaths } from './placement';
 import { pathFrom } from './grid';
 import { seedToState } from './prng';
 import { makeSave, parseSave, type CheckpointType, type DeckFortressSave } from './save';
@@ -87,7 +87,8 @@ export class DeckFortressGame implements Game {
     const s = this.s;
     const cs = this.combat;
     const wave = c.waves[s.wave - 1];
-    const upcoming = s.phase === 'prep' && wave ? wave.groups.map((g) => ({ enemyId: g.enemyId, count: g.count })) : [];
+    const multi = c.board.spawns.length > 1;
+    const upcoming = s.phase === 'prep' && wave ? wave.groups.map((g) => (multi ? { enemyId: g.enemyId, count: g.count, spawn: g.spawn } : { enemyId: g.enemyId, count: g.count })) : [];
     return {
       wave: s.wave,
       totalWaves: s.maxWave,
@@ -95,7 +96,7 @@ export class DeckFortressGame implements Game {
       coreHp: s.coreHp,
       coreMaxHp: s.coreMaxHp,
       supply: s.supply,
-      board: { width: c.board.width, height: c.board.height, spawn: c.board.spawn, core: c.board.core, obstacles: c.board.obstacles.map((o) => [o[0], o[1]] as Cell) },
+      board: { width: c.board.width, height: c.board.height, spawn: c.board.spawn, core: c.board.core, obstacles: c.board.obstacles.map((o) => [o[0], o[1]] as Cell), ...(multi ? { spawns: c.board.spawns.map((o) => [o[0], o[1]] as Cell) } : {}) },
       structures: this.structureViews(),
       enemies: (cs?.enemies ?? []).map((e) => {
         const [x, y] = enemyPos(e);
@@ -111,6 +112,7 @@ export class DeckFortressGame implements Game {
         return ev;
       }),
       path: cs ? pathFrom(c.board, cs.dist, c.board.spawn) : currentPath(c, s),
+      ...(multi ? { paths: cs ? c.board.spawns.map((sp) => pathFrom(c.board, cs.dist, sp)) : currentPaths(c, s) } : {}),
       hand: s.zones.hand.map((instanceId) => {
         const cardId = cardIdOf(s, instanceId)!;
         const reason = cardUsability(c, s, instanceId);
@@ -135,6 +137,13 @@ export class DeckFortressGame implements Game {
     }
     const check = checkPlacement(c, this.s, def, cell, rotation);
     const out: PlacementPreview = { valid: !blocked && check.ok, cells: check.cells, path: check.ok ? check.path : path };
+    if (c.board.spawns.length > 1) {
+      // 입구별 설치 후 경로(유효할 때만 계산 — 같은 거리장)
+      if (check.ok) {
+        const ghost = { entityId: '~preview', cardId: def.id, anchor: cell, rotation: check.rotation, cells: check.cells, level: 1, originalBuildCost: def.cost, placedWave: this.s.wave };
+        out.paths = currentPaths(c, { ...this.s, structures: [...this.s.structures, ghost] });
+      } else out.paths = currentPaths(c, this.s);
+    }
     const reason = blocked ?? (check.ok ? undefined : check.reason);
     if (reason) out.reason = reason;
     if (def.tower) out.range = def.tower.range;

@@ -145,7 +145,7 @@ export function createStoryService(content: Content): DeckFortressStoryService {
             reward: { cards: st.reward.cards.map((e) => ({ cardId: e.cardId, name: content.cards.get(e.cardId)!.name, count: e.count })) },
             unlocked: stageUnlocked(p, id), cleared: (rec?.clears ?? 0) > 0, bestStars: rec?.bestStars ?? 0, tutorial: st.tutorial,
             boss: enemies.some((e) => content.enemies.get(e)?.boss === true),
-            board: { width: st.board.width, height: st.board.height, spawn: st.board.spawn, core: st.board.core, obstacles: st.board.obstacles.map((c) => [c[0], c[1]] as Cell) },
+            board: { width: st.board.width, height: st.board.height, spawn: st.board.spawn, core: st.board.core, obstacles: st.board.obstacles.map((c) => [c[0], c[1]] as Cell), spawns: st.board.spawns.map((c) => [c[0], c[1]] as Cell) },
             waveGroups: st.waves.map((w) => w.groups.map((g) => ({ enemyId: g.enemyId, count: g.count }))),
           };
           if (st.reward.deckSlots !== undefined) info.reward.deckSlots = st.reward.deckSlots;

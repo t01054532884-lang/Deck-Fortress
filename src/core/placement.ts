@@ -20,6 +20,12 @@ export function currentPath(content: Content, s: DomainState): Cell[] {
   return pathFrom(content.board, currentDistance(content, s), content.board.spawn);
 }
 
+/** 입구별 경로(입구 1개 맵이면 [path]) */
+export function currentPaths(content: Content, s: DomainState): Cell[][] {
+  const d = currentDistance(content, s);
+  return content.board.spawns.map((sp) => pathFrom(content.board, d, sp));
+}
+
 export type PlacementCheck =
   | { ok: true; cells: Cell[]; rotation: Rotation; path: Cell[] }
   | { ok: false; reason: ReasonCode; cells: Cell[]; path: Cell[] };
@@ -36,7 +42,7 @@ export function checkPlacement(content: Content, s: DomainState, card: CardDef, 
   for (const c of cells) {
     let reason: ReasonCode | undefined;
     if (!inBoard(b, c[0], c[1])) reason = 'OUT_OF_BOUNDS';
-    else if (sameCell(c, b.spawn)) reason = 'ON_SPAWN';
+    else if (b.spawns.some((sp) => sameCell(c, sp))) reason = 'ON_SPAWN';
     else if (sameCell(c, b.core)) reason = 'ON_CORE';
     else if (obstacle[cellIndex(b, c[0], c[1])]) reason = 'OCCUPIED';
     else if (occupied[cellIndex(b, c[0], c[1])]) reason = 'OCCUPIED';
@@ -44,10 +50,11 @@ export function checkPlacement(content: Content, s: DomainState, card: CardDef, 
   }
   if (card.trap?.forbidAdjacentToSpawnCore) {
     const near = (a: Cell, t: Cell) => Math.abs(a[0] - t[0]) + Math.abs(a[1] - t[1]) === 1;
-    if (cells.some((c) => near(c, b.spawn) || near(c, b.core))) return { ok: false, reason: 'TRAP_NEAR_SPAWN_CORE', cells, path: [] };
+    if (cells.some((c) => b.spawns.some((sp) => near(c, sp)) || near(c, b.core))) return { ok: false, reason: 'TRAP_NEAR_SPAWN_CORE', cells, path: [] };
   }
   const newBlocking = card.kind === 'trap' ? [] : cells;
   const dist = distanceField(b, makeBlocked(b, [...blockingCells(content, s.structures), ...newBlocking]));
-  if (distAt(b, dist, b.spawn) === UNREACHABLE) return { ok: false, reason: 'BLOCKS_PATH', cells, path: [] };
+  // 입구 2개 맵은 두 입구 모두 기지까지 길이 있어야 한다(M2 §9.2)
+  if (b.spawns.some((sp) => distAt(b, dist, sp) === UNREACHABLE)) return { ok: false, reason: 'BLOCKS_PATH', cells, path: [] };
   return { ok: true, cells, rotation: rot, path: pathFrom(b, dist, b.spawn) };
 }

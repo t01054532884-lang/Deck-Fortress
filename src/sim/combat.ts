@@ -37,6 +37,8 @@ export interface EnemyRt {
   poisonSource?: string;
   /** 덫 entityId → 이 적에게 다시 피해를 줄 수 있는 틱 */
   trapReady?: Record<string, number>;
+  /** 나온 입구 번호(E07 반대편 소환용) */
+  spawnIndex?: number;
   /** E04 앞 방패 배율(진행 방향 앞쪽 탑의 피해에만) */
   frontShield?: number;
   /** E05 보스 패턴 상태 */
@@ -73,7 +75,7 @@ export type CombatOutcome = 'won' | 'defeat';
 export interface CombatState {
   tick: number;
   hz: number;
-  schedule: { tick: number; enemyId: string }[];
+  schedule: { tick: number; enemyId: string; spawn?: number }[];
   scheduleIdx: number;
   nextSpawnId: number;
   enemies: EnemyRt[];
@@ -108,19 +110,27 @@ export function applyDamage(e: { hp: number; armor: number }, raw: number, type:
 }
 
 /** 웨이브 스폰 예정표: 첫 스폰 firstSpawnDelay, 그룹 안 interval, 그룹 사이 groupGap(앞 그룹 마지막 스폰 기준). */
-export function buildSchedule(content: Content, wave: number): { tick: number; enemyId: string }[] {
+/**
+ * 웨이브 스폰 예정표. 입구마다 따로 줄을 선다(M2 §9.2): 같은 입구의 묶음은 차례대로(앞 묶음 마지막 스폰 + groupGap),
+ * 다른 입구의 줄은 웨이브 시작과 동시에. 입구 1개면 지금과 같다. 결과는 틱 → 입구 → 원래 순서로 정렬.
+ */
+export function buildSchedule(content: Content, wave: number): { tick: number; enemyId: string; spawn: number }[] {
   const w = content.waves[wave - 1];
   if (!w) throw new Error(`웨이브 ${wave} 데이터 없음`);
-  const out: { tick: number; enemyId: string }[] = [];
-  let t = content.balance.combat.firstSpawnDelayTicks;
-  w.groups.forEach((g, gi) => {
-    if (gi > 0) t += w.groupGapTicks;
+  const out: { tick: number; enemyId: string; spawn: number; ord: number }[] = [];
+  const cursor = new Map<number, number>(); // 입구 → 다음 묶음 시작 기준 틱(마지막 스폰 틱)
+  let ord = 0;
+  for (const g of w.groups) {
+    const last = cursor.get(g.spawn);
+    let t = last === undefined ? content.balance.combat.firstSpawnDelayTicks : last + w.groupGapTicks;
     for (let k = 0; k < g.count; k++) {
       if (k > 0) t += g.intervalTicks;
-      out.push({ tick: t, enemyId: g.enemyId });
+      out.push({ tick: t, enemyId: g.enemyId, spawn: g.spawn, ord: ord++ });
     }
-  });
-  return out;
+    cursor.set(g.spawn, t);
+  }
+  out.sort((a, b) => a.tick - b.tick || a.spawn - b.spawn || a.ord - b.ord);
+  return out.map(({ tick, enemyId, spawn }) => ({ tick, enemyId, spawn }));
 }
 
 export function createCombat(content: Content, s: DomainState): CombatState {
@@ -262,20 +272,24 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
   }
 }
 
-function spawnEnemy(content: Content, cs: CombatState, enemyId: string, cell: Cell, next: Cell, progress: number, events: DomainEvent[], summoned = false): void {
+function spawnEnemy(content: Content, cs: CombatState, enemyId: string, cell: Cell, next: Cell, progress: number, events: DomainEvent[], summoned = false, spawnIndex = 0): void {
   const def = content.enemies.get(enemyId)!;
   const e: EnemyRt = {
     spawnId: cs.nextSpawnId++, enemyId, hp: def.hp, maxHp: def.hp, speed: def.speed, armor: def.armor, leak: def.leak,
     slowMultiplier: def.slowMultiplier, cell: [cell[0], cell[1]], next: [next[0], next[1]], progress, slowAmount: 0, slowUntilTick: 0,
   };
   if (def.frontShield) e.frontShield = def.frontShield.damageMultiplier;
+  e.spawnIndex = spawnIndex;
   const ram = def.bossPatterns?.siegeRam;
   if (def.bossPatterns) {
     const first = cs.tick + (ram?.firstDelayTicks ?? 0);
     e.boss = { nextRamTick: ram ? first : Number.MAX_SAFE_INTEGER, warnTick: ram ? first - ram.warnTicks : Number.MAX_SAFE_INTEGER, summoned: false };
   }
   cs.enemies.push(e);
-  events.push(summoned ? { type: 'enemySpawned', spawnId: e.spawnId, enemyId, summoned: true } : { type: 'enemySpawned', spawnId: e.spawnId, enemyId });
+  const ev: DomainEvent = { type: 'enemySpawned', spawnId: e.spawnId, enemyId };
+  if (summoned) ev.summoned = true;
+  if (spawnIndex) ev.spawn = spawnIndex;
+  events.push(ev);
 }
 
 /** E05 공성 망치: 경고 틱에 보스 위치 반경 안 가장 가까운 공격탑(같으면 entityId 작은 것)을 고르고, 발동 틱에 멈춘다. */
@@ -327,9 +341,10 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
 
   // 1. 예정 스폰(웨이브 표 → 보스 소환 순)
   while (cs.scheduleIdx < cs.schedule.length && cs.schedule[cs.scheduleIdx]!.tick <= cs.tick) {
-    const { enemyId } = cs.schedule[cs.scheduleIdx++]!;
-    const spawn: Cell = [b.spawn[0], b.spawn[1]];
-    spawnEnemy(content, cs, enemyId, spawn, nextStep(b, cs.dist, spawn) ?? spawn, 0, events);
+    const { enemyId, spawn: si = 0 } = cs.schedule[cs.scheduleIdx++]!;
+    const sp = b.spawns[si] ?? b.spawn;
+    const spawn: Cell = [sp[0], sp[1]];
+    spawnEnemy(content, cs, enemyId, spawn, nextStep(b, cs.dist, spawn) ?? spawn, 0, events, false, si);
   }
   while (cs.summons.length && cs.summons[0]!.tick <= cs.tick) {
     const sm = cs.summons.shift()!;
