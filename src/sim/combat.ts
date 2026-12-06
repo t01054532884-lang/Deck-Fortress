@@ -104,13 +104,23 @@ function scaledStats(base: TowerStats, damageMul: number, intervalMul: number, r
 }
 
 /**
+ * L04 주기 단계: 전투 시작부터 periodTicks마다 처음 onTicks는 켜짐(1), 나머지는 냉각(2).
+ * tick은 처리하는 틱 번호(1부터). ticksLeft = 지금 단계가 끝날 때까지 남은 틱(이 틱 포함).
+ * statsNow와 뷰(pulse.on·secondsLeft)가 같은 계산을 쓴다.
+ */
+export function pulsePhaseAt(p: Pick<PulseEffect, 'periodTicks' | 'onTicks'>, tick: number): { on: boolean; ticksLeft: number } {
+  const pos = (tick - 1) % p.periodTicks;
+  return pos < p.onTicks ? { on: true, ticksLeft: p.onTicks - pos } : { on: false, ticksLeft: p.periodTicks - pos };
+}
+
+/**
  * 쏘는 틱의 수치. L04(켜짐 피해 ×, 냉각 간격 × — 냉각은 벌칙이라 상한과 무관)와 C11 과부하(이름 "과부하")는
  * 정적 피해 배율에 곱한 뒤 상한(M2 §9.1). 시간 버프가 없는 탑은 정적 수치 그대로(할당 없음).
  */
 function statsNow(content: Content, cs: CombatState, t: TowerRt): TowerStats {
   if (!t.pulse && t.overloadUntilTick === undefined) return t.stats;
   const p = t.pulse;
-  const phase = p ? ((cs.tick - 1) % p.periodTicks < p.onTicks ? 1 : 2) : 0;
+  const phase = p ? (pulsePhaseAt(p, cs.tick).on ? 1 : 2) : 0;
   const ov = t.overloadUntilTick !== undefined && cs.tick <= t.overloadUntilTick ? 3 : 0;
   const key = phase + ov;
   if (key === 0) return t.stats;
