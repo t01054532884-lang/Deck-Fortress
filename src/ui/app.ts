@@ -695,6 +695,7 @@ export class GameApp {
     if (!res.ok) { this.toast(`시작 불가: ${R(res.reason)}`); return; }
     this.mulOpen = false;
     this.mulSel = null;
+    this.simSec = 0; this.lastShot.clear(); this.notice = ''; // 전투 시작: 화면 시계·사격 위치·준비 중 설명 정리
     this.clearSel();
     this.userPaused = false;
     this.refresh();
@@ -846,6 +847,8 @@ export class GameApp {
         case 'combatStarted':
           this.simSec = 0;
           this.lastShot.clear();
+          this.notice = ''; // 준비 중 건물 설명이 전투 화면에 남지 않게
+          this.hudKey = '';
           break;
         case 'overloadSet': {
           const id = e.entityId as string;
