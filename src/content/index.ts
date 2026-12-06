@@ -12,6 +12,7 @@ import map from '../../docs/gdd/data/map-prototype.json';
 import maps from '../../docs/gdd/data/maps.json';
 import stages from '../../docs/gdd/data/stages.json';
 import starterTutorial from '../../docs/gdd/data/starter-deck-tutorial.json';
+import economy from '../../docs/gdd/data/economy.json';
 import { loadContent } from './load';
 import type { Content, RawContent } from './types';
 
@@ -21,7 +22,7 @@ export { checkDeck } from './deckRules';
 export { applyContentOverride, type ContentOverride } from './override';
 export type { DeckCheck, DeckIssue, DeckIssueCode, DeckSummary } from './deckRules';
 
-export const RAW_DEFAULT_CONTENT: RawContent = { cards, enemies, waves, balance, starterDeck, extraDecks: [starterDeckB, starterTestMaze, starterTestSlow, starterTestLink, starterTutorial], map, maps, stages };
+export const RAW_DEFAULT_CONTENT: RawContent = { cards, enemies, waves, balance, starterDeck, extraDecks: [starterDeckB, starterTestMaze, starterTestSlow, starterTestLink, starterTutorial], map, maps, stages, economy };
 
 let cached: Content | undefined;
 export function defaultContent(): Content {

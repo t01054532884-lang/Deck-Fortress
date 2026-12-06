@@ -202,6 +202,26 @@ export interface ProfileData {
   tutorialDone: boolean;
   /** 보스 고르기 보상 기록(스테이지 id → 고른 카드). chosen이 없으면 아직 안 고름. 1번만 */
   picks?: Record<string, { chosen?: string[] }>;
+  // ── 프로필 v2(M2, 상점 명세 §7.3). 코어가 만들거나 읽은 v2 프로필에는 늘 있다(타입만 선택) ──
+  /** 사용자 식별키 hash(토스, 없으면 생략) */
+  ownerKey?: string;
+  /** gems는 M4 자리(0 고정) */
+  wallet?: { gold: number; gems: number };
+  /** 조각 */
+  shards?: number;
+  /** 강화(1-E6에서 사용) */
+  enhance?: Record<string, { level: number; material: number }>;
+  /** 골드 팩 기록·천장·뽑기 난수 상태(1-E3에서 사용) */
+  pack?: { opened: number; pityHero: number; pityLegend: number; rng: number };
+  /** 하루 횟수(date = 앱이 넘긴 'YYYY-MM-DD', 바뀌면 0으로) */
+  daily?: { date: string; adGold: number; adPack: number; retryGold: number; singles: { cardId: string; bought: boolean }[] };
+  /** 별 골드를 받은 스테이지(★2·★3 각 1번) */
+  starGold?: Record<string, { two?: boolean; three?: boolean }>;
+  /** m1GoldBackfill: M1 클리어분 골드 소급을 끝냄 */
+  flags?: { m1GoldBackfill: boolean };
+  /** M4 자리(빈 배열·false 고정) */
+  purchases?: unknown[];
+  adFree?: boolean;
 }
 
 export interface StageInfo {
@@ -273,7 +293,8 @@ export interface StoryService {
   /** 사용 중인 덱으로 스테이지 전투 시작. 잠긴 스테이지·규칙 위반 덱이면 오류 */
   newStageGame(seed: number, p: ProfileData, stageId: string): Game;
   /** 전투가 끝난 뒤(승리·패배) 결과 반영: 별·첫 클리어 보상·다음 스테이지 열기. 새 프로필을 저장할 것 */
-  completeStage(p: ProfileData, stageId: string, summary: ResultSummary): StageCompletion;
+  /** today: 앱이 넘기는 기기 날짜 'YYYY-MM-DD'(재도전 골드 하루 한도용). 없으면 재도전 골드 없음 */
+  completeStage(p: ProfileData, stageId: string, summary: ResultSummary, today?: string): StageCompletion;
   /** 고르기 보상 받기(1번만). 고를 게 없거나 이미 골랐거나 후보 밖이면 Error */
   choosePick?(p: ProfileData, stageId: string, cardIds: string[]): ProfileData;
 }
@@ -291,6 +312,8 @@ export interface StageCompletion {
   deckSlots: { before: number; after: number };
   /** 이번에 새로 열린 스테이지 id */
   unlocked: string[];
+  /** 이번 판 골드(첫 클리어·별·재도전). 프로필 wallet.gold에 이미 더해짐 */
+  gold?: { firstClear: number; stars: number; retry: number; total: number };
   /** 첫 클리어 고르기 보상: UI가 고르게 한 뒤 storyService.choosePick(profile, stageId, [cardId]) */
   pick?: { stageId: string; count: number; cards: { cardId: string; name: string }[] };
 }
