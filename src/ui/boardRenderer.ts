@@ -502,8 +502,8 @@ export class BoardRenderer {
     const c = this.ctx, s = this.cell;
     const a = 0.4 + 0.6 * Math.abs(Math.sin(now / 110));
     c.save();
-    c.fillStyle = `rgba(150,90,255,${0.18 * a})`; c.fillRect(cell[0] * s, cell[1] * s, s, s);
-    c.strokeStyle = `rgba(176,123,255,${a})`; c.lineWidth = 4; c.setLineDash([6, 4]); c.lineDashOffset = -now / 40;
+    c.fillStyle = `rgba(150,90,255,${0.35 * a})`; c.fillRect(cell[0] * s, cell[1] * s, s, s);
+    c.strokeStyle = `rgba(190,140,255,${a})`; c.lineWidth = 5; c.setLineDash([6, 4]); c.lineDashOffset = -now / 40;
     c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
     c.restore();
   }
