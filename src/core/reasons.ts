@@ -17,6 +17,8 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   TRAP_NEAR_SPAWN_CORE: '입구·기지 바로 옆에는 덫을 놓을 수 없습니다',
   TOWER_CAP: '공격 타워는 최대 20기입니다',
   SUPPORT_CAP: '지원 건물은 최대 6기입니다',
+  LIMIT_REACHED: '이 카드는 더 쓸 수 없습니다(사용 횟수 끝)',
+  NO_TARGET_TOWER: '대상이 될 공격탑이 없습니다',
   CORE_FULL_HP: '기지 체력이 가득 찼습니다',
   REDRAW_USED: '이번 웨이브에 이미 사용했습니다',
   REDRAW_NO_OTHER_CARD: '보낼 다른 카드가 없습니다',

@@ -72,5 +72,58 @@
         "intervalSeconds": 0.3
       }
     }
+  },
+  {
+    "id": "E06",
+    "name": "분열체",
+    "phase": "M2",
+    "hp": 60,
+    "speed": 1,
+    "armor": 0,
+    "leak": 1,
+    "slowMultiplier": 1,
+    "role": "죽으면 그 자리에서 작은 분열체 2마리로 나뉨. 지역 2-2 첫 등장",
+    "onDeathSpawn": {
+      "enemyId": "E06s",
+      "count": 2,
+      "intervalSeconds": 0.2
+    }
+  },
+  {
+    "id": "E06s",
+    "name": "작은 분열체",
+    "phase": "M2",
+    "hp": 15,
+    "speed": 1.4,
+    "armor": 0,
+    "leak": 1,
+    "slowMultiplier": 1,
+    "role": "분열체가 죽으면 나옴. 다시 나뉘지 않음"
+  },
+  {
+    "id": "E07",
+    "name": "균열 군주",
+    "phase": "M2",
+    "hp": 1600,
+    "speed": 0.55,
+    "armor": 2,
+    "leak": 20,
+    "slowMultiplier": 0.5,
+    "boss": true,
+    "role": "지역 2 보스. 균열 갑옷(주변 적 방어 +2)·반대편 균열(다른 입구에서 질주체)",
+    "bossPatterns": {
+      "aura": {
+        "radius": 1.5,
+        "armorBonus": 2
+      },
+      "oppositeSpawn": {
+        "firstDelaySeconds": 6,
+        "intervalSeconds": 12,
+        "enemyId": "E02",
+        "count": 3,
+        "gapSeconds": 0.3,
+        "warnSeconds": 2
+      }
+    }
   }
 ]

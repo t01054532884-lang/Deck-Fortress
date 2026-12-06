@@ -14,6 +14,8 @@ const gap = (k: string, n: number) => (k === 'a' ? (n > 12 ? 0.4 : 0.6) : k === 
 const notation = (s: string) => s.split('/').map((w) => ({ groups: w.split('+').map((t) => { const m = /^(\d*)([abcdB])$/.exec(t.trim())!; const n = m[1] ? Number(m[1]) : 1; return [ID[m[2]!]!, n, gap(m[2]!, n)]; }) }));
 const STAGE_WAVES: Record<string, unknown[]> = env.M1_WAVES ? Object.fromEntries(Object.entries(JSON.parse(env.M1_WAVES) as Record<string, string>).map(([k, v]) => [k, notation(v)])) : {};
 const TAG = env.M1_TAG ?? '';
+/** 추가 콘텐츠 덮어쓰기(예: '{"enemies":{"E05":{"hp":1400}}}') */
+const EXTRA = env.M1_OVERRIDE ? (JSON.parse(env.M1_OVERRIDE) as Record<string, unknown>) : undefined;
 
 describe.skipIf(!RUN)('M1 스테이지 밸런스', () => {
   it(`스테이지 ${STAGES.join(',')} seed ${SEEDS}`, async () => {
@@ -22,7 +24,7 @@ describe.skipIf(!RUN)('M1 스테이지 밸런스', () => {
     const out = env.M1_OUT ?? 'reports/m1';
     fs.mkdirSync(out, { recursive: true });
     for (const stage of STAGES) {
-      const r = runExperiment({ label: stage, stage, deckCards: M1_STAGE_DECKS[stage], seeds: SEEDS, bots: ['maze'], towersFirstUntilWave: OPENING, ...(Object.keys(STAGE_WAVES).length ? { override: { stageWaves: STAGE_WAVES } } : {}) });
+      const r = runExperiment({ label: stage, stage, deckCards: M1_STAGE_DECKS[stage], seeds: SEEDS, bots: ['maze'], towersFirstUntilWave: OPENING, ...(Object.keys(STAGE_WAVES).length || EXTRA ? { override: { ...(EXTRA ?? {}), stageWaves: STAGE_WAVES } } : {}) });
       fs.writeFileSync(`${out}/${stage}-${OPENING ? 'tower' : 'wall'}${TAG}.json`, JSON.stringify(r));
       const c = r.combos[0]!;
       console.log(stage + TAG, (c.winRate * 100).toFixed(1) + '%', 'HP' + (c.wonHpAvg ?? 0).toFixed(1), 'leaks[' + c.leaksPerWave.map((x) => x.toFixed(1)) + ']', 'loss[' + c.lossesPerWave + ']');

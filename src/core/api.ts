@@ -12,13 +12,15 @@ export type Phase = 'prep' | 'combat' | 'paused' | 'waveWon' | 'encounterWon' | 
 
 /** UI가 보내는 명령. commandId로 중복 적용을 막는다(기획서 8장). */
 export type Command =
-  | { kind: 'playCard'; commandId: string; cardInstanceId: string; cell?: Cell; rotation?: Rotation; targetCardInstanceId?: string }
+  /** targetEntityId: 대상 건물(C11 과부하 — 내 공격탑) */
+  | { kind: 'playCard'; commandId: string; cardInstanceId: string; cell?: Cell; rotation?: Rotation; targetCardInstanceId?: string; targetEntityId?: string }
   | { kind: 'demolish'; commandId: string; entityId: string }
   | { kind: 'undo'; commandId: string }
   | { kind: 'mulligan'; commandId: string; cardInstanceIds: string[] }
   | { kind: 'startCombat'; commandId: string };
 
-export type CommandResult = { ok: true; events: DomainEvent[] } | { ok: false; reason: string };
+/** blockedSpawn: BLOCKS_PATH 거절일 때 길이 끊기는 입구 번호(0부터, 입구 2개 맵에서만) */
+export type CommandResult = { ok: true; events: DomainEvent[] } | { ok: false; reason: string; blockedSpawn?: number[] };
 
 /** R-12 거절 사유 코드(CommandResult.reason / PlacementPreview.reason / hand[].reason 값). 한국어 문구는 core/reasons.ts REASON_TEXT. */
 export type RejectReason =
@@ -26,19 +28,23 @@ export type RejectReason =
   | 'OUT_OF_BOUNDS' | 'ON_SPAWN' | 'ON_CORE' | 'OCCUPIED' | 'BLOCKS_PATH' | 'TOWER_CAP' | 'CORE_FULL_HP'
   | 'REDRAW_USED' | 'REDRAW_NO_OTHER_CARD' | 'REDRAW_NOTHING_TO_DRAW' | 'MULLIGAN_KEEPS_LAST_ATTACK' | 'MULLIGAN_UNAVAILABLE'
   | 'USE_UNDO_INSTEAD' | 'NOTHING_TO_UNDO' | 'INVALID_TARGET' | 'NO_PATH_CORRUPT'
-  | 'TRAP_NEAR_SPAWN_CORE' | 'SUPPORT_CAP';
+  | 'TRAP_NEAR_SPAWN_CORE' | 'SUPPORT_CAP' | 'LIMIT_REACHED' | 'NO_TARGET_TOWER';
 
 /** 설치 미리보기(상태 변경 없음). */
 export interface PlacementPreview {
   valid: boolean;
   reason?: string;
   cells: Cell[];
-  path: Cell[]; // 설치 후 예상 경로
+  path: Cell[]; // 설치 후 예상 경로(입구 1)
+  /** 입구별 설치 후 예상 경로(입구 2개 맵에서만 있음) */
+  paths?: Cell[][];
   range?: number;
   /** 관통탑: 이 회전 방향으로 공격하는 칸(0=+x 오른쪽, 90=+y 아래, 180=−x 왼쪽, 270=−y 위). 보드 안 칸만 */
   line?: Cell[];
   /** 지원·보강 성벽: 놓으면 인접 효과를 새로 받거나 바뀌는 공격탑 entityId */
   buffTargets?: string[];
+  /** BLOCKS_PATH일 때 길이 끊기는 입구 번호(paths·nextWave[].spawn과 같은 0부터 번호, 입구 2개 맵에서만) */
+  blockedSpawn?: number[];
 }
 
 export interface DomainEvent { type: string; [k: string]: unknown }
@@ -52,22 +58,27 @@ export interface GameView {
   coreMaxHp: number;
   supply: number;
   /** obstacles: 장애물 칸(바위 — 건설 불가·통행 불가). 장애물 없는 맵은 빈 배열 */
-  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles?: Cell[] };
+  /** spawns: 입구 목록(M2 입구 2개 맵). spawn = spawns[0] */
+  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles?: Cell[]; spawns?: Cell[] };
   /**
    * rotation: 관통탑 방향(0=오른쪽 90=아래 180=왼쪽 270=위)·ㄴ자 회전. passable: 덫(적이 지나감).
    * buffs: 인접 효과(공격탑만, 준비 단계에서도 계산). 같은 name은 하나만.
    */
-  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval'; multiplier: number; label?: string; text?: string }[]; stunned?: boolean; warned?: boolean }[];
+  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval' | 'range'; multiplier: number; add?: number; label?: string; text?: string }[]; stunned?: boolean; warned?: boolean }[];
   /**
    * boss: 보스(화면 위 HP 막대). heading: 지금 이동 방향 단위 벡터(앞 방패 반원 방향).
    * frontShield: 앞 방패 배율(E04) — 진행 방향 앞쪽 탑에게 받는 피해 ×값.
+   * auraArmor: 균열 갑옷(E07 오라)으로 오른 방어(오른 적에게 작은 방패 아이콘).
    */
-  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number }[];
+  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number; auraArmor?: number }[];
   path: Cell[];
+  /** 입구별 경로(입구 2개 맵에서만 있음). path = paths[0] */
+  paths?: Cell[][];
   /** drawCount: 재정비 카드일 때 지금 쓰면 뽑게 될 장수(R-06). 1이면 UI가 확인 창을 띄운다. */
   hand: { instanceId: string; cardId: string; playable: boolean; reason?: string; drawCount?: number }[];
   pileCounts: { draw: number; discard: number; pending: number };
-  nextWave: { enemyId: string; count: number }[];
+  /** spawn: 나오는 입구 번호(입구 2개 맵에서만 있음) */
+  nextWave: { enemyId: string; count: number; spawn?: number }[];
   canUndo: boolean;
   /** 첫 플레이 안내(기획서 13장). 안내를 켜고 시작한 게임에서 진행 중일 때만 있음. */
   tutorial?: TutorialView;
@@ -189,6 +200,8 @@ export interface ProfileData {
   /** 스테이지 기록: 클리어 횟수·최고 별(0~3) */
   stages: Record<string, { clears: number; bestStars: number }>;
   tutorialDone: boolean;
+  /** 보스 고르기 보상 기록(스테이지 id → 고른 카드). chosen이 없으면 아직 안 고름. 1번만 */
+  picks?: Record<string, { chosen?: string[] }>;
 }
 
 export interface StageInfo {
@@ -202,7 +215,10 @@ export interface StageInfo {
   enemies: string[];
   /** 지역 안에서 이 스테이지에 처음 나오는 적 */
   newEnemies: string[];
-  reward: { cards: { cardId: string; name: string; count: number }[]; deckSlots?: number };
+  /** pick: 첫 클리어 때 cards 중 count장을 골라 받음(2-9 보스) */
+  reward: { cards: { cardId: string; name: string; count: number }[]; deckSlots?: number; pick?: { count: number; cards: { cardId: string; name: string }[] } };
+  /** 깼지만 고르기 보상을 아직 안 고름(true면 UI가 고르기 창을 다시 띄움) */
+  pickPending?: boolean;
   unlocked: boolean;
   cleared: boolean;
   bestStars: number;
@@ -211,7 +227,7 @@ export interface StageInfo {
   /** 보스가 나오는 스테이지 */
   boss: boolean;
   /** 맵(지도·스테이지 정보 미리보기용) */
-  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles: Cell[] };
+  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles: Cell[]; spawns: Cell[] };
   /** 웨이브별 묶음(등장 순). 예: [[{enemyId:'E03',count:4},{enemyId:'E01',count:12}], …] */
   waveGroups: { enemyId: string; count: number }[][];
 }
@@ -258,6 +274,8 @@ export interface StoryService {
   newStageGame(seed: number, p: ProfileData, stageId: string): Game;
   /** 전투가 끝난 뒤(승리·패배) 결과 반영: 별·첫 클리어 보상·다음 스테이지 열기. 새 프로필을 저장할 것 */
   completeStage(p: ProfileData, stageId: string, summary: ResultSummary): StageCompletion;
+  /** 고르기 보상 받기(1번만). 고를 게 없거나 이미 골랐거나 후보 밖이면 Error */
+  choosePick?(p: ProfileData, stageId: string, cardIds: string[]): ProfileData;
 }
 
 export interface StageCompletion {
@@ -273,4 +291,6 @@ export interface StageCompletion {
   deckSlots: { before: number; after: number };
   /** 이번에 새로 열린 스테이지 id */
   unlocked: string[];
+  /** 첫 클리어 고르기 보상: UI가 고르게 한 뒤 storyService.choosePick(profile, stageId, [cardId]) */
+  pick?: { stageId: string; count: number; cards: { cardId: string; name: string }[] };
 }

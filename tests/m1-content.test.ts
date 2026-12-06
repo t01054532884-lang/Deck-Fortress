@@ -6,10 +6,10 @@ import { content } from './helpers';
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe('1-A 스테이지·맵', () => {
-  it('지역 1 스테이지 9개, 맵 9개 + 기본 M01, 테스트 스테이지 G1', () => {
-    expect(content.regions.map((r) => [r.id, r.stageIds.length])).toEqual([['R1', 9]]);
+  it('지역 1·2 스테이지 9개씩, 맵 18개 + 기본 M01, 테스트 스테이지 G1', () => {
+    expect(content.regions.map((r) => [r.id, r.stageIds.length])).toEqual([['R1', 9], ['R2', 9]]);
     expect(content.regions[0]!.stageIds).toEqual(['1-1', '1-2', '1-3', '1-4', '1-5', '1-6', '1-7', '1-8', '1-9']);
-    expect(content.maps.size).toBe(10);
+    expect(content.maps.size).toBe(19);
     const g1 = content.stages.get('G1')!;
     expect(g1).toMatchObject({ regionId: null, mapId: 'M01', deckRule: 'prototype' });
     expect(g1.waves).toBe(content.waves); // 기존 8웨이브 그대로

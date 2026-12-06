@@ -2,25 +2,38 @@
 import type { Cell } from '../core/api';
 
 export type CardKind = 'construction' | 'tower' | 'tactic' | 'support' | 'trap';
-/** poison = 방어 무시 지속 피해(독탑) */
-export type DamageType = 'physical' | 'fire' | 'cold' | 'poison';
+/** poison = 방어 무시 지속 피해(독탑), lightning = 방어 무시 번개(번개탑), burn = 화상 지속 피해(용광로) */
+export type DamageType = 'physical' | 'fire' | 'cold' | 'poison' | 'lightning' | 'burn';
 
 /** 상하좌우 인접 효과. 같은 name은 겹치지 않고 가장 좋은 값 하나만. */
 export interface AdjacentEffect {
   name: string;
   /** 화면 표시 이름(예: 동력·보강·공명·연계). 없으면 name */
   label?: string;
-  stat: 'damage' | 'interval';
+  stat: 'damage' | 'interval' | 'range';
   /** 고정 배율(damage는 >1이 좋음, interval은 <1이 좋음) */
   multiplier?: number;
+  /** range: 더하는 값(칸). 같은 이름은 큰 값 하나, 다른 이름은 더함(상한 buffCaps.rangeAddMax) */
+  add?: number;
   /** 공명로: 인접 공격탑의 서로 다른 종류 수 → 배율 */
   byDistinctTowerKinds?: Record<number, number>;
-  /** 자기 효과 조건: differentAttackTower = 다른 종류 공격탑과 인접 */
-  condition?: 'differentAttackTower';
+  /**
+   * 자기 효과 조건: differentAttackTower = 다른 종류 공격탑과 인접,
+   * adjacentWalls = 상하좌우 방벽(종류 construction) minCount개 이상
+   */
+  condition?: 'differentAttackTower' | 'adjacentWalls';
+  minCount?: number;
+  /** 이 카드들에만 효과(용광로: 화염·박격) */
+  targetCardIds?: string[];
+  /** 용광로: 인접 targetCardIds 탑이 맞힌 적에 화상(지속 피해, 갱신형) */
+  burn?: { damagePerTick: number; tickTicks: number; durationTicks: number; targetCardIds: string[] };
 }
 
+/** L04: 반경 안 공격탑에 주기 효과(켜짐 피해 ×, 냉각 간격 ×) */
+export interface PulseEffect { name: string; label: string; radius: number; periodTicks: number; onTicks: number; damageMultiplier: number; offIntervalMultiplier: number }
+
 export interface TrapStats { damage: number; damageType: DamageType; hitCooldownTicks: number; forbidAdjacentToSpawnCore: boolean }
-export type ContentPhase = 'P0' | 'P1' | 'P2' | 'M1';
+export type ContentPhase = 'P0' | 'P1' | 'P2' | 'M1' | 'M2';
 
 export interface TowerStats {
   damage: number;
@@ -38,6 +51,8 @@ export interface TowerStats {
   slowTicks?: number;
   /** 관통탑: 설치 방향 직선 length칸·폭 width칸 안 모든 적 */
   line?: { length: number; width: number };
+  /** 번개탑: 맞힌 적에서 radius 안 다른 적 count마리에 damageRatio 연쇄(같은 피해 종류) */
+  chain?: { radius: number; count: number; damageRatio: number };
   /** 독탑: tickTicks마다 damagePerTick(방어 무시), durationTicks 동안. 재적중 시 갱신 */
   poison?: { damagePerTick: number; tickTicks: number; durationTicks: number };
 }
@@ -45,7 +60,13 @@ export interface TowerStats {
 export type TacticEffect =
   | { kind: 'repair'; heal: number }
   | { kind: 'redraw'; draw: number }
-  | { kind: 'unsupported' }; // P1 이후 전술(과부하·방어 개조)
+  /** C11: 내 공격탑 1기, 다음 전투 첫 durationTicks 동안 피해 ×(버프 이름 "과부하"), 같은 탑 웨이브당 1회 */
+  | { kind: 'overload'; damageMultiplier: number; durationTicks: number }
+  /** C12: 기지 최대 체력 +maxHpAdd, 현재 +hpAdd, 한 전투 perCombatLimit회 */
+  | { kind: 'coreModify'; maxHpAdd: number; hpAdd: number; perCombatLimit: number }
+  /** N06: 이번 준비 보급 +amount, 웨이브당 perWave회 */
+  | { kind: 'supply'; amount: number; perWave: number }
+  | { kind: 'unsupported' };
 
 export interface CardDef {
   id: string;
@@ -62,7 +83,9 @@ export interface CardDef {
   directional: boolean;
   tags: string[];
   adjacentEffect?: AdjacentEffect;
-  selfAdjacentEffect?: AdjacentEffect;
+  /** 자기 조건 효과(여러 개 가능, 연사탑·장궁탑·성벽 포대) */
+  selfAdjacentEffects: AdjacentEffect[];
+  pulseEffect?: PulseEffect;
   trap?: TrapStats;
   tower?: TowerStats;
   tactic?: TacticEffect;
@@ -85,7 +108,13 @@ export interface EnemyDef {
   bossPatterns?: {
     siegeRam?: { firstDelayTicks: number; intervalTicks: number; warnTicks: number; radius: number; stunTicks: number };
     summon?: { belowHpRatio: number; enemyId: string; count: number; intervalTicks: number };
+    /** E07 균열 갑옷: 반경 안 다른 적 방어 +armorBonus(겹쳐도 한 번) */
+    aura?: { radius: number; armorBonus: number };
+    /** E07 반대편 균열: 보스가 나온 입구가 아닌 입구에서 소환 */
+    oppositeSpawn?: { firstDelayTicks: number; intervalTicks: number; enemyId: string; count: number; gapTicks: number; warnTicks: number };
   };
+  /** E06 분열: 죽으면(누출 제외) 그 자리에서 count마리를 interval 간격으로 */
+  onDeathSpawn?: { enemyId: string; count: number; intervalTicks: number };
 }
 
 export interface WaveGroup {
@@ -93,6 +122,8 @@ export interface WaveGroup {
   count: number;
   interval: number; // 그룹 안 개체 간격(초)
   intervalTicks: number;
+  /** 나오는 입구 번호(0부터). 입구 1개 맵은 0 */
+  spawn: number;
 }
 
 export interface WaveDef {
@@ -107,7 +138,10 @@ export interface WaveDef {
 export interface BoardDef {
   width: number;
   height: number;
+  /** 첫 입구(= spawns[0], 하위 호환) */
   spawn: Cell;
+  /** 입구 목록(1~2개). M2 입구 2개 맵 */
+  spawns: Cell[];
   core: Cell;
   obstacles: Cell[];
   neighborOrder: Cell[];
@@ -133,11 +167,13 @@ export interface BalanceConfig {
   economy: { carryMax: number; totalCap: number; demolitionRefundRatio: number };
   construction: { attackTowerCap: number; supportCap: number };
   combat: { tickHz: number; firstSpawnDelay: number; firstSpawnDelayTicks: number; groupGapSeconds: number; slowStacks: boolean };
-  scope: { P0CardIds: string[]; P0EnemyIds: string[]; playtestCardIds: string[]; M1EnemyIds: string[] };
+  scope: { P0CardIds: string[]; P0EnemyIds: string[]; playtestCardIds: string[]; M1EnemyIds: string[]; M2EnemyIds: string[]; M2CardIds: string[] };
   /** M1 이야기 모드 덱 규칙(M1-착수-준비 §2) */
   storyDeck: { slotsStart: number; maxCopies: number; maxLegendary: number; legendaryRarity: string; exactSize: boolean; minAttackCards: number; minConstructionCards: number; maxTactics: number; savedDecks: number };
   /** 별 조건: ★2 = 기지 HP 비율 이상, ★3 = 누출 이하 */
   stars: { hpRatioForTwo: number; leaksForThree: number };
+  /** 버프 상한(M2 §9.1): 피해 배율 최대, 간격 배율 최소, 사거리 더하기 최대 */
+  buffCaps: { damageMultiplierMax: number; intervalMultiplierMin: number; rangeAddMax: number };
 }
 
 export interface DeckEntry {
@@ -170,7 +206,8 @@ export interface Content {
 
 export interface MapDef { id: string; name: string; board: BoardDef }
 
-export interface StageReward { cards: DeckEntry[]; deckSlots?: number }
+/** pick: 첫 클리어 때 cardIds 중 count장을 골라 받음(2-9 보스, 1번만) */
+export interface StageReward { cards: DeckEntry[]; deckSlots?: number; pick?: { cardIds: string[]; count: number } }
 
 export interface StageDef {
   id: string;

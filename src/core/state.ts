@@ -51,6 +51,12 @@ export interface DomainState {
   deckId?: string;
   /** 결과 요약용(없으면 빈 통계로 본다) */
   stats?: RunStats;
+  /** C11 과부하 예약: 그 웨이브 전투 첫 durationTicks 동안 피해 × */
+  overloads?: { entityId: string; wave: number; damageMultiplier: number; durationTicks: number }[];
+  /** C12 방어 개조 사용 횟수(한 전투 = 이 게임 전체) */
+  coreModifications?: number;
+  /** N06 비상 보급 이번 웨이브 사용 횟수 */
+  supplyGainUsedThisWave?: number;
 }
 
 export const cloneState = (s: DomainState): DomainState => JSON.parse(JSON.stringify(s)) as DomainState;

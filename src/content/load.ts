@@ -22,8 +22,8 @@ export class ContentError extends Error {
 const TEXT_ONLY_DEFAULTS = { repairHeal: 4, redrawDraw: 2, mortarImpactDelay: 0.4 } as const;
 
 const KIND_BY_TYPE: Record<string, CardKind> = { 건설: 'construction', 타워: 'tower', 전술: 'tactic', 지원: 'support', 덫: 'trap' };
-const PHASES: ContentPhase[] = ['P0', 'P1', 'P2', 'M1'];
-const DAMAGE_TYPES: DamageType[] = ['physical', 'fire', 'cold', 'poison'];
+const PHASES: ContentPhase[] = ['P0', 'P1', 'P2', 'M1', 'M2'];
+const DAMAGE_TYPES: DamageType[] = ['physical', 'fire', 'cold', 'poison', 'lightning', 'burn'];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -72,6 +72,8 @@ export function loadContent(raw: RawContent): Content {
       P0CardIds: strArr('scope.P0CardIds'), P0EnemyIds: strArr('scope.P0EnemyIds'),
       playtestCardIds: Array.isArray(get('scope.playtestCardIds')) ? strArr('scope.playtestCardIds') : [],
       M1EnemyIds: Array.isArray(get('scope.M1EnemyIds')) ? strArr('scope.M1EnemyIds') : [],
+      M2EnemyIds: Array.isArray(get('scope.M2EnemyIds')) ? strArr('scope.M2EnemyIds') : [],
+      M2CardIds: Array.isArray(get('scope.M2CardIds')) ? strArr('scope.M2CardIds') : [],
     },
     storyDeck: {
       slotsStart: num('storyDeck.slotsStart', true), maxCopies: num('storyDeck.maxCopies', true), maxLegendary: num('storyDeck.maxLegendary', true),
@@ -80,6 +82,7 @@ export function loadContent(raw: RawContent): Content {
       maxTactics: num('storyDeck.maxTactics', true), savedDecks: num('storyDeck.savedDecks', true),
     },
     stars: { hpRatioForTwo: num('stars.hpRatioForTwo'), leaksForThree: num('stars.leaksForThree', true) },
+    buffCaps: { damageMultiplierMax: num('buffCaps.damageMultiplierMax'), intervalMultiplierMin: num('buffCaps.intervalMultiplierMin'), rangeAddMax: num('buffCaps.rangeAddMax') },
   };
   if (balance.core.startHp > balance.core.maxHp) err('balance-config: core.startHp > maxHp');
   if (balance.combat.tickHz <= 0) err('balance-config: combat.tickHz ≤ 0');
@@ -107,6 +110,7 @@ export function loadContent(raw: RawContent): Content {
     width: isInt(m.width) ? m.width : (err('map-prototype: width'), 0),
     height: isInt(m.height) ? m.height : (err('map-prototype: height'), 0),
     spawn: (isCell(spawns[0]) ? spawns[0] : [0, 0]) as Cell,
+    spawns: [(isCell(spawns[0]) ? spawns[0] : [0, 0]) as Cell],
     core: isCell(m.core) ? m.core : (err('map-prototype: core'), [0, 0] as Cell),
     obstacles: Array.isArray(m.obstacles) ? (m.obstacles.filter(isCell) as Cell[]) : [],
     neighborOrder: order.filter(isCell) as Cell[],
@@ -129,20 +133,25 @@ export function loadContent(raw: RawContent): Content {
     const where = `${label} ${rm.id}`;
     const sp = Array.isArray(rm.spawns) ? rm.spawns : [];
     if (!isInt(rm.width) || !isInt(rm.height) || rm.width <= 0 || rm.height <= 0) { err(`${where}: width/height`); return null; }
-    if (sp.length !== 1 || !isCell(sp[0])) { err(`${where}: 입구는 1개만 지원`); return null; }
+    if (sp.length < 1 || sp.length > 2 || !sp.every(isCell)) { err(`${where}: 입구는 1~2개`); return null; }
     if (!isCell(rm.core)) { err(`${where}: core`); return null; }
     const obs = Array.isArray(rm.obstacles) ? rm.obstacles : [];
     if (!obs.every(isCell)) err(`${where}: obstacles 형식`);
-    const bd: BoardDef = { width: rm.width, height: rm.height, spawn: sp[0] as Cell, core: rm.core, obstacles: obs.filter(isCell) as Cell[], neighborOrder: order.filter(isCell) as Cell[] };
+    const bd: BoardDef = { width: rm.width, height: rm.height, spawn: sp[0] as Cell, spawns: sp as Cell[], core: rm.core, obstacles: obs.filter(isCell) as Cell[], neighborOrder: order.filter(isCell) as Cell[] };
     const inB = (c: Cell) => c[0] >= 0 && c[1] >= 0 && c[0] < bd.width && c[1] < bd.height;
     let ok = true;
-    if (!inB(bd.spawn)) { err(`${where}: 입구가 보드 밖`); ok = false; }
+    for (const s of bd.spawns) if (!inB(s)) { err(`${where}: 입구 ${s} 보드 밖`); ok = false; }
+    if (bd.spawns.length === 2 && bd.spawns[0]![0] === bd.spawns[1]![0] && bd.spawns[0]![1] === bd.spawns[1]![1]) { err(`${where}: 두 입구가 같은 칸`); ok = false; }
+    for (const s of bd.spawns) if (s[0] === bd.core[0] && s[1] === bd.core[1]) { err(`${where}: 입구와 기지가 같은 칸`); ok = false; }
     if (!inB(bd.core)) { err(`${where}: 기지가 보드 밖`); ok = false; }
     for (const o of bd.obstacles) {
       if (!inB(o)) { err(`${where}: 장애물 ${o} 보드 밖`); ok = false; }
-      if ((o[0] === bd.spawn[0] && o[1] === bd.spawn[1]) || (o[0] === bd.core[0] && o[1] === bd.core[1])) { err(`${where}: 장애물 ${o}이 입구/기지 위`); ok = false; }
+      if (bd.spawns.some((s) => o[0] === s[0] && o[1] === s[1]) || (o[0] === bd.core[0] && o[1] === bd.core[1])) { err(`${where}: 장애물 ${o}이 입구/기지 위`); ok = false; }
     }
-    if (ok && bd.neighborOrder.length === 4 && distAt(bd, distanceField(bd, makeBlocked(bd, [])), bd.spawn) === UNREACHABLE) err(`${where}: 입구에서 기지까지 길이 없음`);
+    if (ok && bd.neighborOrder.length === 4) {
+      const df = distanceField(bd, makeBlocked(bd, []));
+      bd.spawns.forEach((s, i) => { if (distAt(bd, df, s) === UNREACHABLE) err(`${where}: 입구 ${i + 1}에서 기지까지 길이 없음`); });
+    }
     return { id: rm.id, name: typeof rm.name === 'string' ? rm.name : rm.id, board: bd };
   };
   const maps = new Map<string, MapDef>();
@@ -174,12 +183,20 @@ export function loadContent(raw: RawContent): Content {
     const def: CardDef = {
       id: c.id, name: String(c.name ?? c.id), kind: kind ?? 'tactic', cost: isInt(c.cost) ? c.cost : 0, phase, footprint,
       rotatable: tags.includes('rotate'), directional: tags.includes('direction'), tags,
-      rarity: String(c.rarity ?? ''), effect: String(c.effect ?? ''),
+      rarity: String(c.rarity ?? ''), effect: String(c.effect ?? ''), selfAdjacentEffects: [],
     };
     const parseAdj = (raw: unknown, label: string): AdjacentEffect | undefined => {
       if (raw === undefined) return undefined;
-      if (!isObj(raw) || typeof raw.name !== 'string' || (raw.stat !== 'damage' && raw.stat !== 'interval')) { err(`${where}: ${label} 형식(name, stat=damage|interval)`); return undefined; }
+      if (!isObj(raw) || typeof raw.name !== 'string' || (raw.stat !== 'damage' && raw.stat !== 'interval' && raw.stat !== 'range')) { err(`${where}: ${label} 형식(name, stat=damage|interval|range)`); return undefined; }
       const eff: AdjacentEffect = { name: raw.name, stat: raw.stat };
+      if (isNum(raw.add)) eff.add = raw.add;
+      if (Array.isArray(raw.targetCardIds)) eff.targetCardIds = raw.targetCardIds.map(String);
+      if (isInt(raw.minCount)) eff.minCount = raw.minCount;
+      if (raw.burn !== undefined) {
+        const bn = raw.burn;
+        if (!isObj(bn) || !isNum(bn.damagePerTick) || !isNum(bn.tickSeconds) || !isNum(bn.durationSeconds)) err(`${where}: ${label}.burn 형식`);
+        else eff.burn = { damagePerTick: bn.damagePerTick, tickTicks: toTicks(bn.tickSeconds, `${where}: burn.tickSeconds`), durationTicks: toTicks(bn.durationSeconds, `${where}: burn.durationSeconds`), targetCardIds: Array.isArray(bn.targetCardIds) ? bn.targetCardIds.map(String) : [] };
+      }
       if (typeof raw.label === 'string') eff.label = raw.label;
       if (isNum(raw.multiplier) && raw.multiplier > 0) eff.multiplier = raw.multiplier;
       if (isObj(raw.byDistinctTowerKinds)) {
@@ -190,16 +207,24 @@ export function loadContent(raw: RawContent): Content {
         }
       }
       if (raw.condition !== undefined) {
-        if (raw.condition !== 'differentAttackTower') err(`${where}: ${label}.condition 알 수 없음`);
+        if (raw.condition !== 'differentAttackTower' && raw.condition !== 'adjacentWalls') err(`${where}: ${label}.condition 알 수 없음`);
         else eff.condition = raw.condition;
       }
-      if (eff.multiplier === undefined && eff.byDistinctTowerKinds === undefined) err(`${where}: ${label}에 multiplier 또는 byDistinctTowerKinds 필요`);
+      if (eff.stat === 'range' ? eff.add === undefined : eff.multiplier === undefined && eff.byDistinctTowerKinds === undefined) err(`${where}: ${label}에 ${eff.stat === 'range' ? 'add' : 'multiplier 또는 byDistinctTowerKinds'} 필요`);
       return eff;
     };
     const adj = parseAdj(c.adjacentEffect, 'adjacentEffect');
     if (adj) def.adjacentEffect = adj;
-    const selfAdj = parseAdj(c.selfAdjacentEffect, 'selfAdjacentEffect');
-    if (selfAdj) def.selfAdjacentEffect = selfAdj;
+    // 자기 조건 효과: 객체 하나 또는 배열(성벽 포대처럼 효과 여러 개)
+    for (const [i, raw] of (Array.isArray(c.selfAdjacentEffect) ? c.selfAdjacentEffect : c.selfAdjacentEffect === undefined ? [] : [c.selfAdjacentEffect]).entries()) {
+      const e = parseAdj(raw, `selfAdjacentEffect[${i}]`);
+      if (e) def.selfAdjacentEffects.push(e);
+    }
+    if (c.pulseEffect !== undefined) {
+      const pe = c.pulseEffect;
+      if (!isObj(pe) || typeof pe.name !== 'string' || !isNum(pe.radius) || !isNum(pe.periodSeconds) || !isNum(pe.onSeconds) || !isNum(pe.damageMultiplier) || !isNum(pe.offIntervalMultiplier)) err(`${where}: pulseEffect 형식`);
+      else def.pulseEffect = { name: pe.name, label: typeof pe.label === 'string' ? pe.label : pe.name, radius: pe.radius, periodTicks: toTicks(pe.periodSeconds, `${where}: pulseEffect.periodSeconds`), onTicks: toTicks(pe.onSeconds, `${where}: pulseEffect.onSeconds`), damageMultiplier: pe.damageMultiplier, offIntervalMultiplier: pe.offIntervalMultiplier };
+    }
     if (kind === 'trap') {
       const tr = c.trap;
       if (!isObj(tr) || !isNum(tr.damage) || !DAMAGE_TYPES.includes(tr.damageType as DamageType) || !isNum(tr.hitCooldownSeconds)) err(`${where}: trap(damage, damageType, hitCooldownSeconds) 필요`);
@@ -230,6 +255,11 @@ export function loadContent(raw: RawContent): Content {
           if (!isNum(p.damagePerTick) || !isNum(p.tickSeconds) || !isNum(p.durationSeconds)) err(`${where}: poison(damagePerTick, tickSeconds, durationSeconds) 필요`);
           else def.tower.poison = { damagePerTick: p.damagePerTick, tickTicks: toTicks(p.tickSeconds, `${where}: poison.tickSeconds`), durationTicks: toTicks(p.durationSeconds, `${where}: poison.durationSeconds`) };
         }
+        if (isObj(c.chain)) {
+          const ch = c.chain;
+          if (!isNum(ch.radius) || !isInt(ch.count) || !isNum(ch.damageRatio)) err(`${where}: chain(radius, count, damageRatio) 형식`);
+          else def.tower.chain = { radius: ch.radius, count: ch.count, damageRatio: ch.damageRatio };
+        }
         if (isNum(c.slow)) {
           def.tower.slow = c.slow;
           if (isNum(c.slowSeconds)) { def.tower.slowSeconds = c.slowSeconds; def.tower.slowTicks = toTicks(c.slowSeconds, `${where}: slowSeconds`); }
@@ -247,6 +277,18 @@ export function loadContent(raw: RawContent): Content {
         const draw = isInt(c.draw) ? c.draw : TEXT_ONLY_DEFAULTS.redrawDraw;
         if (!isInt(c.draw)) warnings.push(`${where}: draw 필드 없음 → 기획서 값 ${draw} 사용`);
         t = { kind: 'redraw', draw };
+      } else if (isObj(c.overload)) {
+        const o = c.overload;
+        if (!isNum(o.damageMultiplier) || !isNum(o.durationSeconds)) err(`${where}: overload 형식`);
+        else t = { kind: 'overload', damageMultiplier: o.damageMultiplier, durationTicks: toTicks(o.durationSeconds, `${where}: overload.durationSeconds`) };
+      } else if (isObj(c.coreModify)) {
+        const o = c.coreModify;
+        if (!isInt(o.maxHpAdd) || !isInt(o.hpAdd) || !isInt(o.perCombatLimit)) err(`${where}: coreModify 형식`);
+        else t = { kind: 'coreModify', maxHpAdd: o.maxHpAdd, hpAdd: o.hpAdd, perCombatLimit: o.perCombatLimit };
+      } else if (isObj(c.supplyGain)) {
+        const o = c.supplyGain;
+        if (!isInt(o.amount) || !isInt(o.perWave)) err(`${where}: supplyGain 형식`);
+        else t = { kind: 'supply', amount: o.amount, perWave: o.perWave };
       } else if (phase === 'P0') {
         err(`${where}: P0 전술인데 효과(heal/draw 태그)를 알 수 없음`);
       }
@@ -283,23 +325,39 @@ export function loadContent(raw: RawContent): Content {
         if (!isObj(r) || !isNum(r.firstDelaySeconds) || !isNum(r.intervalSeconds) || !isNum(r.warnSeconds) || !isNum(r.radius) || !isNum(r.stunSeconds)) err(`${where}: bossPatterns.siegeRam 형식`);
         else ed.bossPatterns.siegeRam = { firstDelayTicks: toTicks(r.firstDelaySeconds, `${where}: siegeRam.firstDelaySeconds`), intervalTicks: toTicks(r.intervalSeconds, `${where}: siegeRam.intervalSeconds`), warnTicks: toTicks(r.warnSeconds, `${where}: siegeRam.warnSeconds`), radius: r.radius, stunTicks: toTicks(r.stunSeconds, `${where}: siegeRam.stunSeconds`) };
       }
+      if (bp.aura !== undefined) {
+        const r = bp.aura;
+        if (!isObj(r) || !isNum(r.radius) || !isNum(r.armorBonus)) err(`${where}: bossPatterns.aura 형식`);
+        else ed.bossPatterns.aura = { radius: r.radius, armorBonus: r.armorBonus };
+      }
+      if (bp.oppositeSpawn !== undefined) {
+        const r = bp.oppositeSpawn;
+        if (!isObj(r) || !isNum(r.firstDelaySeconds) || !isNum(r.intervalSeconds) || typeof r.enemyId !== 'string' || !isInt(r.count) || !isNum(r.gapSeconds) || !isNum(r.warnSeconds)) err(`${where}: bossPatterns.oppositeSpawn 형식`);
+        else ed.bossPatterns.oppositeSpawn = { firstDelayTicks: toTicks(r.firstDelaySeconds, `${where}: oppositeSpawn.firstDelaySeconds`), intervalTicks: toTicks(r.intervalSeconds, `${where}: oppositeSpawn.intervalSeconds`), enemyId: r.enemyId, count: r.count, gapTicks: toTicks(r.gapSeconds, `${where}: oppositeSpawn.gapSeconds`), warnTicks: toTicks(r.warnSeconds, `${where}: oppositeSpawn.warnSeconds`) };
+      }
       if (bp.summon !== undefined) {
         const r = bp.summon;
         if (!isObj(r) || !isNum(r.belowHpRatio) || typeof r.enemyId !== 'string' || !isInt(r.count) || !isNum(r.intervalSeconds)) err(`${where}: bossPatterns.summon 형식`);
         else ed.bossPatterns.summon = { belowHpRatio: r.belowHpRatio, enemyId: r.enemyId, count: r.count, intervalTicks: toTicks(r.intervalSeconds, `${where}: summon.intervalSeconds`) };
       }
     }
+    if (e.onDeathSpawn !== undefined) {
+      const r = e.onDeathSpawn;
+      if (!isObj(r) || typeof r.enemyId !== 'string' || !isInt(r.count) || r.count < 1 || !isNum(r.intervalSeconds)) err(`${where}: onDeathSpawn 형식`);
+      else ed.onDeathSpawn = { enemyId: r.enemyId, count: r.count, intervalTicks: toTicks(r.intervalSeconds, `${where}: onDeathSpawn.intervalSeconds`) };
+    }
     enemies.set(e.id, ed);
   }
 
   for (const e of enemies.values()) {
-    const sid = e.bossPatterns?.summon?.enemyId;
-    if (sid !== undefined && !enemies.has(sid)) err(`enemies ${e.id}: 소환할 적 ${sid} 없음`);
+    for (const sid of [e.bossPatterns?.summon?.enemyId, e.bossPatterns?.oppositeSpawn?.enemyId, e.onDeathSpawn?.enemyId]) {
+      if (sid !== undefined && !enemies.has(sid)) err(`enemies ${e.id}: 소환할 적 ${sid} 없음`);
+    }
   }
 
   // ── waves ──
   /** 웨이브 목록 검증. numbered = waves.json처럼 wave 번호·supplyIncome이 있는 형식, 아니면 순서대로 번호·보급은 공식 값 */
-  const parseWaves = (list: unknown, label: string, allowed: readonly string[], numbered: boolean): WaveDef[] => {
+  const parseWaves = (list: unknown, label: string, allowed: readonly string[], numbered: boolean, spawnCount = 1): WaveDef[] => {
     const out: WaveDef[] = [];
     if (!Array.isArray(list)) { err(`${label}: 배열 아님`); return out; }
     for (const [i, w] of list.entries()) {
@@ -309,10 +367,16 @@ export function loadContent(raw: RawContent): Content {
       if (n !== i + 1) err(`${where}: 웨이브 번호는 1부터 연속이어야 함(위치 ${i + 1})`);
       const groups: WaveGroup[] = [];
       for (const g of Array.isArray(w.groups) ? w.groups : []) {
-        if (!Array.isArray(g) || typeof g[0] !== 'string' || !isInt(g[1]) || g[1] <= 0 || !isNum(g[2]) || g[2] < 0) { err(`${where}: 그룹 형식 [enemyId,count,interval] 오류`); continue; }
+        if (!Array.isArray(g) || typeof g[0] !== 'string' || !isInt(g[1]) || g[1] <= 0 || !isNum(g[2]) || g[2] < 0) { err(`${where}: 그룹 형식 [enemyId,count,interval(,spawn)] 오류`); continue; }
+        // 입구 2개 맵은 모든 묶음에 입구 번호 필수(M2 §9.2), 1개 맵은 생략 = 0
+        let spawnIdx = 0;
+        if (g[3] !== undefined) {
+          if (!isInt(g[3]) || g[3] < 0 || g[3] >= spawnCount) err(`${where}: 입구 번호 ${String(g[3])} 범위 밖(입구 ${spawnCount}개)`);
+          else spawnIdx = g[3];
+        } else if (spawnCount > 1) err(`${where}: 입구 2개 맵은 묶음마다 입구 번호가 필요`);
         if (!enemies.has(g[0])) err(`${where}: 없는 적 ${g[0]} 참조`);
         else if (!allowed.includes(g[0])) err(`${where}: 범위 밖 적 ${g[0]}`);
-        groups.push({ enemyId: g[0], count: g[1], interval: g[2], intervalTicks: toTicks(g[2], `${where}: 그룹 간격`) });
+        groups.push({ enemyId: g[0], count: g[1], interval: g[2], intervalTicks: toTicks(g[2], `${where}: 그룹 간격`), spawn: spawnIdx });
       }
       if (groups.length === 0) err(`${where}: 그룹 없음`);
       const sum = groups.reduce((s, g) => s + g.count, 0);
@@ -335,7 +399,8 @@ export function loadContent(raw: RawContent): Content {
   for (const id of balance.scope.playtestCardIds) if (!cards.has(id)) err(`balance-config.scope.playtestCardIds: 없는 카드 ${id} 참조`);
   const m1Cards = Array.isArray(get('scope.M1CardIds')) ? strArr('scope.M1CardIds') : [];
   for (const id of m1Cards) if (!cards.has(id)) err(`balance-config.scope.M1CardIds: 없는 카드 ${id} 참조`);
-  const usableCardIds = new Set([...balance.scope.P0CardIds, ...balance.scope.playtestCardIds, ...m1Cards]);
+  for (const id of balance.scope.M2CardIds) if (!cards.has(id)) err(`balance-config.scope.M2CardIds: 없는 카드 ${id} 참조`);
+  const usableCardIds = new Set([...balance.scope.P0CardIds, ...balance.scope.playtestCardIds, ...m1Cards, ...balance.scope.M2CardIds]);
   for (const id of balance.scope.P0CardIds) {
     const c = cards.get(id);
     if (!c) err(`balance-config.scope: 없는 카드 ${id} 참조`);
@@ -372,7 +437,7 @@ export function loadContent(raw: RawContent): Content {
   // ── stages ──
   const stages = new Map<string, StageDef>();
   const regions: RegionDef[] = [];
-  const stageEnemies = [...new Set([...balance.scope.P0EnemyIds, ...balance.scope.M1EnemyIds])];
+  const stageEnemies = [...new Set([...balance.scope.P0EnemyIds, ...balance.scope.M1EnemyIds, ...balance.scope.M2EnemyIds])];
   const parseStage = (rs: unknown, label: string, regionId: string | null, idx: number): StageDef | null => {
     if (!isObj(rs) || typeof rs.id !== 'string') { err(`${label}: id 없음`); return null; }
     const where = `stages ${rs.id}`;
@@ -380,7 +445,7 @@ export function loadContent(raw: RawContent): Content {
     const md = typeof rs.mapId === 'string' ? maps.get(rs.mapId) : undefined;
     if (!md) { err(`${where}: 없는 맵 ${String(rs.mapId)}`); return null; }
     const deckRule = rs.deckRule === 'prototype' ? 'prototype' : rs.deckRule === 'story' ? 'story' : (err(`${where}: deckRule`), 'story' as const);
-    const sw = rs.waves === 'default' ? waves : parseWaves(rs.waves, `${where} waves`, stageEnemies, false);
+    const sw = rs.waves === 'default' ? waves : parseWaves(rs.waves, `${where} waves`, stageEnemies, false, md.board.spawns.length);
     const rewardCards: DeckEntry[] = [];
     const rr = isObj(rs.firstClearReward) ? rs.firstClearReward : {};
     for (const e of Array.isArray(rr.cards) ? rr.cards : []) {
@@ -392,6 +457,14 @@ export function loadContent(raw: RawContent): Content {
     if (rr.deckSlots !== undefined) {
       if (!isInt(rr.deckSlots) || rr.deckSlots <= 0) err(`${where}: deckSlots`);
       else reward.deckSlots = rr.deckSlots;
+    }
+    if (rr.pick !== undefined) {
+      const pk = isObj(rr.pick) ? rr.pick : {};
+      const ids = Array.isArray(pk.cardIds) ? pk.cardIds.filter((x): x is string => typeof x === 'string') : [];
+      if (ids.length < 2 || new Set(ids).size !== ids.length) err(`${where}: pick.cardIds는 서로 다른 카드 2장 이상`);
+      for (const id of ids) if (!cards.has(id)) err(`${where}: pick에 없는 카드 ${id}`);
+      if (!isInt(pk.count) || pk.count < 1 || pk.count >= ids.length) err(`${where}: pick.count`);
+      else reward.pick = { cardIds: ids, count: pk.count };
     }
     const def: StageDef = { id: rs.id, name: typeof rs.name === 'string' ? rs.name : rs.id, regionId, order: idx, mapId: md.id, board: md.board, deckRule, waves: sw, reward, tutorial: rs.tutorial === true };
     stages.set(def.id, def);

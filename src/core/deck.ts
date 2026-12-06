@@ -65,6 +65,7 @@ export function prepStart(content: Content, s: DomainState): PrepStartResult | n
   s.supply = Math.min(totalCap, carry + wave.supplyIncome);
   const drawn = s.wave === 1 ? drawOpeningHand(content, s) : drawCards(content, s, content.balance.deck.handSize);
   s.redrawUsedThisWave = 0;
+  if (s.supplyGainUsedThisWave) s.supplyGainUsedThisWave = 0;
   s.preparedWave = s.wave;
   s.phase = 'prep';
   return { supplyGained: s.supply - before, carry, income: wave.supplyIncome, drawn };

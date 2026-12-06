@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "contentVersion": "m1-002",
+  "contentVersion": "m2-001",
   "coordinateOrigin": "top-left",
   "board": {
     "width": 12,
@@ -157,6 +157,24 @@
     ],
     "M1CardIds": [
       "N02"
+    ],
+    "M2EnemyIds": [
+      "E06",
+      "E06s",
+      "E07"
+    ],
+    "M2CardIds": [
+      "N03",
+      "N05",
+      "N06",
+      "C10",
+      "C11",
+      "C12",
+      "R02",
+      "R05",
+      "H01",
+      "H03",
+      "L04"
     ]
   },
   "storyDeck": {
@@ -173,5 +191,10 @@
   "stars": {
     "hpRatioForTwo": 0.5,
     "leaksForThree": 0
+  },
+  "buffCaps": {
+    "damageMultiplierMax": 2,
+    "intervalMultiplierMin": 0.6,
+    "rangeAddMax": 1
   }
 }
