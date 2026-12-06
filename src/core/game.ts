@@ -12,7 +12,7 @@ import { checkPlacement, currentPath, currentPaths } from './placement';
 import { pathFrom } from './grid';
 import { seedToState } from './prng';
 import { makeSave, parseSave, type CheckpointType, type DeckFortressSave } from './save';
-import { createCombat, enemyPos, isPoisoned, stepTick, type CombatState } from '../sim/combat';
+import { createCombat, enemyPos, isPoisoned, pulsePhaseAt, stepTick, type CombatState } from '../sim/combat';
 import { buffText, computeBuffs } from './adjacency';
 
 /** R-08: advance() 한 번에 처리하는 최대 틱. 남은 시간은 누적값으로 다음 호출에 넘긴다. */
@@ -113,6 +113,7 @@ export class DeckFortressGame implements Game {
         return ev;
       }),
       path: cs ? pathFrom(c.board, cs.dist, c.board.spawn) : currentPath(c, s),
+      ...(cs ? { combatTick: cs.tick } : {}),
       ...(multi ? { paths: cs ? c.board.spawns.map((sp) => pathFrom(c.board, cs.dist, sp)) : currentPaths(c, s) } : {}),
       hand: s.zones.hand.map((instanceId) => {
         const cardId = cardIdOf(s, instanceId)!;
@@ -183,6 +184,12 @@ export class DeckFortressGame implements Game {
       const rt = this.combat?.towers.find((t) => t.entityId === st.entityId);
       if (rt && rt.stunnedUntilTick > this.combat!.tick) v.stunned = true;
       if (this.combat?.enemies.some((e) => e.boss?.ramTarget === st.entityId)) v.warned = true;
+      // L04 주기: 전투 중에만. 다음에 처리할 틱(cs.tick + 1) 기준 — statsNow가 그 틱에 쓰는 값과 같다
+      const pe = this.combat ? (rt?.pulse ?? def?.pulseEffect) : undefined;
+      if (pe && this.combat) {
+        const ph = pulsePhaseAt(pe, this.combat.tick + 1);
+        v.pulse = { on: ph.on, secondsLeft: ph.ticksLeft / this.combat.hz };
+      }
       return v;
     });
   }
