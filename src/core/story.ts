@@ -51,9 +51,11 @@ export function createStoryService(content: Content): DeckFortressStoryService {
   const stageUnlocked = (p: ProfileData, stageId: string): boolean => {
     const st = content.stages.get(stageId);
     if (!st || st.regionId === null) return false;
-    if (st.order === 0) return true;
-    const region = content.regions.find((r) => r.id === st.regionId)!;
-    const prev = region.stageIds[st.order - 1]!;
+    const ri = content.regions.findIndex((r) => r.id === st.regionId);
+    const region = content.regions[ri]!;
+    if (st.order === 0 && ri === 0) return true;
+    // 지역 2 이후의 첫 스테이지는 앞 지역 마지막 스테이지(보스)를 깨면 열린다
+    const prev = st.order === 0 ? content.regions[ri - 1]!.stageIds.at(-1)! : region.stageIds[st.order - 1]!;
     return (p.stages[prev]?.clears ?? 0) > 0;
   };
 
@@ -79,6 +81,14 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       if (!isInt(r?.clears) || !isInt(r?.bestStars) || r.bestStars > 3) bad.push(`stages ${id}: 기록 형식`);
     }
     if (typeof p.tutorialDone !== 'boolean') bad.push('tutorialDone');
+    if (p.picks !== undefined) {
+      if (typeof p.picks !== 'object' || p.picks === null) bad.push('picks');
+      else for (const [id, pk] of Object.entries(p.picks)) {
+        const opts = content.stages.get(id)?.reward.pick?.cardIds;
+        if (!opts) bad.push(`picks: 고르기 없는 스테이지 ${id}`);
+        else if (pk?.chosen !== undefined && (!Array.isArray(pk.chosen) || pk.chosen.some((c) => !opts.includes(c)))) bad.push(`picks ${id}: 고른 카드`);
+      }
+    }
     return bad;
   };
 
@@ -124,6 +134,7 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       const p: ProfileData = {
         schemaVersion: body.schemaVersion, collection: body.collection, decks: body.decks, activeDeck: body.activeDeck,
         deckSlots: body.deckSlots, stages: body.stages, tutorialDone: body.tutorialDone,
+        ...(body.picks !== undefined ? { picks: body.picks } : {}),
       };
       const bad = validateProfile(p);
       if (bad.length) throw new ProfileError('invalid', bad.join('; '));
@@ -149,6 +160,11 @@ export function createStoryService(content: Content): DeckFortressStoryService {
             waveGroups: st.waves.map((w) => w.groups.map((g) => ({ enemyId: g.enemyId, count: g.count }))),
           };
           if (st.reward.deckSlots !== undefined) info.reward.deckSlots = st.reward.deckSlots;
+          if (st.reward.pick) {
+            info.reward.pick = { count: st.reward.pick.count, cards: st.reward.pick.cardIds.map((c) => ({ cardId: c, name: content.cards.get(c)!.name })) };
+            const pk = p.picks?.[id];
+            if (pk) info.pickPending = pk.chosen === undefined;
+          }
           return info;
         }),
       }));
@@ -208,9 +224,24 @@ export function createStoryService(content: Content): DeckFortressStoryService {
           rewardCards.push({ cardId: e.cardId, name: content.cards.get(e.cardId)!.name, count: e.count });
         }
         if (st.reward.deckSlots !== undefined) q.deckSlots = Math.max(q.deckSlots, st.reward.deckSlots);
+        if (st.reward.pick && !q.picks?.[stageId]) (q.picks ??= {})[stageId] = {};
       }
       const unlocked = [...lockedBefore].filter((id) => stageUnlocked(q, id));
-      return { profile: q, won, stars, bestStars: q.stages[stageId]?.bestStars ?? 0, firstClear, rewardCards, deckSlots: { before: slotsBefore, after: q.deckSlots }, unlocked };
+      const out: StageCompletion = { profile: q, won, stars, bestStars: q.stages[stageId]?.bestStars ?? 0, firstClear, rewardCards, deckSlots: { before: slotsBefore, after: q.deckSlots }, unlocked };
+      if (firstClear && st.reward.pick) out.pick = { stageId, count: st.reward.pick.count, cards: st.reward.pick.cardIds.map((c) => ({ cardId: c, name: content.cards.get(c)!.name })) };
+      return out;
+    },
+
+    choosePick(p: ProfileData, stageId: string, cardIds: string[]): ProfileData {
+      const opts = content.stages.get(stageId)?.reward.pick;
+      const pk = p.picks?.[stageId];
+      if (!opts || !pk) throw new Error(`고를 보상이 없음 ${stageId}`);
+      if (pk.chosen !== undefined) throw new Error(`이미 고름 ${stageId}`);
+      if (cardIds.length !== opts.count || new Set(cardIds).size !== cardIds.length || cardIds.some((c) => !opts.cardIds.includes(c))) throw new Error(`고를 수 없는 카드 ${cardIds.join(',')}`);
+      const q = clone(p);
+      for (const c of cardIds) q.collection[c] = (q.collection[c] ?? 0) + 1;
+      q.picks![stageId] = { chosen: [...cardIds] };
+      return q;
     },
 
     newStageGame(seed: number, p: ProfileData, stageId: string): DeckFortressGame {

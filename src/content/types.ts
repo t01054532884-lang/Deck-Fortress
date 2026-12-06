@@ -206,7 +206,8 @@ export interface Content {
 
 export interface MapDef { id: string; name: string; board: BoardDef }
 
-export interface StageReward { cards: DeckEntry[]; deckSlots?: number }
+/** pick: 첫 클리어 때 cardIds 중 count장을 골라 받음(2-9 보스, 1번만) */
+export interface StageReward { cards: DeckEntry[]; deckSlots?: number; pick?: { cardIds: string[]; count: number } }
 
 export interface StageDef {
   id: string;

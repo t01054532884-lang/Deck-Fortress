@@ -200,6 +200,8 @@ export interface ProfileData {
   /** 스테이지 기록: 클리어 횟수·최고 별(0~3) */
   stages: Record<string, { clears: number; bestStars: number }>;
   tutorialDone: boolean;
+  /** 보스 고르기 보상 기록(스테이지 id → 고른 카드). chosen이 없으면 아직 안 고름. 1번만 */
+  picks?: Record<string, { chosen?: string[] }>;
 }
 
 export interface StageInfo {
@@ -213,7 +215,10 @@ export interface StageInfo {
   enemies: string[];
   /** 지역 안에서 이 스테이지에 처음 나오는 적 */
   newEnemies: string[];
-  reward: { cards: { cardId: string; name: string; count: number }[]; deckSlots?: number };
+  /** pick: 첫 클리어 때 cards 중 count장을 골라 받음(2-9 보스) */
+  reward: { cards: { cardId: string; name: string; count: number }[]; deckSlots?: number; pick?: { count: number; cards: { cardId: string; name: string }[] } };
+  /** 깼지만 고르기 보상을 아직 안 고름(true면 UI가 고르기 창을 다시 띄움) */
+  pickPending?: boolean;
   unlocked: boolean;
   cleared: boolean;
   bestStars: number;
@@ -269,6 +274,8 @@ export interface StoryService {
   newStageGame(seed: number, p: ProfileData, stageId: string): Game;
   /** 전투가 끝난 뒤(승리·패배) 결과 반영: 별·첫 클리어 보상·다음 스테이지 열기. 새 프로필을 저장할 것 */
   completeStage(p: ProfileData, stageId: string, summary: ResultSummary): StageCompletion;
+  /** 고르기 보상 받기(1번만). 고를 게 없거나 이미 골랐거나 후보 밖이면 Error */
+  choosePick?(p: ProfileData, stageId: string, cardIds: string[]): ProfileData;
 }
 
 export interface StageCompletion {
@@ -284,4 +291,6 @@ export interface StageCompletion {
   deckSlots: { before: number; after: number };
   /** 이번에 새로 열린 스테이지 id */
   unlocked: string[];
+  /** 첫 클리어 고르기 보상: UI가 고르게 한 뒤 storyService.choosePick(profile, stageId, [cardId]) */
+  pick?: { stageId: string; count: number; cards: { cardId: string; name: string }[] };
 }

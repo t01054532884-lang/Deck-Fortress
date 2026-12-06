@@ -458,6 +458,14 @@ export function loadContent(raw: RawContent): Content {
       if (!isInt(rr.deckSlots) || rr.deckSlots <= 0) err(`${where}: deckSlots`);
       else reward.deckSlots = rr.deckSlots;
     }
+    if (rr.pick !== undefined) {
+      const pk = isObj(rr.pick) ? rr.pick : {};
+      const ids = Array.isArray(pk.cardIds) ? pk.cardIds.filter((x): x is string => typeof x === 'string') : [];
+      if (ids.length < 2 || new Set(ids).size !== ids.length) err(`${where}: pick.cardIds는 서로 다른 카드 2장 이상`);
+      for (const id of ids) if (!cards.has(id)) err(`${where}: pick에 없는 카드 ${id}`);
+      if (!isInt(pk.count) || pk.count < 1 || pk.count >= ids.length) err(`${where}: pick.count`);
+      else reward.pick = { cardIds: ids, count: pk.count };
+    }
     const def: StageDef = { id: rs.id, name: typeof rs.name === 'string' ? rs.name : rs.id, regionId, order: idx, mapId: md.id, board: md.board, deckRule, waves: sw, reward, tutorial: rs.tutorial === true };
     stages.set(def.id, def);
     return def;
