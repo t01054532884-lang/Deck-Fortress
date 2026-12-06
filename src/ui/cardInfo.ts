@@ -10,6 +10,7 @@ export const cardInfo = (id: string): CardInfo =>
   C.get(id) ?? { id, name: id, type: '?', cost: 0, effect: '', footprint: [], tags: [] };
 export const enemyName = (id: string): string => E.get(id)?.name ?? id;
 export const enemyRole = (id: string): string => E.get(id)?.role ?? '';
+export const isBossEnemy = (id: string): boolean => (E.get(id) as { boss?: boolean } | undefined)?.boss === true;
 /** 칸이 필요 없는 카드(전술). C08은 손패 대상, C07은 기지 대상. */
 export const needsCell = (id: string): boolean => cardInfo(id).footprint.length > 0;
 export const needsHandTarget = (id: string): boolean => id === 'C08';

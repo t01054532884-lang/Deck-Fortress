@@ -305,3 +305,44 @@ button.on { outline: 2px solid var(--gold); }
   .dtile.indeck { min-height: 46px; }
   .dlist .dtype { display: none; }
 }
+
+/* 2-D 컬렉션 */
+.cbody { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.cgrid { flex: 1; min-width: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; align-content: start;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px; }
+.ctile { position: relative; height: 120px; min-height: 0; padding: 4px; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; text-align: left;
+  background: linear-gradient(180deg, rgba(14,18,24,0) 35%, rgba(14,18,24,.92) 80%), var(--art, none) center 30% / cover, var(--panel2); overflow: hidden; }
+.ctile.missing { background: linear-gradient(180deg, rgba(14,18,24,.2), rgba(14,18,24,.95) 80%), var(--panel2); border-style: dashed; }
+.ctile.missing::before { content: ''; position: absolute; inset: 6px 6px 40% 6px; background: var(--art, none) center 30% / cover; filter: brightness(0) opacity(.55); border-radius: 6px; }
+.ctile .dcost { position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: #1d3b56; border: 1px solid var(--accent);
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: .8em; }
+.ctile .cname { font-weight: 700; font-size: .82em; line-height: 1.1; text-shadow: 0 1px 3px #000; }
+.ctile .cfoot { font-size: .7em; color: var(--gold); }
+.ctile.missing .cname { color: var(--muted); }
+.ctile.missing .cfoot { color: var(--muted); }
+.ctile.picked { outline: 3px solid var(--gold); outline-offset: -1px; }
+.cdetail { width: 250px; flex-shrink: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+.cart { height: 110px; border-radius: 8px; overflow: hidden; background: var(--panel2); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.cart img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
+.cart.missing img { filter: brightness(0) opacity(.6); }
+.cart span { font-size: 2.4em; font-weight: 700; color: var(--muted); }
+.ctitle { font-size: 1.05em; }
+.cmeta { font-size: .8em; color: var(--muted); }
+.ceffect { font-size: .85em; line-height: 1.35; }
+.cown { margin-top: auto; font-size: .85em; color: var(--gold); }
+.cown.missing { color: var(--muted); }
+@media (orientation: portrait) {
+  .cbody { flex-direction: column; }
+  .cdetail { width: auto; max-height: 40%; }
+}
+@media (max-height: 430px) and (orientation: landscape) {
+  .cdetail { width: 220px; }
+  .cart { height: 80px; }
+  .cgrid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+  .ctile { height: 112px; }
+}
+
+/* 스테이지 결과 줄(별·첫 클리어 보상·덱 칸·새로 열림) — 연출은 2-E */
+.stageres { margin: 6px 0 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); display: grid; gap: 3px; font-size: 14px; }
+.stageres.won { border-color: rgba(255,210,90,.5); }
+.stageres.won div:first-child { color: #ffd25a; font-weight: 700; font-size: 16px; letter-spacing: 1px; }
