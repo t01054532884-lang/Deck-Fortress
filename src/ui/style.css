@@ -32,6 +32,7 @@ button { font: inherit; color: var(--text); background: var(--panel2); border: 1
 button:disabled { opacity: .4; cursor: default; }
 button.primary { background: #2f6fd1; border-color: #4e8be6; font-weight: 700; }
 button.ok { background: #1f7a43; border-color: var(--ok); font-weight: 700; }
+button.ok:disabled { white-space: nowrap; padding: 0 6px; background: #252a33; border: 1px dashed #4a5260; color: #7d8694; font-weight: 400; opacity: 1; box-shadow: none; } /* 비활성 확정: 초록을 빼서 눌리지 않는 게 분명하게 */
 button.on { outline: 2px solid var(--gold); }
 
 .root { height: 100%; display: grid; gap: 8px;

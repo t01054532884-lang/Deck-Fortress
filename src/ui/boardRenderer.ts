@@ -223,7 +223,8 @@ export class BoardRenderer {
         for (const g of inBoard) gSty.shape === 'flat' ? this.trap(g, gSty.color, 0.75) : this.shape(g, gSty.color, gSty.shape, gSty.glyph, 0.75, gSty.edge);
       }
       if (ghostCard && isDirectional(ghostCard)) this.dirArrow(g0, (gv?.line?.[0] ? lineRot(g0, gv.line[0]) : 0), '#ffffff');
-      if (ghost.range && !gv?.line?.length) { // 관통탑은 직선 칸 강조로 대신
+      // 관통탑(방향 카드)은 직선 칸 강조로 대신 — 설치 불가(직선 없음)일 때도 원은 그리지 않는다
+      if (ghost.range && !gv?.line?.length && !(ghostCard && isDirectional(ghostCard))) {
         c.strokeStyle = ghost.valid ? 'rgba(62,207,110,0.8)' : 'rgba(255,90,90,0.8)';
         c.setLineDash([6, 4]);
         c.lineWidth = 2;
