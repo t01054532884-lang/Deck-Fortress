@@ -1,7 +1,7 @@
 // 준비/전투 화면(기획서 13장). 상태는 Game.view()/이벤트로만 그리고, 변경은 Game.execute로만 한다.
 import type { Cell, DomainEvent, GameView, PlacementPreview, ProfileData, ResultSummary, Rotation, SaveData, StageCompletion, StarterDeckInfo, TutorialInput } from '../core/api';
 import {
-  ProfileError, SaveError, TelemetryRecorder, contentForStage, defaultContent, instrumentGame, reasonText, storyService,
+  ProfileError, SaveError, TelemetryRecorder, defaultContent, instrumentGame, reasonText, storyService,
   type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
 import { PROFILE_KEY, type Platform } from '../platform';
@@ -63,6 +63,8 @@ export class GameApp {
   private stageId: string | null = null;
   /** 결과를 프로필에 한 번만 반영하기 위한 표시 */
   private stageDone = false;
+  /** 공성 망치 첫 경고 안내(판마다 한 번) */
+  private bossTipShown = false;
   private notice = '';
   private log: TelemetryRecorder | null = null;
   private logLines: string[] = [];
@@ -313,7 +315,7 @@ export class GameApp {
   }
 
   private afterLoad(combatCheckpoint: boolean): void {
-    this.renderer.obstacles = (this.stageId ? contentForStage(defaultContent(), this.stageId) : defaultContent()).board.obstacles;
+    this.bossTipShown = false;
     this.mulSel = null;
     this.hideOverlay();
     this.clearSel();
@@ -708,6 +710,28 @@ export class GameApp {
           if (c) this.fx.push({ kind: 'trap', a: c, t: now, dur: 180, color: 'rgba(255,220,150,0.55)' });
           break;
         }
+        case 'enemyHit': {
+          if (!e.shielded) break;
+          const sid = e.spawnId as number;
+          this.renderer.shieldHit.set(sid, now);
+          const p = this.enemyPos.get(sid);
+          if (p && this.fx.length < 120) this.fx.push({ kind: 'shield', a: p, t: now, dur: 600, color: '#a9b0bb', text: String(Math.round((e.amount as number) ?? 0)) });
+          break;
+        }
+        case 'bossWarning':
+          if (!this.bossTipShown) { this.bossTipShown = true; this.toast('공성 망치! 빨간 ! 표시 탑이 곧 3초 멈춰요'); }
+          break;
+        case 'towerStunned': {
+          const c = this.towerCell(e.entityId);
+          if (c) this.fx.push({ kind: 'stun', a: c, t: now, dur: 450, color: '#c9ced6' });
+          break;
+        }
+        case 'bossSummon': {
+          const p = this.enemyPos.get(e.spawnId as number);
+          if (p) this.fx.push({ kind: 'summon', a: p, t: now, dur: 700, color: '#b07bff' });
+          this.toast(`그림자 부르기! ${enemyName(e.enemyId as string)} ${e.count as number}마리`);
+          break;
+        }
         case 'poisonApplied': {
           const p = this.enemyPos.get(e.spawnId as number);
           if (p) this.fx.push({ kind: 'poison', a: p, t: now, dur: 300, color: '#7ddc4a' });
@@ -777,7 +801,7 @@ export class GameApp {
       detail = h('div', { cls: 'result' },
         h('div', { cls: 'kv' },
           h('span', { textContent: `도달 웨이브 ${sum.reachedWave}/${sum.maxWave}` }),
-          h('span', { textContent: `기지 ${Math.ceil(sum.coreHp)}/${sum.coreMaxHp}` }),
+          h('span', { textContent: `기지 ${Math.max(0, Math.ceil(sum.coreHp))}/${sum.coreMaxHp}` }),
           h('span', { textContent: `처치 ${sum.totalKills}` }),
           h('span', { textContent: `누출 ${sum.totalLeaks}${sum.leaksPerWave.length > 1 ? ` (웨이브별 ${sum.leaksPerWave.join('·')})` : ''}` })),
         h('table', {}, h('thead', {}, h('tr', {}, ...['카드', '기', '유효 피해', '비중', '감속 기여'].map((x) => h('th', { textContent: x })))), h('tbody', {}, ...rows)),
@@ -845,7 +869,7 @@ export class GameApp {
     this.top.replaceChildren(
       h('span', { cls: 'phase', textContent: phaseName }),
       h('span', { cls: 'stat', innerHTML: `웨이브 <b>${v.wave}</b>/${v.totalWaves}` }),
-      h('span', { cls: 'stat', innerHTML: `기지 <b>${Math.ceil(v.coreHp)}</b>/${v.coreMaxHp}` }),
+      h('span', { cls: 'stat', innerHTML: `기지 <b>${Math.max(0, Math.ceil(v.coreHp))}</b>/${v.coreMaxHp}` }),
       h('span', { cls: 'stat', innerHTML: `보급 <b>${v.supply}</b>` }),
       h('span', { cls: 'stat', textContent: `덱 ${v.pileCounts.draw} · 버림 ${v.pileCounts.discard} · 보류 ${v.pileCounts.pending}` }),
       h('span', { cls: 'spacer' }),
@@ -1067,8 +1091,7 @@ export class GameApp {
     }
     this.closeM1();
     this.log = this.newLog();
-    // newStageGame은 Game 계약으로 돌려주지만 실제는 DeckFortressGame(코어 story.ts) — 계측 래퍼가 그 타입을 받는다
-    this.game = instrumentGame(game as Parameters<typeof instrumentGame>[0], this.log, { seed });
+    this.game = instrumentGame(game, this.log, { seed });
     this.stageId = stageId;
     this.stageDone = false;
     await this.platform.saveText(STAGE_KEY, JSON.stringify({ stageId })).catch(() => undefined); // 저장소는 JSON만 받는다
