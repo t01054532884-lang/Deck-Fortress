@@ -262,3 +262,32 @@ describe('뷰 필드(api 추가분)', () => {
     expect(seen).toBe(true);
   });
 });
+
+describe('준비 단계 buffs = 전투 값(같은 계산 함수)', () => {
+  it('설치·되돌리기·철거마다 buffs가 바로 바뀌고, 전투 시작 때 확정된 수치와 같다', () => {
+    const g = gameFromState((s) => {
+      s.wave = 2; s.preparedWave = 2; s.supply = 12; s.openingMulliganUsed = true;
+      s.structures = [st('C03', [4, 2]), { ...st('C09', [5, 2]), placedWave: 1 }];
+      for (const [id, cardId] of [['card-920', 'N01'], ['card-921', 'H02']] as const) { s.cards.push({ instanceId: id, cardId }); s.zones.hand.push(id); }
+    });
+    const towerId = g.view().structures[0]!.entityId;
+    const buffsOf = () => g.view().structures.find((x) => x.entityId === towerId)!.buffs ?? [];
+    expect(buffsOf().map((b) => b.name)).toEqual(['power']);
+    play(g, 'card-920', [4, 3]); // 보강 성벽
+    expect(buffsOf().map((b) => b.name)).toEqual(['power', 'reinforce']);
+    g.execute({ kind: 'undo', commandId: cid() });
+    expect(buffsOf().map((b) => b.name)).toEqual(['power']);
+    const gen = g.view().structures.find((x) => x.cardId === 'C09')!.entityId;
+    g.execute({ kind: 'demolish', commandId: cid(), entityId: gen });
+    expect(buffsOf()).toEqual([]);
+    g.execute({ kind: 'undo', commandId: cid() });
+    play(g, 'card-920', [4, 3]);
+    const shown = buffsOf();
+    // 전투 시작 → 전투 타워 수치가 화면 buffs와 같은 계산 결과
+    g.execute({ kind: 'startCombat', commandId: cid() });
+    const rt = g.debugCombat()!.towers.find((t) => t.entityId === towerId)!;
+    expect(rt.buffs.map(({ name, stat, multiplier }) => ({ name, stat, multiplier }))).toEqual(shown);
+    expect(rt.stats.damage).toBeCloseTo(8 * 1.1, 9);
+    expect(rt.stats.intervalTicks).toBe(Math.round(15 * 0.85));
+  });
+});
