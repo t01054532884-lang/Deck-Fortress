@@ -18,10 +18,11 @@ export interface CollectionActions {
   onDeck(): void;
 }
 
-export function renderCollection(cards: CollectionCard[], act: CollectionActions): HTMLElement {
+/** fresh = 방금 얻은 새 카드(팩 등) — NEW 표시하고 앞쪽에 둔다 */
+export function renderCollection(cards: CollectionCard[], act: CollectionActions, fresh: readonly string[] = []): HTMLElement {
   // 가진 카드 먼저, 그다음 얻는 순서(보상 스테이지 id 순), 같은 묶음은 비용 순
   const list = [...cards].sort((a, b) =>
-    Number(b.owned > 0) - Number(a.owned > 0) || (a.rewardFrom ?? '').localeCompare(b.rewardFrom ?? '', undefined, { numeric: true }) || a.cost - b.cost || a.cardId.localeCompare(b.cardId));
+    Number(b.owned > 0) - Number(a.owned > 0) || Number(fresh.includes(b.cardId)) - Number(fresh.includes(a.cardId)) || (a.rewardFrom ?? '').localeCompare(b.rewardFrom ?? '', undefined, { numeric: true }) || a.cost - b.cost || a.cardId.localeCompare(b.cardId));
   const own = list.filter((c) => c.owned > 0);
   let sel = list[0]?.cardId ?? '';
 
@@ -29,7 +30,7 @@ export function renderCollection(cards: CollectionCard[], act: CollectionActions
   const tiles = list.map((c) => {
     const has = c.owned > 0;
     const art = cardArtUrl(c.cardId);
-    const b = h('button', { cls: `ctile ${has ? 'owned' : 'missing'}${c.rarity === '전설' ? ' legend' : ''}`, onclick: () => { sel = c.cardId; paint(); } },
+    const b = h('button', { cls: `ctile ${has ? 'owned' : 'missing'}${c.rarity === '전설' ? ' legend' : ''}${has && fresh.includes(c.cardId) ? ' fresh' : ''}`, onclick: () => { sel = c.cardId; paint(); } },
       h('span', { cls: 'dcost', textContent: String(c.cost) }),
       h('span', { cls: 'cname', textContent: c.name }), // 지도 보상 칸에도 이름이 나오므로 이름은 보여 준다(그림만 실루엣)
       h('span', { cls: 'cfoot', textContent: has ? `×${c.owned}` : c.rewardFrom ? `지역 ${c.rewardFrom} 보상` : '아직 없음' }));
@@ -49,7 +50,7 @@ export function renderCollection(cards: CollectionCard[], act: CollectionActions
       h('b', { cls: 'ctitle', textContent: c.name }),
       h('div', { cls: 'cmeta', textContent: `${KIND_NAME[c.kind]} · 보급 ${c.cost} · ${c.rarity}` }),
       h('div', { cls: 'ceffect', textContent: c.effect }),
-      h('div', { cls: 'cown' + (has ? '' : ' missing'), textContent: has ? `가진 장수 ${c.owned}` : c.rewardFrom ? `지역 ${c.rewardFrom} 첫 클리어 보상으로 얻어요` : '아직 얻을 수 없어요' }));
+      h('div', { cls: 'cown' + (has ? '' : ' missing'), textContent: has ? `가진 장수 ${c.owned}` : c.rewardFrom ? `지역 ${c.rewardFrom} 첫 클리어 보상으로 얻어요` : '카드팩·조각으로 얻어요' }));
   }
 
   const top = h('header', { cls: 'm1top' },
