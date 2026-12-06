@@ -49,7 +49,17 @@ export function pityText(p: ProfileData, cfg: ShopConfig): string {
 const slotRarity = (t: Readonly<Record<string, number>>, order: readonly string[]): string[] => order.filter((r) => (t[r] ?? 0) > 0);
 
 /** odds = 코어 packOdds(). 있으면 카드팩 탭에 "확률 보기"(사기 전에 열 수 있음, §2.4) */
-export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: ShopTab, act: ShopActions, odds?: PackOdds): HTMLElement {
+export interface ShopOptions {
+  /** 코어 packOdds(). 있으면 카드팩 탭에 "확률 보기" */
+  odds?: PackOdds;
+  /** 더 만들 수 없는 카드(강화 3단계 + 덱 제한까지 가짐, 코어 cardMaxed) */
+  isMaxed?(cardId: string): boolean;
+  /** 조각 탭에서 처음 골라 둘 카드 */
+  pick?: string;
+}
+
+export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: ShopTab, act: ShopActions, opt: ShopOptions = {}): HTMLElement {
+  const odds = opt.odds;
   const gold = p.wallet?.gold ?? 0;
   const shards = p.shards ?? 0;
   const root = h('div', { cls: 'm1screen shop' });
@@ -70,7 +80,7 @@ export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: 
   const openOdds = odds ? (): void => { root.append(renderOddsSheet(odds, pityLeft(p, cfg))); } : undefined;
   if (tab === 'pack') body.append(packTab(p, cfg, gold, act, openOdds));
   else if (tab === 'singles') body.append(singlesTab(p, cfg, today, gold, act));
-  else body.append(shardsTab(p, cfg, shards, act));
+  else body.append(shardsTab(p, cfg, shards, act, opt));
   root.append(body);
   return root;
 }
@@ -123,20 +133,21 @@ function singlesTab(p: ProfileData, cfg: ShopConfig, today: string, gold: number
     h('p', { cls: 'snote', textContent: '칸마다 하루 1장만 살 수 있어요. 자정에 바뀌어요.' }));
 }
 
-function shardsTab(p: ProfileData, cfg: ShopConfig, shards: number, act: ShopActions): HTMLElement {
+function shardsTab(p: ProfileData, cfg: ShopConfig, shards: number, act: ShopActions, opt: ShopOptions): HTMLElement {
   const craft = cfg.shards.craft;
   const ids = cfg.rarities.flatMap((r) => (cfg.pack.pool[r] ?? []).map((id) => ({ id, r })));
-  let sel = '';
+  let sel = opt.pick ?? '';
+  const maxed = (id: string): boolean => opt.isMaxed?.(id) ?? false;
   const bar = h('div', { cls: 'scraft' });
   const grid = h('div', { cls: 'cgrid sgrid' });
   const tiles = ids.map(({ id, r }) => {
     const ci = cardInfo(id);
     const owned = p.collection[id] ?? 0;
     const art = cardArtUrl(id);
-    const b = h('button', { cls: `ctile ${owned > 0 ? 'owned' : 'missing'}${r === '전설' ? ' legend' : ''}`, onclick: () => { sel = id; paint(); } },
+    const b = h('button', { cls: `ctile ${owned > 0 ? 'owned' : 'missing'}${r === '전설' ? ' legend' : ''}${maxed(id) ? ' maxed' : ''}`, onclick: () => { sel = id; paint(); } },
       h('span', { cls: 'dcost', textContent: String(ci.cost) }),
       h('span', { cls: 'cname', textContent: ci.name }),
-      h('span', { cls: 'cfoot', textContent: `${r} · 조각 ${num(craft[r] ?? 0)}` }));
+      h('span', { cls: 'cfoot', textContent: maxed(id) ? `${r} · 최대` : `${r} · 조각 ${num(craft[r] ?? 0)}` }));
     if (art) b.style.setProperty('--art', `url("${art}")`);
     b.dataset.card = id;
     return b;
@@ -155,10 +166,13 @@ function shardsTab(p: ProfileData, cfg: ShopConfig, shards: number, act: ShopAct
       h('b', { textContent: cardInfo(hit.id).name }),
       h('span', { cls: 'smuted', textContent: `가진 장수 ${p.collection[hit.id] ?? 0}` }),
       h('span', { cls: 'm1grow' }),
-      h('button', { cls: 'primary', disabled: shards < cost, onclick: () => act.onCraft(hit.id) },
-        h('i', { cls: 'sgem' }), shards < cost ? `조각이 모자라요 (${num(shards)}/${num(cost)})` : `조각 ${num(cost)}으로 만들기`));
+      maxed(hit.id)
+        ? h('button', { disabled: true, title: '강화 3단계에 덱 제한까지 가져서 더 만들 수 없어요' }, '더 만들 수 없어요 (최대)')
+        : h('button', { cls: 'primary', disabled: shards < cost, onclick: () => act.onCraft(hit.id) },
+          h('i', { cls: 'sgem' }), shards < cost ? `조각이 모자라요 (${num(shards)}/${num(cost)})` : `조각 ${num(cost)}으로 만들기`));
   };
   paint();
+  if (sel) queueMicrotask(() => tiles.find((t) => t.dataset.card === sel)?.scrollIntoView({ block: 'nearest' }));
   return h('div', { cls: 'scol' }, bar, grid);
 }
 

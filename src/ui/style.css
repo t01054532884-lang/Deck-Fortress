@@ -555,3 +555,8 @@ button.on { outline: 2px solid var(--gold); }
 .pofoot { display: flex; align-items: center; gap: 8px; min-height: 48px; }
 .pofoot button { min-height: 44px; padding: 0 18px; }
 @media (max-height: 500px) { .porow { gap: 14px; } .packopen .srcard { width: 112px; height: 150px; } }
+.sgrid .ctile.maxed { opacity: .55; }
+.sgrid .ctile.maxed .cfoot { color: var(--muted); }
+.srslot { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.srslot .srcard:not(.open) + .potag { visibility: hidden; }
+.srslot .potag { font-size: .78em; }

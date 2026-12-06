@@ -35,6 +35,11 @@ const R = (code: string | undefined) => (code ? reasonText(code) : '');
 const OVERLOAD = cardInfo('C11').overload ?? { damageMultiplier: 1.5, durationSeconds: 10 };
 /** 기기 날짜 'YYYY-MM-DD'(재도전 골드 하루 한도·오늘의 낱장 기준, 기기 자정) */
 /** 상점 설정(economy.json). 없으면 null → 상점 버튼 없음 */
+/** 더 만들 수 없는 카드인지: 조각을 넉넉히 준 복사본으로 코어 craftCard를 돌려 cardMaxed만 본다(규칙은 코어 한 곳) */
+const craftMaxed = (p: ProfileData, cardId: string): boolean => {
+  if (!storyService.craftCard) return false;
+  try { storyService.craftCard({ ...p, shards: Number.MAX_SAFE_INTEGER }, cardId); return false; } catch (e) { return e instanceof ShopError && e.code === 'cardMaxed'; }
+};
 const shopCfg = (): ShopConfig | null => defaultContent().economy?.shop ?? null;
 const today = (): string => { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 /** 입구 2개 맵에서 길이 끊기는 입구(1팀 blockedSpawn, 0부터) → ' — 입구 2 길이 끊겨요' */
@@ -1323,7 +1328,7 @@ export class GameApp {
   private shopTab: ShopTab = 'pack';
   /** 이번 실행에서 팩으로 처음 얻은 카드(컬렉션·덱 편집 NEW). 저장하지 않음 */
   private freshCards = new Set<string>();
-  private async showShop(tab: ShopTab = this.shopTab): Promise<void> {
+  private async showShop(tab: ShopTab = this.shopTab, pick?: string): Promise<void> {
     const cfg = shopCfg();
     if (!cfg) { this.toast('상점 데이터가 없어요'); return; }
     const p = await this.loadProfile();
@@ -1336,8 +1341,33 @@ export class GameApp {
       onTab: (t) => void this.showShop(t),
       onBuyPack: () => void this.buyPack(),
       onBuySingle: () => soon('낱장 사기'),
-      onCraft: () => soon('카드 만들기'),
-    }, storyService.packOdds?.()));
+      onCraft: (id) => void this.craft(id),
+    }, { odds: storyService.packOdds?.(), isMaxed: (id) => craftMaxed(p, id), ...(pick ? { pick } : {}) }));
+  }
+
+  /** 2-E 조각으로 카드 만들기: craftCard(코어) → 바로 저장 → 결과 1장 뒤집기 */
+  private async craft(cardId: string): Promise<void> {
+    const p = await this.loadProfile();
+    if (!p || !storyService.craftCard) return;
+    let r;
+    try { r = storyService.craftCard(p, cardId); } catch (e) {
+      const code = e instanceof ShopError ? e.code : '';
+      const cost = storyService.craftCost?.(cardId) ?? 0;
+      this.toast(code === 'noShards' ? `조각이 모자라요 (${p.shards ?? 0}/${cost})`
+        : code === 'cardMaxed' ? `${cardInfo(cardId).name}은(는) 강화 3단계에 최대 장수라 더 만들 수 없어요`
+          : `만들 수 없어요: ${(e as Error).message}`);
+      void this.showShop('shards', cardId);
+      return;
+    }
+    await this.saveProfile(r.profile);
+    if (r.outcome === 'new') this.freshCards.add(r.cardId);
+    const card = { cardId: r.cardId, rarity: r.rarity, outcome: r.outcome, ...(r.amount !== undefined ? { shards: r.amount } : {}) };
+    this.mountM1(renderPackOpen({
+      cards: [card], title: '카드 만들기', pityLine: `조각 -${r.cost} · 남은 조각 ${r.profile.shards ?? 0}`,
+    }, {
+      onDone: () => void this.showShop('shards', r.cardId),
+      onDeck: () => void this.showDeckEdit(),
+    }));
   }
 
   /** 2-E3 골드 팩 사기: openPack(코어) → 바로 저장 → 연출 */

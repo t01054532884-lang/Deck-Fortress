@@ -15,6 +15,16 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEle
   return el;
 }
 
+const OUTCOME_NAME: Record<string, string> = { new: '새 카드', copy: '+1장', material: '강화 재료', shards: '조각' };
+/** 보상 카드 꼬리표: 같은 결과는 ×n으로 묶음(예: "새 카드 · +1장", "강화 재료 ×2") */
+export function outcomeTag(outcomes?: readonly string[]): { kind: string; text: string } | null {
+  if (!outcomes?.length) return null;
+  const n = new Map<string, number>();
+  for (const o of outcomes) n.set(o, (n.get(o) ?? 0) + 1);
+  const text = [...n].map(([o, k]) => `${OUTCOME_NAME[o] ?? o}${k > 1 ? ` ×${k}` : ''}`).join(' · ');
+  return { kind: outcomes.includes('new') ? 'new' : outcomes[0]!, text };
+}
+
 /** 뒷면 → 탭하면 앞면으로 뒤집히는 카드(결과 화면·팩 열기 공용). onOpen은 처음 뒤집힐 때 1번 */
 export function flipCard(cardId: string, title: string, ariaBack: string, onOpen?: () => void): { el: HTMLButtonElement; flip: () => void } {
   const ci = cardInfo(cardId);
@@ -83,7 +93,9 @@ export function renderStageResult(c: StageCompletion, info: StageResultInfo, act
     for (const [i, r] of reward.entries()) {
       const fc = flipCard(r.cardId, r.count > 1 ? `${r.name} ×${r.count}` : r.name, `보상 카드 ${i + 1}`);
       flips.push(fc.flip);
-      row.append(fc.el);
+      // M2: 장마다 들어간 결과(§3) — 덱 제한이 차 있으면 강화 재료로 들어감
+      const tag = outcomeTag(r.outcomes);
+      row.append(tag ? h('div', { cls: 'srslot' }, fc.el, h('span', { cls: `potag ${tag.kind}`, textContent: tag.text })) : fc.el);
     }
     right.append(row);
     // 별이 다 켜진 뒤 차례로 앞면(탭하면 바로)
@@ -108,8 +120,10 @@ export function renderStageResult(c: StageCompletion, info: StageResultInfo, act
 
   // 버튼: 보상을 받았으면 "덱에 넣기"가 먼저, 아니면 승리 = 지도, 패배 = 다시 하기
   const btn = (label: string, fn: () => void, primary = false) => h('button', { cls: primary ? 'primary' : '', textContent: label, onclick: fn });
-  const ids = reward.map((r) => r.cardId);
-  const needDeck = reward.length > 0 || c.deckSlots.after !== c.deckSlots.before;
+  // 덱에 넣을 수 있는 보상 = 장수가 늘어난 카드(새 카드·+1장). 강화 재료·조각으로만 들어갔으면 덱 편집 안내 안 함
+  const addable = reward.filter((r) => !r.outcomes || r.outcomes.some((o) => o === 'new' || o === 'copy'));
+  const ids = addable.map((r) => r.cardId);
+  const needDeck = addable.length > 0 || c.deckSlots.after !== c.deckSlots.before;
   const buttons = won
     ? [btn(needDeck ? '덱에 넣기' : '덱 편집', () => (needDeck ? act.onAddToDeck(ids) : act.onDeck()), needDeck), btn('지도', act.onMap, !needDeck), btn('다시 하기', act.onRetry)]
     : [btn('다시 하기', act.onRetry, true), btn('덱 편집', act.onDeck), btn('지도', act.onMap)];

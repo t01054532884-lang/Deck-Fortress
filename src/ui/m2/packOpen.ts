@@ -32,6 +32,8 @@ export interface PackOpenInfo {
   pityHit?: 'hero' | 'legend';
   /** 꺼졌다 켜서 다시 보여 주는 "열린 팩 결과" */
   replay?: boolean;
+  /** 머리 제목(기본 '골드 카드팩' / 다시 켬 '열린 팩 결과') */
+  title?: string;
   /** 한 팩 더 버튼 문구(없으면 버튼 없음, 예: 골드 부족) */
   againLabel?: string;
 }
@@ -45,7 +47,7 @@ export interface PackOpenActions {
 
 export function renderPackOpen(info: PackOpenInfo, act: PackOpenActions): HTMLElement {
   const root = h('div', { cls: 'm1screen packopen' });
-  const title = info.replay ? '열린 팩 결과' : '골드 카드팩';
+  const title = info.title ?? (info.replay ? '열린 팩 결과' : '골드 카드팩');
   root.append(h('header', { cls: 'm1top' }, h('b', { cls: 'm1title', textContent: title }),
     ...(info.pityHit ? [h('span', { cls: 'badge pkpity', textContent: info.pityHit === 'legend' ? '전설 보장!' : '영웅 보장!' })] : []),
     h('span', { cls: 'm1grow' }), h('span', { cls: 'spity', textContent: info.pityLine })));
