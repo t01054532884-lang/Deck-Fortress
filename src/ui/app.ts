@@ -89,6 +89,7 @@ export class GameApp {
   /** 공성 망치 첫 경고 안내(판마다 한 번) */
   private bossTipShown = false;
   private oppTipShown = false;
+  private leapTipShown = false;
   private notice = '';
   private log: TelemetryRecorder | null = null;
   private logLines: string[] = [];
@@ -354,6 +355,7 @@ export class GameApp {
   private afterLoad(combatCheckpoint: boolean): void {
     this.bossTipShown = false;
     this.oppTipShown = false;
+    this.leapTipShown = false;
     this.mulSel = null;
     this.hideOverlay();
     this.clearSel();
@@ -844,6 +846,14 @@ export class GameApp {
           break;
         }
         case 'bossSummon': {
+          const rc = e.cell as Cell | undefined;
+          if (rc) {
+            // E07 반대편 균열(길 가운데 칸): 그 칸에 보라 고리
+            this.fx.push({ kind: 'summon', a: [rc[0], rc[1]], t: now, dur: 700, color: '#b07bff' });
+            this.renderer.riftWarn.delete(`${rc[0]},${rc[1]}`);
+            this.toast(`균열이 열렸어요! ${enemyName(e.enemyId as string)} ${e.count as number}마리`);
+            break;
+          }
           if (typeof e.spawn === 'number') {
             // E07 반대편 균열: 다른 입구에서 나옴 → 그 입구에 고리
             const sp = this.view ? spawnsOf(this.view)[e.spawn] : undefined;
@@ -857,12 +867,29 @@ export class GameApp {
           break;
         }
         case 'bossSummonWarning': {
+          const until = now + 2000 / Math.max(1, this.speed);
+          const rc = e.cell as Cell | undefined;
+          if (rc) {
+            // 반대편 균열이 길 가운데 칸에서 열림: 입구 대신 그 칸에 보라 테두리
+            this.renderer.riftWarn.set(`${rc[0]},${rc[1]}`, { cell: rc, until });
+            if (!this.oppTipShown) { this.oppTipShown = true; this.toast('길 가운데 균열에서 곧 적이 나와요 — 보라 칸을 보세요'); }
+            break;
+          }
           // 소환 2초 전: 그 입구 깜빡(경고 시간은 데이터 warnSeconds = 이벤트 atTick까지)
           const i = e.spawn as number;
           this.renderer.spawnWarn.set(i, now + 2000 / Math.max(1, this.speed));
           if (!this.oppTipShown) { this.oppTipShown = true; this.toast(`반대편 균열! 곧 입구 ${i + 1}에서 적이 나와요 — 두 입구 모두 지키세요`); }
           break;
         }
+        case 'riftLeap': {
+          // E07 균열 도약: 출발·착지 칸 번쩍(준비 표시는 view.leap로 그림 — 취소되면 view에서 사라짐)
+          const from = e.from as Cell, to = e.to as Cell;
+          for (const cl of [from, to]) this.fx.push({ kind: 'flash', a: [cl[0], cl[1]], t: now, dur: 450, color: '#c9a2ff' });
+          break;
+        }
+        case 'riftLeapWindup':
+          if (!this.leapTipShown) { this.leapTipShown = true; this.toast('보스가 균열 도약을 준비해요! 빨간 칸으로 건너뛰어요'); }
+          break;
         case 'combatStarted':
           this.simSec = 0;
           this.lastShot.clear();
