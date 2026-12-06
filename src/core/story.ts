@@ -1,6 +1,6 @@
 // M1 이야기 모드(1-C): 프로필 모델·검증·직렬화, 지역·스테이지 목록, 덱 편집, 스테이지 전투 시작.
 // 순수 TS. 저장소 읽기·쓰기는 플랫폼(2팀)이 하고, 여기서는 텍스트 ↔ 검증된 객체만 다룬다.
-import type { CollectionCard, DeckCardEntry, DeckCheckView, Game, ProfileData, RegionInfo, StageInfo, StoryService } from './api';
+import type { CollectionCard, DeckCardEntry, DeckCheckView, Game, ProfileData, RegionInfo, ResultSummary, StageCompletion, StageInfo, StoryService } from './api';
 import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
@@ -176,6 +176,34 @@ export function createStoryService(content: Content): StoryService & {
       const q = withDeckIndex(p, index);
       q.activeDeck = index;
       return q;
+    },
+
+    completeStage(p: ProfileData, stageId: string, summary: ResultSummary): StageCompletion {
+      const st = content.stages.get(stageId);
+      if (!st || st.regionId === null) throw new Error(`없는 지역 스테이지 ${stageId}`);
+      if (summary.result === 'inProgress') throw new Error('전투가 끝나지 않았음');
+      const q = clone(p);
+      const won = summary.result === 'won';
+      const cfg = content.balance.stars;
+      const stars = won ? 1 + (summary.coreHp >= summary.coreMaxHp * cfg.hpRatioForTwo ? 1 : 0) + (summary.totalLeaks <= cfg.leaksForThree ? 1 : 0) : 0;
+      const before = q.stages[stageId] ?? { clears: 0, bestStars: 0 };
+      const firstClear = won && before.clears === 0;
+      const lockedBefore = new Set(content.regions.flatMap((r) => r.stageIds).filter((id) => !stageUnlocked(q, id)));
+      const slotsBefore = q.deckSlots;
+      const rewardCards: StageCompletion['rewardCards'] = [];
+      if (won) {
+        q.stages[stageId] = { clears: before.clears + 1, bestStars: Math.max(before.bestStars, stars) };
+        if (st.tutorial) q.tutorialDone = true;
+      }
+      if (firstClear) {
+        for (const e of st.reward.cards) {
+          q.collection[e.cardId] = (q.collection[e.cardId] ?? 0) + e.count;
+          rewardCards.push({ cardId: e.cardId, name: content.cards.get(e.cardId)!.name, count: e.count });
+        }
+        if (st.reward.deckSlots !== undefined) q.deckSlots = Math.max(q.deckSlots, st.reward.deckSlots);
+      }
+      const unlocked = [...lockedBefore].filter((id) => stageUnlocked(q, id));
+      return { profile: q, won, stars, bestStars: q.stages[stageId]?.bestStars ?? 0, firstClear, rewardCards, deckSlots: { before: slotsBefore, after: q.deckSlots }, unlocked };
     },
 
     newStageGame(seed: number, p: ProfileData, stageId: string): Game {

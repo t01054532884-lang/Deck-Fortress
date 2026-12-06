@@ -98,3 +98,67 @@ describe('1-A·1-C 지역 목록·스테이지 전투', () => {
     expect(gameFactory.listStarterDecks().map((d) => d.id)).not.toContain('starter-tutorial');
   });
 });
+
+describe('1-D 결과 반영', () => {
+  const sum = (over: Partial<import('../src/core/api').ResultSummary>): import('../src/core/api').ResultSummary => ({
+    result: 'won', reachedWave: 4, maxWave: 4, coreHp: 20, coreMaxHp: 20, totalLeaks: 0, leaksPerWave: [], totalKills: 0, towers: [], byCard: [], slowAssistTotal: 0, deck: { deckId: null, cards: [] }, seed: 1, ...over,
+  });
+  it('별: ★1 클리어, ★2 HP 50% 이상, ★3 누출 0', () => {
+    const p = S.newProfile();
+    expect(S.completeStage(p, '1-1', sum({ coreHp: 20, totalLeaks: 0 })).stars).toBe(3);
+    expect(S.completeStage(p, '1-1', sum({ coreHp: 10, totalLeaks: 3 })).stars).toBe(2);
+    expect(S.completeStage(p, '1-1', sum({ coreHp: 9, totalLeaks: 0 })).stars).toBe(2);
+    expect(S.completeStage(p, '1-1', sum({ coreHp: 9, totalLeaks: 1 })).stars).toBe(1);
+    expect(S.completeStage(p, '1-1', sum({ result: 'lost', coreHp: 0 })).stars).toBe(0);
+  });
+  it('첫 클리어: 보상 카드가 컬렉션에, 다음 스테이지 열림, 튜토리얼 끝. 두 번째는 보상 없음', () => {
+    const p0 = S.newProfile();
+    const c1 = S.completeStage(p0, '1-1', sum({ coreHp: 12, totalLeaks: 2 }));
+    expect(c1).toMatchObject({ won: true, firstClear: true, stars: 2, bestStars: 2, unlocked: ['1-2'], deckSlots: { before: 10, after: 10 } });
+    expect(c1.rewardCards).toEqual([{ cardId: 'C05', name: '박격포', count: 1 }]);
+    expect(c1.profile.collection.C05).toBe(1);
+    expect(c1.profile.tutorialDone).toBe(true);
+    expect(p0.collection.C05).toBeUndefined(); // 원본 불변
+    const c2 = S.completeStage(c1.profile, '1-1', sum({}));
+    expect(c2).toMatchObject({ firstClear: false, rewardCards: [], stars: 3, bestStars: 3, unlocked: [] });
+    expect(c2.profile.collection.C05).toBe(1);
+    expect(c2.profile.stages['1-1']).toEqual({ clears: 2, bestStars: 3 });
+    // 최고 별은 낮아지지 않음
+    expect(S.completeStage(c2.profile, '1-1', sum({ coreHp: 5, totalLeaks: 9 })).bestStars).toBe(3);
+  });
+  it('패배는 기록·보상 없음', () => {
+    const p = S.newProfile();
+    const r = S.completeStage(p, '1-1', sum({ result: 'lost', coreHp: 0 }));
+    expect(r).toMatchObject({ won: false, firstClear: false, rewardCards: [], unlocked: [] });
+    expect(r.profile).toEqual(p);
+  });
+  it('1-9 첫 클리어: 관통탑·독탑, 덱 칸 12 — 지역 1 전체 보상 합계(8 + 보스 2), 각 한 번만', () => {
+    let p = S.newProfile();
+    for (const id of content.regions[0]!.stageIds) {
+      p = S.completeStage(p, id, sum({})).profile;
+      p = S.completeStage(p, id, sum({})).profile; // 두 번째 클리어는 보상 없음
+    }
+    expect(p.deckSlots).toBe(12);
+    const total = Object.values(p.collection).reduce((a, b) => a + b, 0);
+    expect(total).toBe(10 + 8 + 2);
+    expect(p.collection).toMatchObject({ C05: 1, C07: 1, N01: 1, N04: 2, C08: 1, N02: 1, N08: 1, R01: 1, R03: 1 });
+  });
+  it('실제 전투 결과로 반영(1-1 승리)', () => {
+    const p = S.newProfile();
+    const g = S.newStageGame(11, p, '1-1');
+    g.tutorialInput!({ kind: 'skip' });
+    for (let w = 0; w < 6 && g.view().phase === 'prep'; w++) {
+      for (const h of g.view().hand) {
+        if (!h.playable || content.cards.get(h.cardId)!.kind !== 'tower') continue;
+        const c = ([[3, 2], [5, 4], [7, 2], [9, 4], [4, 2], [6, 4]] as [number, number][]).find((x) => g.preview(h.instanceId, x).valid);
+        if (c) g.execute({ kind: 'playCard', commandId: `p${w}-${h.instanceId}`, cardInstanceId: h.instanceId, cell: c });
+      }
+      g.execute({ kind: 'startCombat', commandId: `s${w}` });
+      while (g.view().phase === 'combat') g.advance(0.5, 2);
+    }
+    const s = g.summary!();
+    const r = S.completeStage(p, '1-1', s);
+    expect(r.won).toBe(s.result === 'won');
+    if (r.won) expect(r.profile.collection.C05).toBe(1);
+  });
+});

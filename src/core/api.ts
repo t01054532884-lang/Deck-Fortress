@@ -245,4 +245,21 @@ export interface StoryService {
   setActiveDeck(p: ProfileData, index: number): ProfileData;
   /** 사용 중인 덱으로 스테이지 전투 시작. 잠긴 스테이지·규칙 위반 덱이면 오류 */
   newStageGame(seed: number, p: ProfileData, stageId: string): Game;
+  /** 전투가 끝난 뒤(승리·패배) 결과 반영: 별·첫 클리어 보상·다음 스테이지 열기. 새 프로필을 저장할 것 */
+  completeStage(p: ProfileData, stageId: string, summary: ResultSummary): StageCompletion;
+}
+
+export interface StageCompletion {
+  profile: ProfileData;
+  won: boolean;
+  /** 이번 판 별(0 = 패배). ★1 클리어, ★2 기지 HP 50% 이상, ★3 누출 0 */
+  stars: number;
+  /** 이번에 처음 얻은 별 수만큼 갱신된 최고 별 */
+  bestStars: number;
+  firstClear: boolean;
+  /** 첫 클리어 보상(두 번째부터는 빈 배열) */
+  rewardCards: { cardId: string; name: string; count: number }[];
+  deckSlots: { before: number; after: number };
+  /** 이번에 새로 열린 스테이지 id */
+  unlocked: string[];
 }
