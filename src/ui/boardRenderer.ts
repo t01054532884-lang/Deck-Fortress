@@ -16,6 +16,7 @@ type Shape = 'square' | 'tri' | 'circle' | 'diamond' | 'hex' | 'hexs' | 'flat' |
 export const STRUCT_STYLE: Record<string, { color: string; glyph: string; shape: Shape; edge?: string }> = {
   C01: { color: '#7b8494', glyph: '', shape: 'square' },
   C02: { color: '#7b8494', glyph: '', shape: 'square' },
+  N02: { color: '#7b8494', glyph: '', shape: 'square' }, // I자 방벽(방벽 계열, 도형 모드에서 '?'로 나오던 것)
   C03: { color: '#4ea3ff', glyph: 'A', shape: 'tri' },
   C04: { color: '#ff8a3d', glyph: 'F', shape: 'circle' },
   C05: { color: '#e6c84a', glyph: 'M', shape: 'square' },
@@ -342,7 +343,7 @@ export class BoardRenderer {
 
     // 효과
     for (const f of fx) {
-      const k = Math.min(1, (now - f.t) / f.dur);
+      const k = Math.min(1, Math.max(0, (now - f.t) / f.dur)); // 이번 프레임 시작보다 늦게 생긴 효과는 0부터(음수 반지름 → arc 예외 → 그리기 멈춤 방지)
       const a = 1 - k;
       c.globalAlpha = a;
       const ax = (f.a[0] + 0.5) * s, ay = (f.a[1] + 0.5) * s;
