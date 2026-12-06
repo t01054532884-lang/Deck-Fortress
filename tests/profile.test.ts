@@ -119,7 +119,7 @@ describe('1-D 결과 반영', () => {
     const p0 = S.newProfile();
     const c1 = S.completeStage(p0, '1-1', sum({ coreHp: 12, totalLeaks: 2 }));
     expect(c1).toMatchObject({ won: true, firstClear: true, stars: 2, bestStars: 2, unlocked: ['1-2'], deckSlots: { before: 10, after: 10 } });
-    expect(c1.rewardCards).toEqual([{ cardId: 'C05', name: '박격포', count: 1 }]);
+    expect(c1.rewardCards).toEqual([{ cardId: 'C05', name: '박격포', count: 1, outcomes: ['new'] }]);
     expect(c1.profile.collection.C05).toBe(1);
     expect(c1.profile.tutorialDone).toBe(true);
     expect(p0.collection.C05).toBeUndefined(); // 원본 불변

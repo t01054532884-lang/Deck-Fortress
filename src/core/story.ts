@@ -6,7 +6,7 @@ import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
 import { contentForStage } from './stage';
-import { ackPack, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
+import { ackPack, craftCard, craftCost, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
 
 export const PROFILE_SCHEMA_VERSION = 2;
 export const TUTORIAL_DECK_ID = 'starter-tutorial';
@@ -147,6 +147,8 @@ export function createStoryService(content: Content): DeckFortressStoryService {
     return p;
   };
   const rollDaily = rollDailyShop;
+  /** 상점 데이터가 있고 v2 프로필이면 새 카드는 §3 흐름 */
+  const shopOn = (p: ProfileData) => !!content.economy?.shop && !!p.enhance;
 
   const withDeckIndex = (p: ProfileData, index: number): ProfileData => {
     if (!Number.isInteger(index) || index < 0 || index >= p.decks.length) throw new Error(`없는 덱 번호 ${index}`);
@@ -284,8 +286,11 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       }
       if (firstClear) {
         for (const e of st.reward.cards) {
-          q.collection[e.cardId] = (q.collection[e.cardId] ?? 0) + e.count;
-          rewardCards.push({ cardId: e.cardId, name: content.cards.get(e.cardId)!.name, count: e.count });
+          const entry: StageCompletion['rewardCards'][number] = { cardId: e.cardId, name: content.cards.get(e.cardId)!.name, count: e.count };
+          // M2(상점 데이터 + v2 프로필): 보상 카드도 §3 흐름(덱 제한이 차 있으면 강화 재료). 아니면 M1처럼 장수만 더함
+          if (shopOn(q)) entry.outcomes = Array.from({ length: e.count }, () => grantCard(content, q, e.cardId).outcome);
+          else q.collection[e.cardId] = (q.collection[e.cardId] ?? 0) + e.count;
+          rewardCards.push(entry);
         }
         if (st.reward.deckSlots !== undefined) q.deckSlots = Math.max(q.deckSlots, st.reward.deckSlots);
         if (st.reward.pick && !q.picks?.[stageId]) (q.picks ??= {})[stageId] = {};
@@ -323,6 +328,12 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       return openPack(content, p, source, today);
     },
     ackPack,
+    craftCard(p: ProfileData, cardId: string) {
+      return craftCard(content, p, cardId);
+    },
+    craftCost(cardId: string) {
+      return content.economy?.shop ? craftCost(content, cardId) : null;
+    },
     choosePick(p: ProfileData, stageId: string, cardIds: string[]): ProfileData {
       const opts = content.stages.get(stageId)?.reward.pick;
       const pk = p.picks?.[stageId];
@@ -330,7 +341,10 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       if (pk.chosen !== undefined) throw new Error(`이미 고름 ${stageId}`);
       if (cardIds.length !== opts.count || new Set(cardIds).size !== cardIds.length || cardIds.some((c) => !opts.cardIds.includes(c))) throw new Error(`고를 수 없는 카드 ${cardIds.join(',')}`);
       const q = clone(p);
-      for (const c of cardIds) q.collection[c] = (q.collection[c] ?? 0) + 1;
+      for (const c of cardIds) {
+        if (shopOn(q)) grantCard(content, q, c);
+        else q.collection[c] = (q.collection[c] ?? 0) + 1;
+      }
       q.picks![stageId] = { chosen: [...cardIds] };
       return q;
     },

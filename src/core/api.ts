@@ -318,6 +318,10 @@ export interface StoryService {
   openPack?(p: ProfileData, source: PackSource, today?: string): PackOpenResult;
   /** 연출을 다 봤음: pack.pending을 지운 새 프로필 */
   ackPack?(p: ProfileData): ProfileData;
+  /** M2 1-E4 카드 만들기(명세 §4.2): 조각으로 팩 풀 28종 중 아무 카드. 결과는 §3 흐름. 실패 ShopError(noShards | notInPool | cardMaxed) */
+  craftCard?(p: ProfileData, cardId: string): CraftResult;
+  /** 카드 만들기 값(조각) — 상점 데이터 없으면 null */
+  craftCost?(cardId: string): number | null;
 }
 
 export interface StageCompletion {
@@ -329,7 +333,7 @@ export interface StageCompletion {
   bestStars: number;
   firstClear: boolean;
   /** 첫 클리어 보상(두 번째부터는 빈 배열) */
-  rewardCards: { cardId: string; name: string; count: number }[];
+  rewardCards: { cardId: string; name: string; count: number; outcomes?: CardGrantOutcome[] }[];
   deckSlots: { before: number; after: number };
   /** 이번에 새로 열린 스테이지 id */
   unlocked: string[];
@@ -373,3 +377,6 @@ export interface PackOpenResult {
   /** 연 뒤의 천장 수(= profile.pack.pityHero / pityLegend) */
   pity: { pityHero: number; pityLegend: number };
 }
+
+/** 카드 만들기 결과. profile은 조각·카드가 이미 바뀐 것 — 받는 즉시 저장 */
+export interface CraftResult { profile: ProfileData; cardId: string; rarity: string; cost: number; outcome: CardGrantOutcome; amount?: number }
