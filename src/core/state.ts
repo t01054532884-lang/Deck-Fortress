@@ -57,6 +57,8 @@ export interface DomainState {
   coreModifications?: number;
   /** N06 비상 보급 이번 웨이브 사용 횟수 */
   supplyGainUsedThisWave?: number;
+  /** M2 1-E6: 이 게임에 걸린 강화 단계(카드 ID → 1~3). 체크포인트에 같이 저장, 복원 때 같은 수치 */
+  enhance?: Record<string, number>;
 }
 
 export const cloneState = (s: DomainState): DomainState => JSON.parse(JSON.stringify(s)) as DomainState;
