@@ -6,7 +6,7 @@ import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
 import { contentForStage } from './stage';
 
-export const PROFILE_SCHEMA_VERSION = 1;
+export const PROFILE_SCHEMA_VERSION = 2;
 export const TUTORIAL_DECK_ID = 'starter-tutorial';
 
 export type ProfileErrorCode = 'malformed' | 'schema_version' | 'checksum' | 'invalid';
@@ -81,6 +81,22 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       if (!isInt(r?.clears) || !isInt(r?.bestStars) || r.bestStars > 3) bad.push(`stages ${id}: 기록 형식`);
     }
     if (typeof p.tutorialDone !== 'boolean') bad.push('tutorialDone');
+    if (p.schemaVersion === 2) {
+      const n = (v: unknown) => Number.isInteger(v) && (v as number) >= 0;
+      if (!p.wallet || !n(p.wallet.gold) || p.wallet.gems !== 0) bad.push('wallet');
+      if (!n(p.shards)) bad.push('shards');
+      if (typeof p.enhance !== 'object' || p.enhance === null) bad.push('enhance');
+      else for (const [id, e] of Object.entries(p.enhance)) if (!content.cards.has(id) || !n(e?.level) || e.level > 3 || !n(e?.material)) bad.push(`enhance ${id}`);
+      if (!p.pack || !n(p.pack.opened) || !n(p.pack.pityHero) || !n(p.pack.pityLegend) || !Number.isInteger(p.pack.rng)) bad.push('pack');
+      const d = p.daily;
+      if (!d || typeof d.date !== 'string' || !n(d.adGold) || !n(d.adPack) || !n(d.retryGold) || !Array.isArray(d.singles)) bad.push('daily');
+      if (typeof p.starGold !== 'object' || p.starGold === null) bad.push('starGold');
+      else for (const id of Object.keys(p.starGold)) if (!content.stages.has(id)) bad.push(`starGold: 없는 스테이지 ${id}`);
+      if (typeof p.flags?.m1GoldBackfill !== 'boolean') bad.push('flags');
+      if (!Array.isArray(p.purchases)) bad.push('purchases');
+      if (typeof p.adFree !== 'boolean') bad.push('adFree');
+      if (p.ownerKey !== undefined && typeof p.ownerKey !== 'string') bad.push('ownerKey');
+    }
     if (p.picks !== undefined) {
       if (typeof p.picks !== 'object' || p.picks === null) bad.push('picks');
       else for (const [id, pk] of Object.entries(p.picks)) {
@@ -95,6 +111,37 @@ export function createStoryService(content: Content): DeckFortressStoryService {
   const checkProfileDeck = (p: ProfileData, cards: readonly DeckCardEntry[]): DeckCheckView => {
     const r = checkDeck(content, normalizeDeck(cards), { rule: 'story', slots: p.deckSlots, owned: p.collection });
     return { canStart: r.canDepart, total: r.summary.total, slots: p.deckSlots, issues: r.issues.map((i) => ({ ...i })) };
+  };
+
+  const isBossStage = (stageId: string): boolean => {
+    const st = content.stages.get(stageId);
+    return !!st && st.waves.some((w) => w.groups.some((g) => content.enemies.get(g.enemyId)?.boss === true));
+  };
+  const firstClearGold = (stageId: string): number => {
+    const g = content.economy?.gold;
+    return g ? (isBossStage(stageId) ? g.firstClearBoss : g.firstClear) : 0;
+  };
+  /** v2 기본 칸(빈 값). M4 자리는 0·빈 값 고정 */
+  const v2Defaults = () => ({
+    wallet: { gold: 0, gems: 0 }, shards: 0, enhance: {} as Record<string, { level: number; material: number }>,
+    pack: { opened: 0, pityHero: 0, pityLegend: 0, rng: 0 },
+    daily: { date: '', adGold: 0, adPack: 0, retryGold: 0, singles: [] as { cardId: string; bought: boolean }[] },
+    starGold: {} as Record<string, { two?: boolean; three?: boolean }>,
+    flags: { m1GoldBackfill: false }, purchases: [] as unknown[], adFree: false,
+  });
+  /** v1 → v2: 진행 기록은 그대로, v2 칸을 더하고 이미 깬 지역 스테이지의 첫 클리어 골드를 1번 소급(Q-R2-5) */
+  const migrateV1 = (body: Record<string, unknown>): ProfileData => {
+    const p = { ...(clone(body) as unknown as ProfileData), ...v2Defaults(), schemaVersion: PROFILE_SCHEMA_VERSION };
+    return backfill(p);
+  };
+  const backfill = (p: ProfileData): ProfileData => {
+    if (p.flags!.m1GoldBackfill) return p;
+    for (const [id, r] of Object.entries(p.stages)) if (r.clears > 0 && content.stages.get(id)?.regionId) p.wallet!.gold += firstClearGold(id);
+    p.flags!.m1GoldBackfill = true;
+    return p;
+  };
+  const rollDaily = (p: ProfileData, today: string) => {
+    if (p.daily!.date !== today) p.daily = { date: today, adGold: 0, adPack: 0, retryGold: 0, singles: [] };
   };
 
   const withDeckIndex = (p: ProfileData, index: number): ProfileData => {
@@ -114,6 +161,7 @@ export function createStoryService(content: Content): DeckFortressStoryService {
         schemaVersion: PROFILE_SCHEMA_VERSION,
         collection: Object.fromEntries(tut.cards.map((e) => [e.cardId, e.count])),
         decks, activeDeck: 0, deckSlots: story.slotsStart, stages: {}, tutorialDone: false,
+        ...v2Defaults(), flags: { m1GoldBackfill: true }, // 새 프로필은 소급할 기록이 없음
       };
     },
 
@@ -129,12 +177,24 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       }
       if (typeof obj !== 'object' || obj === null) throw new ProfileError('malformed', '객체가 아님');
       const { checksum, ...body } = obj as ProfileData & { checksum?: unknown };
-      if (body.schemaVersion !== PROFILE_SCHEMA_VERSION) throw new ProfileError('schema_version', `지원하지 않는 프로필 스키마 ${String(body.schemaVersion)}`);
+      if (body.schemaVersion !== 1 && body.schemaVersion !== PROFILE_SCHEMA_VERSION) throw new ProfileError('schema_version', `지원하지 않는 프로필 스키마 ${String(body.schemaVersion)}`);
       if (checksum !== undefined && checksum !== fnv1a(JSON.stringify(body))) throw new ProfileError('checksum', '체크섬 불일치(파일 일부 손상)');
-      const p: ProfileData = {
+      const base: ProfileData = {
         schemaVersion: body.schemaVersion, collection: body.collection, decks: body.decks, activeDeck: body.activeDeck,
         deckSlots: body.deckSlots, stages: body.stages, tutorialDone: body.tutorialDone,
         ...(body.picks !== undefined ? { picks: body.picks } : {}),
+      };
+      if (body.schemaVersion === 1) {
+        // v1은 v1 칸만으로 먼저 검증한 뒤 v2로 옮긴다(소급 골드 1번)
+        const bad1 = validateProfile(base);
+        if (bad1.length) throw new ProfileError('invalid', bad1.join('; '));
+        return migrateV1(base as unknown as Record<string, unknown>);
+      }
+      const p: ProfileData = {
+        ...base,
+        wallet: body.wallet, shards: body.shards, enhance: body.enhance, pack: body.pack, daily: body.daily,
+        starGold: body.starGold, flags: body.flags, purchases: body.purchases, adFree: body.adFree,
+        ...(body.ownerKey !== undefined ? { ownerKey: body.ownerKey } : {}),
       };
       const bad = validateProfile(p);
       if (bad.length) throw new ProfileError('invalid', bad.join('; '));
@@ -201,7 +261,7 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       return q;
     },
 
-    completeStage(p: ProfileData, stageId: string, summary: ResultSummary): StageCompletion {
+    completeStage(p: ProfileData, stageId: string, summary: ResultSummary, today?: string): StageCompletion {
       const st = content.stages.get(stageId);
       if (!st || st.regionId === null) throw new Error(`없는 지역 스테이지 ${stageId}`);
       if (summary.result === 'inProgress') throw new Error('전투가 끝나지 않았음');
@@ -226,8 +286,28 @@ export function createStoryService(content: Content): DeckFortressStoryService {
         if (st.reward.deckSlots !== undefined) q.deckSlots = Math.max(q.deckSlots, st.reward.deckSlots);
         if (st.reward.pick && !q.picks?.[stageId]) (q.picks ??= {})[stageId] = {};
       }
+      // 골드(상점 명세 §1.1): 첫 클리어 100/보스 300, 별 ★2·★3 처음 1번(보스 ×2), 재도전 승리 하루 한도
+      const gc = content.economy?.gold;
+      let gold: StageCompletion['gold'];
+      if (gc && q.wallet) {
+        const g = { firstClear: firstClearGold(stageId) * (firstClear ? 1 : 0), stars: 0, retry: 0, total: 0 };
+        if (won) {
+          const mul = isBossStage(stageId) ? gc.bossStarMultiplier : 1;
+          const sg = (q.starGold![stageId] ??= {});
+          if (stars >= 2 && !sg.two) { g.stars += gc.starTwo * mul; sg.two = true; }
+          if (stars >= 3 && !sg.three) { g.stars += gc.starThree * mul; sg.three = true; }
+          if (!firstClear && today !== undefined) {
+            rollDaily(q, today);
+            if (q.daily!.retryGold < gc.retryWinDailyLimit) { g.retry = gc.retryWin; q.daily!.retryGold++; }
+          }
+        }
+        g.total = g.firstClear + g.stars + g.retry;
+        q.wallet.gold += g.total;
+        gold = g;
+      }
       const unlocked = [...lockedBefore].filter((id) => stageUnlocked(q, id));
       const out: StageCompletion = { profile: q, won, stars, bestStars: q.stages[stageId]?.bestStars ?? 0, firstClear, rewardCards, deckSlots: { before: slotsBefore, after: q.deckSlots }, unlocked };
+      if (gold) out.gold = gold;
       if (firstClear && st.reward.pick) out.pick = { stageId, count: st.reward.pick.count, cards: st.reward.pick.cardIds.map((c) => ({ cardId: c, name: content.cards.get(c)!.name })) };
       return out;
     },

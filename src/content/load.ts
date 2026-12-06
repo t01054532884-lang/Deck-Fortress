@@ -491,7 +491,20 @@ export function loadContent(raw: RawContent): Content {
   for (const [id, c] of cards) if (c.phase === 'P0' && !seenDeck.has(id)) warnings.push(`cards ${id}: P0 카드인데 시작 덱에 없음`);
 
   if (issues.length) throw new ContentError(issues);
-  const content: Content = { contentVersion, balance, board, encounterId, cards, enemies, waves, starterDeck, starterDecks, defaultDeckId, warnings, usableCardIds, maps, stages, regions };
+  // ── economy ──
+  let economy: Content['economy'] = null;
+  if (raw.economy !== undefined) {
+    const eg = isObj(raw.economy) && isObj(raw.economy.gold) ? raw.economy.gold : (err('economy: gold 없음'), {} as Obj);
+    const keys = ['firstClear', 'firstClearBoss', 'retryWin', 'retryWinDailyLimit', 'starTwo', 'starThree', 'bossStarMultiplier', 'adGold', 'adGoldDailyLimit'] as const;
+    const gold = {} as Record<(typeof keys)[number], number>;
+    for (const k of keys) {
+      const v = eg[k];
+      if (!isInt(v) || (v as number) < 0) err(`economy: gold.${k} 0 이상 정수 아님`);
+      gold[k] = isInt(v) ? (v as number) : 0;
+    }
+    economy = { gold };
+  }
+  const content: Content = { contentVersion, economy, balance, board, encounterId, cards, enemies, waves, starterDeck, starterDecks, defaultDeckId, warnings, usableCardIds, maps, stages, regions };
   // 시작 덱은 자기 규칙(prototype = 기획서 6장, story = M1 §2, 덱 칸 시작값)을 통과해야 한다
   for (const [id, d] of starterDecks) {
     const r = checkDeck(content, d.cards, { rule: d.deckRule });

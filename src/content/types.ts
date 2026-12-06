@@ -183,6 +183,8 @@ export interface DeckEntry {
 
 export interface Content {
   contentVersion: string;
+  /** economy.json(없으면 null) */
+  economy: EconomyConfig | null;
   balance: BalanceConfig;
   board: BoardDef;
   encounterId: string;
@@ -238,4 +240,13 @@ export interface RawContent {
   /** M1: 맵 목록·스테이지(선택) */
   maps?: unknown;
   stages?: unknown;
+  /** M2: 골드·상점 수치(선택, 없으면 골드 지급 없음) */
+  economy?: unknown;
 }
+
+/** M2 골드 수치(economy.json gold) */
+export interface GoldConfig {
+  firstClear: number; firstClearBoss: number; retryWin: number; retryWinDailyLimit: number;
+  starTwo: number; starThree: number; bossStarMultiplier: number; adGold: number; adGoldDailyLimit: number;
+}
+export interface EconomyConfig { gold: GoldConfig }
