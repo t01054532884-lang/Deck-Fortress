@@ -518,3 +518,19 @@ button.on { outline: 2px solid var(--gold); }
   .sback { width: 60px; height: 84px; }
   .spack { gap: 18px; }
 }
+
+/* 2-E2 확률 보기 시트 */
+.soddsov { z-index: 12; }
+.soddssheet { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 24px - var(--sat) - var(--sab));
+  display: flex; flex-direction: column; overflow: hidden; }
+.sohead { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--line); }
+.sohead .soclose { min-height: 44px; padding: 0 16px; }
+.sobody { overflow-y: auto; padding: 8px 14px 14px; }
+.sobody h4 { margin: 12px 0 4px; font-size: .95em; }
+.sogold { margin: 4px 0 0; color: var(--gold); font-weight: 700; }
+.sotab { width: 100%; border-collapse: collapse; font-size: .88em; font-variant-numeric: tabular-nums; }
+.sotab th, .sotab td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+.sotab th:first-child, .sotab td:first-child, .socards td:nth-child(2), .socards th:nth-child(2) { text-align: left; }
+.sotab th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+.sotab tr.legend td { color: var(--gold); }
+.sopity { margin: 0; padding-left: 18px; font-size: .88em; display: flex; flex-direction: column; gap: 3px; }
