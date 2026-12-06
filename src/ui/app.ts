@@ -1335,14 +1335,35 @@ export class GameApp {
     if (!p) return;
     if (p.pack?.pending) { this.showPackOpen(p, true); return; }
     this.shopTab = tab;
-    const soon = (what: string): void => this.toast(`${what}는 곧 열려요`);
     this.mountM1(renderShop(p, cfg, today(), tab, {
       onBack: () => void this.showRegion(),
       onTab: (t) => void this.showShop(t),
       onBuyPack: () => void this.buyPack(),
-      onBuySingle: () => soon('낱장 사기'),
+      onBuySingle: (slot) => void this.buySingle(slot),
       onCraft: (id) => void this.craft(id),
-    }, { odds: storyService.packOdds?.(), isMaxed: (id) => craftMaxed(p, id), ...(pick ? { pick } : {}) }));
+    }, { odds: storyService.packOdds?.(), isMaxed: (id) => craftMaxed(p, id), ...(pick ? { pick } : {}), ...(storyService.dailySingles ? { singles: storyService.dailySingles(p, today()) } : {}) }));
+  }
+
+  /** 2-E 오늘의 낱장 사기(확인 창 없음, 관리자팀 승인): buySingle → 바로 저장 → 1장 뒤집기 */
+  private async buySingle(slot: number): Promise<void> {
+    const p = await this.loadProfile();
+    if (!p || !storyService.buySingle) return;
+    let r;
+    try { r = storyService.buySingle(p, slot, today()); } catch (e) {
+      const code = e instanceof ShopError ? e.code : '';
+      this.toast(code === 'noGold' ? '골드가 모자라요' : code === 'alreadyBought' ? '이 칸은 오늘 이미 샀어요. 자정에 바뀌어요' : `살 수 없어요: ${(e as Error).message}`);
+      void this.showShop('singles');
+      return;
+    }
+    await this.saveProfile(r.profile);
+    if (r.outcome === 'new') this.freshCards.add(r.cardId);
+    this.mountM1(renderPackOpen({
+      cards: [{ cardId: r.cardId, rarity: r.rarity, outcome: r.outcome, ...(r.amount !== undefined ? { shards: r.amount } : {}) }],
+      title: '오늘의 낱장', pityLine: `골드 -${r.price} · 남은 골드 ${(r.profile.wallet?.gold ?? 0).toLocaleString('ko-KR')}`,
+    }, {
+      onDone: () => void this.showShop('singles'),
+      onDeck: () => void this.showDeckEdit(),
+    }));
   }
 
   /** 2-E 조각으로 카드 만들기: craftCard(코어) → 바로 저장 → 결과 1장 뒤집기 */
