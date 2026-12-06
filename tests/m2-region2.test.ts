@@ -26,10 +26,10 @@ describe('지역 2 데이터', () => {
       if (v.board.spawns && v.board.spawns.length > 1) expect(v.paths!.every((p) => p.length > 0), id).toBe(true);
     }
   });
-  it('표기 대응: 2-9 W8 = X@1 + 20a@2 + 10e@1 (분열체 0.6초, 입구 번호 0/1)', () => {
+  it('표기 대응: 2-9 W8 = X@1 + 9a@2 + 5e@1 (1-G2 조정, 분열체 0.6초, 입구 번호 0/1)', () => {
     const w8 = content.stages.get('2-9')!.waves[7]!;
-    expect(w8.groups.map((g) => [g.enemyId, g.count, g.spawn])).toEqual([['E07', 1, 0], ['E01', 20, 1], ['E06', 10, 0]]);
-    expect(content.stages.get('2-2')!.waves[1]!.groups[0]).toMatchObject({ enemyId: 'E06', count: 6, intervalTicks: 12 });
+    expect(w8.groups.map((g) => [g.enemyId, g.count, g.spawn])).toEqual([['E07', 1, 0], ['E01', 9, 1], ['E06', 5, 0]]);
+    expect(content.stages.get('2-2')!.waves[1]!.groups[0]).toMatchObject({ enemyId: 'E06', count: 4, intervalTicks: 12 });
   });
   it('보상표: 카드 11장(2-9는 C09+H02, 덱 칸 15, 고르기 N03/R02/C10 중 1)', () => {
     const cards = R2.flatMap((id) => content.stages.get(id)!.reward.cards.flatMap((e) => Array(e.count).fill(e.cardId)));
@@ -82,5 +82,39 @@ describe('지역 해금·2-9 고르기', () => {
     const re = S.parseProfile(S.serializeProfile(p));
     expect(re.picks).toEqual({ '2-9': {} });
     expect(S.choosePick!(re, '2-9', ['C10']).collection.C10).toBe((p.collection.C10 ?? 0) + 1);
+  });
+});
+
+describe('1-G2 기준 덱·봇(입구 2개)', async () => {
+  const { M2_STAGE_DECKS } = await import('./balance/m1-decks');
+  const { checkDeck } = await import('../src/content');
+  const { botPrep } = await import('../src/sim/bots');
+  it('기준 덱: 덱 칸 12, 그 스테이지 전까지 받은 카드만(story 규칙 통과)', () => {
+    const R1 = content.regions[0]!.stageIds;
+    for (const [key, deck] of Object.entries(M2_STAGE_DECKS)) {
+      const stage = key.replace(/[ABC]$/, '');
+      const before = [...R1, ...R2.slice(0, R2.indexOf(stage))];
+      const p = before.reduce((q, id) => S.completeStage(q, id, sum()).profile, S.newProfile());
+      const r = checkDeck(content, deck, { rule: 'story', slots: 12, owned: p.collection });
+      expect(r.issues.map((i) => i.code), key).toEqual([]);
+    }
+  });
+  it('봇이 입구 2개 맵에서 두 길 모두에 공격탑을 짓는다(2-3·2-4·2-6·2-8·2-9, 웨이브 3 준비 끝)', () => {
+    for (const id of ['2-3', '2-4', '2-6', '2-8', '2-9']) {
+      const c = contentForStage(content, id);
+      const g = DeckFortressGame.create(c, 7, M2_STAGE_DECKS[id]!, { skipDeckRules: true });
+      for (let w = 0; w < 3; w++) {
+        botPrep(g, c, 'maze', { towersFirstUntilWave: 1 });
+        if (w === 2) break;
+        g.execute({ kind: 'startCombat', commandId: `s${w}` });
+        for (let n = 0; n < 1e5 && g.view().phase === 'combat'; n++) g.advanceTicks(1);
+      }
+      const v = g.view();
+      const covers = v.paths!.map((path) => v.structures.filter((s) => {
+        const t = c.cards.get(s.cardId)!;
+        return t.kind === 'tower' && path.some((q) => Math.hypot(q[0] - s.cells[0]![0], q[1] - s.cells[0]![1]) <= t.tower!.range);
+      }).length);
+      expect(covers.every((n) => n >= 1), `${id} ${covers}`).toBe(true);
+    }
   });
 });
