@@ -322,6 +322,8 @@ export interface StoryService {
   craftCard?(p: ProfileData, cardId: string): CraftResult;
   /** 카드 만들기 값(조각) — 상점 데이터 없으면 null */
   craftCost?(cardId: string): number | null;
+  /** 누르기 전에 만들 수 있는지(버튼 회색 표시용). craftCard와 같은 규칙 */
+  craftCheck?(p: ProfileData, cardId: string): CraftCheck;
   /** M2 1-E5 오늘의 낱장(명세 §4.1): 날짜 + 식별키로 정한 3장(같은 날 같은 3장). 프로필은 안 바꿈. ownerKey 생략 시 p.ownerKey ?? 'local' */
   dailySingles?(p: ProfileData, today: string, ownerKey?: string): DailySingle[];
   /** 낱장 사기(칸마다 하루 1장). 실패 ShopError(noGold | alreadyBought | badSlot) */
@@ -389,3 +391,6 @@ export interface CraftResult { profile: ProfileData; cardId: string; rarity: str
 export interface DailySingle { slot: number; cardId: string; name: string; rarity: string; price: number; bought: boolean }
 /** 낱장을 산 결과. profile은 골드·카드·daily.singles가 이미 바뀐 것 — 받는 즉시 저장 */
 export interface BuySingleResult { profile: ProfileData; slot: number; cardId: string; rarity: string; price: number; outcome: CardGrantOutcome; amount?: number }
+
+/** 카드 만들기 가능 여부. cost는 풀 밖이면 null */
+export interface CraftCheck { cost: number | null; ok: boolean; reason?: 'noShards' | 'cardMaxed' | 'notInPool' }
