@@ -1,11 +1,12 @@
 // M1 이야기 모드(1-C): 프로필 모델·검증·직렬화, 지역·스테이지 목록, 덱 편집, 스테이지 전투 시작.
 // 순수 TS. 저장소 읽기·쓰기는 플랫폼(2팀)이 하고, 여기서는 텍스트 ↔ 검증된 객체만 다룬다.
+import type { PackOpenResult, PackSource } from './api';
 import type { Cell, CollectionCard, DeckCardEntry, DeckCheckView, ProfileData, RegionInfo, ResultSummary, StageCompletion, StageInfo, StoryService } from './api';
 import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
 import { contentForStage } from './stage';
-import { packOdds } from './shop';
+import { ackPack, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
 
 export const PROFILE_SCHEMA_VERSION = 2;
 export const TUTORIAL_DECK_ID = 'starter-tutorial';
@@ -89,6 +90,10 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       if (typeof p.enhance !== 'object' || p.enhance === null) bad.push('enhance');
       else for (const [id, e] of Object.entries(p.enhance)) if (!content.cards.has(id) || !n(e?.level) || e.level > 3 || !n(e?.material)) bad.push(`enhance ${id}`);
       if (!p.pack || !n(p.pack.opened) || !n(p.pack.pityHero) || !n(p.pack.pityLegend) || !Number.isInteger(p.pack.rng)) bad.push('pack');
+      else if (p.pack.pending !== undefined) {
+        const pd = p.pack.pending;
+        if (typeof pd !== 'object' || pd === null || !Array.isArray(pd.cards) || pd.cards.some((c) => !content.cards.has(c?.cardId))) bad.push('pack.pending');
+      }
       const d = p.daily;
       if (!d || typeof d.date !== 'string' || !n(d.adGold) || !n(d.adPack) || !n(d.retryGold) || !Array.isArray(d.singles)) bad.push('daily');
       if (typeof p.starGold !== 'object' || p.starGold === null) bad.push('starGold');
@@ -141,9 +146,7 @@ export function createStoryService(content: Content): DeckFortressStoryService {
     p.flags!.m1GoldBackfill = true;
     return p;
   };
-  const rollDaily = (p: ProfileData, today: string) => {
-    if (p.daily!.date !== today) p.daily = { date: today, adGold: 0, adPack: 0, retryGold: 0, singles: [] };
-  };
+  const rollDaily = rollDailyShop;
 
   const withDeckIndex = (p: ProfileData, index: number): ProfileData => {
     if (!Number.isInteger(index) || index < 0 || index >= p.decks.length) throw new Error(`없는 덱 번호 ${index}`);
@@ -316,6 +319,10 @@ export function createStoryService(content: Content): DeckFortressStoryService {
     packOdds() {
       return packOdds(content);
     },
+    openPack(p: ProfileData, source: PackSource, today?: string): PackOpenResult {
+      return openPack(content, p, source, today);
+    },
+    ackPack,
     choosePick(p: ProfileData, stageId: string, cardIds: string[]): ProfileData {
       const opts = content.stages.get(stageId)?.reward.pick;
       const pk = p.picks?.[stageId];

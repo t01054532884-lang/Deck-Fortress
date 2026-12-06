@@ -18,7 +18,7 @@ export { defaultContent, checkDeck } from '../content';
 
 export { createStoryService, ProfileError, PROFILE_SCHEMA_VERSION, normalizeDeck, type ProfileErrorCode, type DeckFortressStoryService } from './story';
 export { contentForStage } from './stage';
-export { packOdds, shopRarity, shopConfig } from './shop';
+export { packOdds, shopRarity, shopConfig, openPack, ackPack, grantCard, rollPack, ShopError, PackError, type ShopErrorCode } from './shop';
 import { createStoryService } from './story';
 
 /** M1 이야기 모드: 프로필·지역 1 스테이지·덱 편집·스테이지 전투 */
