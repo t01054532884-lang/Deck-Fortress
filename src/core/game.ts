@@ -95,7 +95,7 @@ export class DeckFortressGame implements Game {
       coreHp: s.coreHp,
       coreMaxHp: s.coreMaxHp,
       supply: s.supply,
-      board: { width: c.board.width, height: c.board.height, spawn: c.board.spawn, core: c.board.core },
+      board: { width: c.board.width, height: c.board.height, spawn: c.board.spawn, core: c.board.core, obstacles: c.board.obstacles.map((o) => [o[0], o[1]] as Cell) },
       structures: this.structureViews(),
       enemies: (cs?.enemies ?? []).map((e) => {
         const [x, y] = enemyPos(e);

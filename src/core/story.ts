@@ -1,6 +1,6 @@
 // M1 이야기 모드(1-C): 프로필 모델·검증·직렬화, 지역·스테이지 목록, 덱 편집, 스테이지 전투 시작.
 // 순수 TS. 저장소 읽기·쓰기는 플랫폼(2팀)이 하고, 여기서는 텍스트 ↔ 검증된 객체만 다룬다.
-import type { Cell, CollectionCard, DeckCardEntry, DeckCheckView, Game, ProfileData, RegionInfo, ResultSummary, StageCompletion, StageInfo, StoryService } from './api';
+import type { Cell, CollectionCard, DeckCardEntry, DeckCheckView, ProfileData, RegionInfo, ResultSummary, StageCompletion, StageInfo, StoryService } from './api';
 import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
@@ -37,10 +37,14 @@ export function normalizeDeck(cards: readonly DeckCardEntry[]): DeckCardEntry[] 
   return [...m].filter(([, n]) => n > 0).map(([cardId, count]) => ({ cardId, count }));
 }
 
-export function createStoryService(content: Content): StoryService & {
+/** storyService 구현형: newStageGame이 DeckFortressGame을 돌려줘 instrumentGame에 바로 넘길 수 있다 */
+export type DeckFortressStoryService = Omit<StoryService, 'newStageGame'> & {
+  newStageGame(seed: number, p: ProfileData, stageId: string): DeckFortressGame;
   validateProfile(p: ProfileData): string[];
   stageUnlocked(p: ProfileData, stageId: string): boolean;
-} {
+};
+
+export function createStoryService(content: Content): DeckFortressStoryService {
   const story = content.balance.storyDeck;
   const regionStages = content.regions.flatMap((r) => r.stageIds.map((id) => content.stages.get(id)!));
 
@@ -209,7 +213,7 @@ export function createStoryService(content: Content): StoryService & {
       return { profile: q, won, stars, bestStars: q.stages[stageId]?.bestStars ?? 0, firstClear, rewardCards, deckSlots: { before: slotsBefore, after: q.deckSlots }, unlocked };
     },
 
-    newStageGame(seed: number, p: ProfileData, stageId: string): Game {
+    newStageGame(seed: number, p: ProfileData, stageId: string): DeckFortressGame {
       const st = content.stages.get(stageId);
       if (!st || st.regionId === null) throw new Error(`없는 지역 스테이지 ${stageId}`);
       if (!stageUnlocked(p, stageId)) throw new Error(`잠긴 스테이지 ${stageId}`);

@@ -179,3 +179,16 @@ describe('M1 기준 덱(밸런스용)', () => {
     }
   });
 });
+
+describe('2팀 요청: 장애물 뷰·newStageGame 타입', () => {
+  it('view().board.obstacles = 스테이지 장애물, instrumentGame에 형변환 없이 넘김', async () => {
+    const { instrumentGame, TelemetryRecorder } = await import('../src/core/telemetry');
+    const p = S.newProfile();
+    p.stages['1-6'] = { clears: 1, bestStars: 1 };
+    const g = S.newStageGame(1, p, '1-7');
+    expect(g.view().board.obstacles).toEqual(content.stages.get('1-7')!.board.obstacles);
+    const ig = instrumentGame(g, new TelemetryRecorder(content, { runId: 'r', build: 'b', platform: 'p', now: () => '' }), { seed: 1 });
+    expect(ig.view().totalWaves).toBe(7);
+    expect(gameFactory.newGame(1).view().board.obstacles).toEqual([]);
+  });
+});

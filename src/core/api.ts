@@ -51,7 +51,8 @@ export interface GameView {
   coreHp: number;
   coreMaxHp: number;
   supply: number;
-  board: { width: number; height: number; spawn: Cell; core: Cell };
+  /** obstacles: 장애물 칸(바위 — 건설 불가·통행 불가). 장애물 없는 맵은 빈 배열 */
+  board: { width: number; height: number; spawn: Cell; core: Cell; obstacles?: Cell[] };
   /**
    * rotation: 관통탑 방향(0=오른쪽 90=아래 180=왼쪽 270=위)·ㄴ자 회전. passable: 덫(적이 지나감).
    * buffs: 인접 효과(공격탑만, 준비 단계에서도 계산). 같은 name은 하나만.
