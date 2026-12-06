@@ -64,8 +64,9 @@ export interface GameView {
   /**
    * boss: 보스(화면 위 HP 막대). heading: 지금 이동 방향 단위 벡터(앞 방패 반원 방향).
    * frontShield: 앞 방패 배율(E04) — 진행 방향 앞쪽 탑에게 받는 피해 ×값.
+   * auraArmor: 균열 갑옷(E07 오라)으로 오른 방어(오른 적에게 작은 방패 아이콘).
    */
-  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number }[];
+  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number; auraArmor?: number }[];
   path: Cell[];
   /** 입구별 경로(입구 2개 맵에서만 있음). path = paths[0] */
   paths?: Cell[][];

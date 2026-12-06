@@ -103,6 +103,7 @@ export class DeckFortressGame implements Game {
         const ev: GameView['enemies'][number] = { spawnId: e.spawnId, enemyId: e.enemyId, x, y, hp: e.hp, maxHp: e.maxHp, slowed: e.slowAmount > 0 && e.slowUntilTick > cs!.tick };
         if (isPoisoned(e, cs!.tick)) ev.poisoned = true;
         if (e.boss) ev.boss = true;
+        if (e.auraArmor) ev.auraArmor = e.auraArmor;
         if (e.frontShield !== undefined) {
           ev.frontShield = e.frontShield;
           const hx = e.next[0] - e.cell[0];

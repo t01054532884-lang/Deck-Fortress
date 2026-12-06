@@ -41,12 +41,21 @@ export interface EnemyRt {
   spawnIndex?: number;
   /** E04 앞 방패 배율(진행 방향 앞쪽 탑의 피해에만) */
   frontShield?: number;
-  /** E05 보스 패턴 상태 */
-  boss?: { nextRamTick: number; warnTick: number; ramTarget?: string; summoned: boolean };
+  /** E05·E07 보스 패턴 상태 */
+  boss?: { nextRamTick: number; warnTick: number; ramTarget?: string; summoned: boolean; nextOppTick: number; oppWarnTick: number };
+  /** E07 균열 갑옷으로 이번 틱 더해진 방어(틱마다 다시 계산) */
+  auraArmor?: number;
 }
 
 /** 보스 소환 예정 */
-export interface PendingSpawn { tick: number; enemyId: string; cell: Cell; next: Cell; progress: number }
+export interface PendingSpawn { tick: number; enemyId: string; cell: Cell; next: Cell; progress: number; spawn?: number }
+
+/** 소환 예정은 틱 순으로 유지(같은 틱이면 넣은 순서). */
+function queueSpawn(cs: CombatState, sp: PendingSpawn): void {
+  let i = cs.summons.length;
+  while (i > 0 && cs.summons[i - 1]!.tick > sp.tick) i--;
+  cs.summons.splice(i, 0, sp);
+}
 
 /** 관통탑 방향(회전 0=오른쪽, 90=아래, 180=왼쪽, 270=위 — 화면 좌표 y 아래) */
 const DIRS: Record<number, [number, number]> = { 0: [1, 0], 90: [0, 1], 180: [-1, 0], 270: [0, -1] };
@@ -103,8 +112,8 @@ export const enemyPos = (e: EnemyRt): [number, number] => [
 
 const remainingPath = (c: Content, cs: CombatState, e: EnemyRt): number => distAt(c.board, cs.dist, e.cell) - e.progress;
 
-export function applyDamage(e: { hp: number; armor: number }, raw: number, type: DamageType, multiplier = 1): number {
-  const amount = (type === 'physical' ? Math.max(1, raw - e.armor) : raw) * multiplier;
+export function applyDamage(e: { hp: number; armor: number; auraArmor?: number }, raw: number, type: DamageType, multiplier = 1): number {
+  const amount = (type === 'physical' ? Math.max(1, raw - e.armor - (e.auraArmor ?? 0)) : raw) * multiplier;
   e.hp -= amount;
   return amount;
 }
@@ -283,7 +292,12 @@ function spawnEnemy(content: Content, cs: CombatState, enemyId: string, cell: Ce
   const ram = def.bossPatterns?.siegeRam;
   if (def.bossPatterns) {
     const first = cs.tick + (ram?.firstDelayTicks ?? 0);
-    e.boss = { nextRamTick: ram ? first : Number.MAX_SAFE_INTEGER, warnTick: ram ? first - ram.warnTicks : Number.MAX_SAFE_INTEGER, summoned: false };
+    const opp = def.bossPatterns.oppositeSpawn;
+    const oppFirst = opp ? cs.tick + opp.firstDelayTicks : Number.MAX_SAFE_INTEGER;
+    e.boss = {
+      nextRamTick: ram ? first : Number.MAX_SAFE_INTEGER, warnTick: ram ? first - ram.warnTicks : Number.MAX_SAFE_INTEGER, summoned: false,
+      nextOppTick: oppFirst, oppWarnTick: opp ? oppFirst - opp.warnTicks : Number.MAX_SAFE_INTEGER,
+    };
   }
   cs.enemies.push(e);
   const ev: DomainEvent = { type: 'enemySpawned', spawnId: e.spawnId, enemyId };
@@ -318,6 +332,38 @@ function bossPatterns(content: Content, cs: CombatState, events: DomainEvent[]):
       e.boss.nextRamTick += ram.intervalTicks;
       e.boss.warnTick = e.boss.nextRamTick - ram.warnTicks;
     }
+    // E07 반대편 균열: 보스가 나온 입구가 아닌 입구(입구 1개면 같은 입구). 보스가 죽으면 새 소환 없음(이미 시작한 묶음은 끝까지)
+    const opp = pat.oppositeSpawn;
+    if (opp) {
+      const b = content.board;
+      const si = b.spawns.length > 1 ? (e.spawnIndex === 0 ? 1 : 0) : 0;
+      if (cs.tick === e.boss.oppWarnTick) events.push({ type: 'bossSummonWarning', spawnId: e.spawnId, spawn: si, atTick: e.boss.nextOppTick });
+      if (cs.tick === e.boss.nextOppTick) {
+        const cell = b.spawns[si] ?? b.spawn;
+        const next = nextStep(b, cs.dist, cell) ?? cell;
+        for (let k = 0; k < opp.count; k++) queueSpawn(cs, { tick: cs.tick + 1 + k * opp.gapTicks, enemyId: opp.enemyId, cell: [cell[0], cell[1]], next: [next[0], next[1]], progress: 0, spawn: si });
+        events.push({ type: 'bossSummon', spawnId: e.spawnId, enemyId: opp.enemyId, count: opp.count, spawn: si });
+        e.boss.nextOppTick += opp.intervalTicks;
+        e.boss.oppWarnTick = e.boss.nextOppTick - opp.warnTicks;
+      }
+    }
+  }
+}
+
+function applyAuras(content: Content, cs: CombatState): void {
+  let any = false;
+  for (const e of cs.enemies) { e.auraArmor = 0; if (e.boss && content.enemies.get(e.enemyId)!.bossPatterns?.aura) any = true; }
+  if (!any) return;
+  for (const src of cs.enemies) {
+    if (!src.boss || !alive(src)) continue;
+    const aura = content.enemies.get(src.enemyId)!.bossPatterns?.aura;
+    if (!aura) continue;
+    const sx = posX(src);
+    const sy = posY(src);
+    for (const e of cs.enemies) {
+      if (e === src) continue;
+      if (dist2(sx, sy, posX(e), posY(e)) <= aura.radius + EPS && aura.armorBonus > (e.auraArmor ?? 0)) e.auraArmor = aura.armorBonus;
+    }
   }
 }
 
@@ -328,7 +374,7 @@ function bossSummons(content: Content, cs: CombatState, events: DomainEvent[]): 
     const sm = content.enemies.get(e.enemyId)!.bossPatterns!.summon;
     if (!sm || e.hp >= e.maxHp * sm.belowHpRatio) continue;
     e.boss.summoned = true;
-    for (let k = 0; k < sm.count; k++) cs.summons.push({ tick: cs.tick + 1 + k * sm.intervalTicks, enemyId: sm.enemyId, cell: [e.cell[0], e.cell[1]], next: [e.next[0], e.next[1]], progress: e.progress });
+    for (let k = 0; k < sm.count; k++) queueSpawn(cs, { tick: cs.tick + 1 + k * sm.intervalTicks, enemyId: sm.enemyId, cell: [e.cell[0], e.cell[1]], next: [e.next[0], e.next[1]], progress: e.progress, spawn: e.spawnIndex ?? 0 });
     events.push({ type: 'bossSummon', spawnId: e.spawnId, enemyId: sm.enemyId, count: sm.count });
   }
 }
@@ -348,7 +394,7 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
   }
   while (cs.summons.length && cs.summons[0]!.tick <= cs.tick) {
     const sm = cs.summons.shift()!;
-    spawnEnemy(content, cs, sm.enemyId, sm.cell, sm.next, sm.progress, events, true);
+    spawnEnemy(content, cs, sm.enemyId, sm.cell, sm.next, sm.progress, events, true, sm.spawn ?? 0);
   }
 
   // 2. 상태 만료
@@ -357,8 +403,10 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
     if (e.poisonUntilTick !== undefined && e.poisonUntilTick < cs.tick) e.poisonUntilTick = e.poisonNextTick = e.poisonDamage = undefined;
   }
 
-  // 2-1. 보스 패턴(공성 망치 경고·발동)
+  // 2-1. 보스 패턴(공성 망치 경고·발동, 반대편 균열)
   bossPatterns(content, cs, events);
+  // 2-2. 균열 갑옷: 오라 보스 반경 안의 다른 적 방어 +bonus(겹쳐도 한 번). 할당 없이 숫자만
+  applyAuras(content, cs);
 
   // 3. 타워 공격(entityId 순) → 예약 타격(예약 순). HP ≤ 0 적은 타깃·범위 피해에서 제외(R-10). 멈춘 탑은 쏘지 않음
   for (const t of cs.towers) {
@@ -404,7 +452,16 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
   let keep = 0;
   for (const e of cs.enemies) {
     if (alive(e)) cs.enemies[keep++] = e;
-    else { cs.killed++; events.push({ type: 'enemyKilled', spawnId: e.spawnId, enemyId: e.enemyId }); }
+    else {
+      cs.killed++;
+      events.push({ type: 'enemyKilled', spawnId: e.spawnId, enemyId: e.enemyId });
+      // E06 분열: 죽은 자리(cell·next·progress)에서 나뉨. 적 배열이 spawnId 순이라 같은 틱 여러 마리도 결정적
+      const split = content.enemies.get(e.enemyId)!.onDeathSpawn;
+      if (split) {
+        for (let k = 0; k < split.count; k++) queueSpawn(cs, { tick: cs.tick + 1 + k * split.intervalTicks, enemyId: split.enemyId, cell: [e.cell[0], e.cell[1]], next: [e.next[0], e.next[1]], progress: e.progress, spawn: e.spawnIndex ?? 0 });
+        events.push({ type: 'enemySplit', spawnId: e.spawnId, enemyId: split.enemyId, count: split.count });
+      }
+    }
   }
   cs.enemies.length = keep;
 

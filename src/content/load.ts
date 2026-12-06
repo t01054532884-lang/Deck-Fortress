@@ -22,7 +22,7 @@ export class ContentError extends Error {
 const TEXT_ONLY_DEFAULTS = { repairHeal: 4, redrawDraw: 2, mortarImpactDelay: 0.4 } as const;
 
 const KIND_BY_TYPE: Record<string, CardKind> = { 건설: 'construction', 타워: 'tower', 전술: 'tactic', 지원: 'support', 덫: 'trap' };
-const PHASES: ContentPhase[] = ['P0', 'P1', 'P2', 'M1'];
+const PHASES: ContentPhase[] = ['P0', 'P1', 'P2', 'M1', 'M2'];
 const DAMAGE_TYPES: DamageType[] = ['physical', 'fire', 'cold', 'poison'];
 
 type Obj = Record<string, unknown>;
@@ -72,6 +72,7 @@ export function loadContent(raw: RawContent): Content {
       P0CardIds: strArr('scope.P0CardIds'), P0EnemyIds: strArr('scope.P0EnemyIds'),
       playtestCardIds: Array.isArray(get('scope.playtestCardIds')) ? strArr('scope.playtestCardIds') : [],
       M1EnemyIds: Array.isArray(get('scope.M1EnemyIds')) ? strArr('scope.M1EnemyIds') : [],
+      M2EnemyIds: Array.isArray(get('scope.M2EnemyIds')) ? strArr('scope.M2EnemyIds') : [],
     },
     storyDeck: {
       slotsStart: num('storyDeck.slotsStart', true), maxCopies: num('storyDeck.maxCopies', true), maxLegendary: num('storyDeck.maxLegendary', true),
@@ -289,18 +290,34 @@ export function loadContent(raw: RawContent): Content {
         if (!isObj(r) || !isNum(r.firstDelaySeconds) || !isNum(r.intervalSeconds) || !isNum(r.warnSeconds) || !isNum(r.radius) || !isNum(r.stunSeconds)) err(`${where}: bossPatterns.siegeRam 형식`);
         else ed.bossPatterns.siegeRam = { firstDelayTicks: toTicks(r.firstDelaySeconds, `${where}: siegeRam.firstDelaySeconds`), intervalTicks: toTicks(r.intervalSeconds, `${where}: siegeRam.intervalSeconds`), warnTicks: toTicks(r.warnSeconds, `${where}: siegeRam.warnSeconds`), radius: r.radius, stunTicks: toTicks(r.stunSeconds, `${where}: siegeRam.stunSeconds`) };
       }
+      if (bp.aura !== undefined) {
+        const r = bp.aura;
+        if (!isObj(r) || !isNum(r.radius) || !isNum(r.armorBonus)) err(`${where}: bossPatterns.aura 형식`);
+        else ed.bossPatterns.aura = { radius: r.radius, armorBonus: r.armorBonus };
+      }
+      if (bp.oppositeSpawn !== undefined) {
+        const r = bp.oppositeSpawn;
+        if (!isObj(r) || !isNum(r.firstDelaySeconds) || !isNum(r.intervalSeconds) || typeof r.enemyId !== 'string' || !isInt(r.count) || !isNum(r.gapSeconds) || !isNum(r.warnSeconds)) err(`${where}: bossPatterns.oppositeSpawn 형식`);
+        else ed.bossPatterns.oppositeSpawn = { firstDelayTicks: toTicks(r.firstDelaySeconds, `${where}: oppositeSpawn.firstDelaySeconds`), intervalTicks: toTicks(r.intervalSeconds, `${where}: oppositeSpawn.intervalSeconds`), enemyId: r.enemyId, count: r.count, gapTicks: toTicks(r.gapSeconds, `${where}: oppositeSpawn.gapSeconds`), warnTicks: toTicks(r.warnSeconds, `${where}: oppositeSpawn.warnSeconds`) };
+      }
       if (bp.summon !== undefined) {
         const r = bp.summon;
         if (!isObj(r) || !isNum(r.belowHpRatio) || typeof r.enemyId !== 'string' || !isInt(r.count) || !isNum(r.intervalSeconds)) err(`${where}: bossPatterns.summon 형식`);
         else ed.bossPatterns.summon = { belowHpRatio: r.belowHpRatio, enemyId: r.enemyId, count: r.count, intervalTicks: toTicks(r.intervalSeconds, `${where}: summon.intervalSeconds`) };
       }
     }
+    if (e.onDeathSpawn !== undefined) {
+      const r = e.onDeathSpawn;
+      if (!isObj(r) || typeof r.enemyId !== 'string' || !isInt(r.count) || r.count < 1 || !isNum(r.intervalSeconds)) err(`${where}: onDeathSpawn 형식`);
+      else ed.onDeathSpawn = { enemyId: r.enemyId, count: r.count, intervalTicks: toTicks(r.intervalSeconds, `${where}: onDeathSpawn.intervalSeconds`) };
+    }
     enemies.set(e.id, ed);
   }
 
   for (const e of enemies.values()) {
-    const sid = e.bossPatterns?.summon?.enemyId;
-    if (sid !== undefined && !enemies.has(sid)) err(`enemies ${e.id}: 소환할 적 ${sid} 없음`);
+    for (const sid of [e.bossPatterns?.summon?.enemyId, e.bossPatterns?.oppositeSpawn?.enemyId, e.onDeathSpawn?.enemyId]) {
+      if (sid !== undefined && !enemies.has(sid)) err(`enemies ${e.id}: 소환할 적 ${sid} 없음`);
+    }
   }
 
   // ── waves ──
@@ -384,7 +401,7 @@ export function loadContent(raw: RawContent): Content {
   // ── stages ──
   const stages = new Map<string, StageDef>();
   const regions: RegionDef[] = [];
-  const stageEnemies = [...new Set([...balance.scope.P0EnemyIds, ...balance.scope.M1EnemyIds])];
+  const stageEnemies = [...new Set([...balance.scope.P0EnemyIds, ...balance.scope.M1EnemyIds, ...balance.scope.M2EnemyIds])];
   const parseStage = (rs: unknown, label: string, regionId: string | null, idx: number): StageDef | null => {
     if (!isObj(rs) || typeof rs.id !== 'string') { err(`${label}: id 없음`); return null; }
     const where = `stages ${rs.id}`;

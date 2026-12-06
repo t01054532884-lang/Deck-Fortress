@@ -128,7 +128,7 @@ describe('1-G E05 보스 패턴', () => {
   it('그림자 부르기: HP 50% 아래로 처음 내려갈 때 그 자리에서 그림자 6마리(0.3초 간격), 한 번만', () => {
     const { s, cs } = arena([]);
     const boss = put(cs, 'E05', [5, 3], [6, 3]);
-    boss.boss = { nextRamTick: 1e9, warnTick: 1e9, summoned: false };
+    boss.boss = { nextRamTick: 1e9, warnTick: 1e9, summoned: false, nextOppTick: 1e9, oppWarnTick: 1e9 };
     boss.hp = 451;
     step(s, cs);
     boss.hp = 449; // 50% 아래

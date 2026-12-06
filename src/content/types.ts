@@ -20,7 +20,7 @@ export interface AdjacentEffect {
 }
 
 export interface TrapStats { damage: number; damageType: DamageType; hitCooldownTicks: number; forbidAdjacentToSpawnCore: boolean }
-export type ContentPhase = 'P0' | 'P1' | 'P2' | 'M1';
+export type ContentPhase = 'P0' | 'P1' | 'P2' | 'M1' | 'M2';
 
 export interface TowerStats {
   damage: number;
@@ -85,7 +85,13 @@ export interface EnemyDef {
   bossPatterns?: {
     siegeRam?: { firstDelayTicks: number; intervalTicks: number; warnTicks: number; radius: number; stunTicks: number };
     summon?: { belowHpRatio: number; enemyId: string; count: number; intervalTicks: number };
+    /** E07 균열 갑옷: 반경 안 다른 적 방어 +armorBonus(겹쳐도 한 번) */
+    aura?: { radius: number; armorBonus: number };
+    /** E07 반대편 균열: 보스가 나온 입구가 아닌 입구에서 소환 */
+    oppositeSpawn?: { firstDelayTicks: number; intervalTicks: number; enemyId: string; count: number; gapTicks: number; warnTicks: number };
   };
+  /** E06 분열: 죽으면(누출 제외) 그 자리에서 count마리를 interval 간격으로 */
+  onDeathSpawn?: { enemyId: string; count: number; intervalTicks: number };
 }
 
 export interface WaveGroup {
@@ -138,7 +144,7 @@ export interface BalanceConfig {
   economy: { carryMax: number; totalCap: number; demolitionRefundRatio: number };
   construction: { attackTowerCap: number; supportCap: number };
   combat: { tickHz: number; firstSpawnDelay: number; firstSpawnDelayTicks: number; groupGapSeconds: number; slowStacks: boolean };
-  scope: { P0CardIds: string[]; P0EnemyIds: string[]; playtestCardIds: string[]; M1EnemyIds: string[] };
+  scope: { P0CardIds: string[]; P0EnemyIds: string[]; playtestCardIds: string[]; M1EnemyIds: string[]; M2EnemyIds: string[] };
   /** M1 이야기 모드 덱 규칙(M1-착수-준비 §2) */
   storyDeck: { slotsStart: number; maxCopies: number; maxLegendary: number; legendaryRarity: string; exactSize: boolean; minAttackCards: number; minConstructionCards: number; maxTactics: number; savedDecks: number };
   /** 별 조건: ★2 = 기지 HP 비율 이상, ★3 = 누출 이하 */

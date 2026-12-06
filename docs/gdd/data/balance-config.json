@@ -157,6 +157,11 @@
     ],
     "M1CardIds": [
       "N02"
+    ],
+    "M2EnemyIds": [
+      "E06",
+      "E06s",
+      "E07"
     ]
   },
   "storyDeck": {
