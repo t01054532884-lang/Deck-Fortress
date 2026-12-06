@@ -6,7 +6,7 @@ import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
 import { contentForStage } from './stage';
-import { ackPack, craftCard, craftCost, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
+import { ackPack, buySingle, craftCard, craftCost, dailySingles, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
 
 export const PROFILE_SCHEMA_VERSION = 2;
 export const TUTORIAL_DECK_ID = 'starter-tutorial';
@@ -96,6 +96,7 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       }
       const d = p.daily;
       if (!d || typeof d.date !== 'string' || !n(d.adGold) || !n(d.adPack) || !n(d.retryGold) || !Array.isArray(d.singles)) bad.push('daily');
+      else if (d.singles.some((x) => !content.cards.has(x?.cardId) || typeof x.bought !== 'boolean')) bad.push('daily.singles');
       if (typeof p.starGold !== 'object' || p.starGold === null) bad.push('starGold');
       else for (const id of Object.keys(p.starGold)) if (!content.stages.has(id)) bad.push(`starGold: 없는 스테이지 ${id}`);
       if (typeof p.flags?.m1GoldBackfill !== 'boolean') bad.push('flags');
@@ -330,6 +331,12 @@ export function createStoryService(content: Content): DeckFortressStoryService {
     ackPack,
     craftCard(p: ProfileData, cardId: string) {
       return craftCard(content, p, cardId);
+    },
+    dailySingles(p: ProfileData, today: string, ownerKey?: string) {
+      return dailySingles(content, p, today, ownerKey);
+    },
+    buySingle(p: ProfileData, slot: number, today: string, ownerKey?: string) {
+      return buySingle(content, p, slot, today, ownerKey);
     },
     craftCost(cardId: string) {
       return content.economy?.shop ? craftCost(content, cardId) : null;

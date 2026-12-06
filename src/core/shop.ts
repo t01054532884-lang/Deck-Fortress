@@ -1,10 +1,10 @@
 // M2 상점 코어(1-E1·1-E3). 수치는 모두 economy.json(Content.economy.shop)에서 온다.
 // 확률 보기 화면은 packOdds 계산값만 그린다(2팀 m2-화면-계획 §2.3·§2.8).
 import type { Content, ShopConfig } from '../content/types';
-import type { CardGrantOutcome, CraftResult, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
+import type { BuySingleResult, CardGrantOutcome, CraftResult, DailySingle, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
 import { rngFloat, rngInt, seedToState, type RngHolder } from './prng';
 
-export type ShopErrorCode = 'noShop' | 'noGold' | 'adLimit' | 'needToday' | 'notV2' | 'noShards' | 'notInPool' | 'cardMaxed';
+export type ShopErrorCode = 'noShop' | 'noGold' | 'adLimit' | 'needToday' | 'notV2' | 'noShards' | 'notInPool' | 'cardMaxed' | 'alreadyBought' | 'badSlot';
 /** 상점 동작 실패(골드 부족·광고 한도 등). 프로필은 바뀌지 않는다. */
 export class ShopError extends Error {
   constructor(public readonly code: ShopErrorCode, detail = '') {
@@ -202,6 +202,48 @@ export function craftCard(content: Content, p: ProfileData, cardId: string): Cra
   q.shards! -= cost;
   const g = grantCard(content, q, cardId);
   const out: CraftResult = { profile: q, cardId, rarity: shopRarity(content, cardId)!, cost, outcome: g.outcome };
+  if (g.amount !== undefined) out.amount = g.amount;
+  return out;
+}
+
+/** 문자열 → 32비트 해시(FNV-1a) */
+function hash32(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+}
+
+/**
+ * 오늘의 낱장(명세 §4.1): 시드 = 날짜 + 식별키. 칸마다 등급표(dailySingles.slots)로 등급, 그 등급 팩 풀에서 1장.
+ * 같은 날·같은 식별키면 늘 같은 3장. 산 표시는 p.daily(오늘 날짜, 같은 카드)에서 읽는다. 프로필은 바꾸지 않는다.
+ */
+export function dailySingles(content: Content, p: ProfileData, today: string, ownerKey?: string): DailySingle[] {
+  const s = shopConfig(content);
+  const h: RngHolder = { rng: seedToState(hash32(`singles|${today}|${ownerKey ?? p.ownerKey ?? 'local'}`)) };
+  const saved = p.daily?.date === today ? p.daily.singles : [];
+  return s.dailySingles.slots.map((table, slot) => {
+    const rarity = rollRarity(s, table, h);
+    const pool = s.pack.pool[rarity]!;
+    const cardId = pool[rngInt(h, pool.length)]!;
+    const bought = saved[slot]?.cardId === cardId && saved[slot]!.bought;
+    return { slot, cardId, name: content.cards.get(cardId)?.name ?? cardId, rarity, price: s.dailySingles.price[rarity]!, bought };
+  });
+}
+
+/** 낱장 사기: 골드를 내고 §3 흐름으로 넣는다. daily.singles에 오늘 3장과 산 표시를 저장. */
+export function buySingle(content: Content, p: ProfileData, slot: number, today: string, ownerKey?: string): BuySingleResult {
+  if (!p.wallet || !p.daily || !p.enhance) throw new ShopError('notV2', '프로필 v2가 아님');
+  const list = dailySingles(content, p, today, ownerKey);
+  const item = list[slot];
+  if (!Number.isInteger(slot) || !item) throw new ShopError('badSlot', String(slot));
+  if (item.bought) throw new ShopError('alreadyBought', `칸 ${slot}`);
+  if (p.wallet.gold < item.price) throw new ShopError('noGold', `골드 ${p.wallet.gold} < ${item.price}`);
+  const q = clone(p);
+  rollDaily(q, today);
+  q.wallet!.gold -= item.price;
+  q.daily!.singles = list.map((x) => ({ cardId: x.cardId, bought: x.bought || x.slot === slot }));
+  const g = grantCard(content, q, item.cardId);
+  const out: BuySingleResult = { profile: q, slot, cardId: item.cardId, rarity: item.rarity, price: item.price, outcome: g.outcome };
   if (g.amount !== undefined) out.amount = g.amount;
   return out;
 }

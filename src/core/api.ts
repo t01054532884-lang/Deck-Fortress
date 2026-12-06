@@ -322,6 +322,10 @@ export interface StoryService {
   craftCard?(p: ProfileData, cardId: string): CraftResult;
   /** 카드 만들기 값(조각) — 상점 데이터 없으면 null */
   craftCost?(cardId: string): number | null;
+  /** M2 1-E5 오늘의 낱장(명세 §4.1): 날짜 + 식별키로 정한 3장(같은 날 같은 3장). 프로필은 안 바꿈. ownerKey 생략 시 p.ownerKey ?? 'local' */
+  dailySingles?(p: ProfileData, today: string, ownerKey?: string): DailySingle[];
+  /** 낱장 사기(칸마다 하루 1장). 실패 ShopError(noGold | alreadyBought | badSlot) */
+  buySingle?(p: ProfileData, slot: number, today: string, ownerKey?: string): BuySingleResult;
 }
 
 export interface StageCompletion {
@@ -380,3 +384,8 @@ export interface PackOpenResult {
 
 /** 카드 만들기 결과. profile은 조각·카드가 이미 바뀐 것 — 받는 즉시 저장 */
 export interface CraftResult { profile: ProfileData; cardId: string; rarity: string; cost: number; outcome: CardGrantOutcome; amount?: number }
+
+/** 오늘의 낱장 한 칸 */
+export interface DailySingle { slot: number; cardId: string; name: string; rarity: string; price: number; bought: boolean }
+/** 낱장을 산 결과. profile은 골드·카드·daily.singles가 이미 바뀐 것 — 받는 즉시 저장 */
+export interface BuySingleResult { profile: ProfileData; slot: number; cardId: string; rarity: string; price: number; outcome: CardGrantOutcome; amount?: number }
