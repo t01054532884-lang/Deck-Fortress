@@ -28,7 +28,7 @@ export function currentPaths(content: Content, s: DomainState): Cell[][] {
 
 export type PlacementCheck =
   | { ok: true; cells: Cell[]; rotation: Rotation; path: Cell[] }
-  | { ok: false; reason: ReasonCode; cells: Cell[]; path: Cell[] };
+  | { ok: false; reason: ReasonCode; cells: Cell[]; path: Cell[]; blockedSpawn?: number[] };
 
 /** 면적·점유·경로만 본다(보급·손패·상한은 commands에서). */
 export function checkPlacement(content: Content, s: DomainState, card: CardDef, anchor: Cell, rotation: Rotation = 0): PlacementCheck {
@@ -55,6 +55,8 @@ export function checkPlacement(content: Content, s: DomainState, card: CardDef, 
   const newBlocking = card.kind === 'trap' ? [] : cells;
   const dist = distanceField(b, makeBlocked(b, [...blockingCells(content, s.structures), ...newBlocking]));
   // 입구 2개 맵은 두 입구 모두 기지까지 길이 있어야 한다(M2 §9.2)
-  if (b.spawns.some((sp) => distAt(b, dist, sp) === UNREACHABLE)) return { ok: false, reason: 'BLOCKS_PATH', cells, path: [] };
+  const cut = b.spawns.map((sp, i) => (distAt(b, dist, sp) === UNREACHABLE ? i : -1)).filter((i) => i >= 0);
+  // blockedSpawn은 paths처럼 입구 2개 맵에서만 붙인다
+  if (cut.length) return b.spawns.length > 1 ? { ok: false, reason: 'BLOCKS_PATH', cells, path: [], blockedSpawn: cut } : { ok: false, reason: 'BLOCKS_PATH', cells, path: [] };
   return { ok: true, cells, rotation: rot, path: pathFrom(b, dist, b.spawn) };
 }

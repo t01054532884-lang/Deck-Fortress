@@ -19,7 +19,8 @@ export type Command =
   | { kind: 'mulligan'; commandId: string; cardInstanceIds: string[] }
   | { kind: 'startCombat'; commandId: string };
 
-export type CommandResult = { ok: true; events: DomainEvent[] } | { ok: false; reason: string };
+/** blockedSpawn: BLOCKS_PATH 거절일 때 길이 끊기는 입구 번호(0부터, 입구 2개 맵에서만) */
+export type CommandResult = { ok: true; events: DomainEvent[] } | { ok: false; reason: string; blockedSpawn?: number[] };
 
 /** R-12 거절 사유 코드(CommandResult.reason / PlacementPreview.reason / hand[].reason 값). 한국어 문구는 core/reasons.ts REASON_TEXT. */
 export type RejectReason =
@@ -42,6 +43,8 @@ export interface PlacementPreview {
   line?: Cell[];
   /** 지원·보강 성벽: 놓으면 인접 효과를 새로 받거나 바뀌는 공격탑 entityId */
   buffTargets?: string[];
+  /** BLOCKS_PATH일 때 길이 끊기는 입구 번호(paths·nextWave[].spawn과 같은 0부터 번호, 입구 2개 맵에서만) */
+  blockedSpawn?: number[];
 }
 
 export interface DomainEvent { type: string; [k: string]: unknown }

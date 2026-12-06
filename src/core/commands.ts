@@ -8,7 +8,7 @@ import { cardIdOf, drawableCount, drawCards, isAttackInstance } from './deck';
 import { checkPlacement } from './placement';
 import type { ReasonCode } from './reasons';
 
-export type Applied = { ok: true; events: DomainEvent[] } | { ok: false; reason: ReasonCode };
+export type Applied = { ok: true; events: DomainEvent[] } | { ok: false; reason: ReasonCode; blockedSpawn?: number[] };
 const fail = (reason: ReasonCode): Applied => ({ ok: false, reason });
 
 const kindCount = (content: Content, s: DomainState, kind: string): number =>
@@ -68,7 +68,7 @@ export function playCard(content: Content, s: DomainState, cmd: Extract<Command,
   if (isPlaceable(def.kind)) {
     if (!cmd.cell || !Array.isArray(cmd.cell)) return fail('INVALID_TARGET');
     const check = checkPlacement(content, s, def, cmd.cell, cmd.rotation ?? 0);
-    if (!check.ok) return fail(check.reason);
+    if (!check.ok) return check.blockedSpawn ? { ok: false, reason: check.reason, blockedSpawn: check.blockedSpawn } : fail(check.reason);
     if (def.kind === 'tower' && towerCount(content, s) >= content.balance.construction.attackTowerCap) return fail('TOWER_CAP');
     if (def.kind === 'support' && kindCount(content, s, 'support') >= content.balance.construction.supportCap) return fail('SUPPORT_CAP');
     consumeCard(s, cmd.cardInstanceId, def);

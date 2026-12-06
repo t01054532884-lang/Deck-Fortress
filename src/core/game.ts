@@ -147,6 +147,7 @@ export class DeckFortressGame implements Game {
     }
     const reason = blocked ?? (check.ok ? undefined : check.reason);
     if (reason) out.reason = reason;
+    if (!check.ok && check.blockedSpawn) out.blockedSpawn = check.blockedSpawn;
     if (def.tower) out.range = def.tower.range;
     if (def.tower?.line && check.cells[0]) {
       const dir = ({ 0: [1, 0], 90: [0, 1], 180: [-1, 0], 270: [0, -1] } as Record<number, [number, number]>)[check.ok ? check.rotation : rotation] ?? [1, 0];

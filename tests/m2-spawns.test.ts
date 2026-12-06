@@ -49,7 +49,10 @@ describe('1-A2 입구 2개', () => {
     s.zones.hand.push('card-950', 'card-951');
     s.supply = 12; s.openingMulliganUsed = true;
     const r = DeckFortressGame.restore(c, makeSave(c, 'PrepCheckpoint', s, [], []));
-    expect(r.execute({ kind: 'playCard', commandId: 'x1', cardInstanceId: 'card-950', cell: [1, 6] })).toEqual({ ok: false, reason: 'BLOCKS_PATH' });
+    // blockedSpawn: 끊기는 입구 번호(0부터) — 미리보기와 거절 결과 둘 다
+    expect(r.preview('card-950', [1, 6], 0)).toMatchObject({ valid: false, reason: 'BLOCKS_PATH', blockedSpawn: [1] });
+    expect(r.execute({ kind: 'playCard', commandId: 'x1', cardInstanceId: 'card-950', cell: [1, 6] })).toEqual({ ok: false, reason: 'BLOCKS_PATH', blockedSpawn: [1] });
+    expect(r.preview('card-950', [4, 6], 0).blockedSpawn).toBeUndefined();
     expect(r.execute({ kind: 'playCard', commandId: 'x2', cardInstanceId: 'card-951', cell: [1, 6] })).toEqual({ ok: false, reason: 'TRAP_NEAR_SPAWN_CORE' });
     expect(r.execute({ kind: 'playCard', commandId: 'x3', cardInstanceId: 'card-951', cell: [1, 1] })).toEqual({ ok: false, reason: 'TRAP_NEAR_SPAWN_CORE' });
     expect(r.execute({ kind: 'playCard', commandId: 'x4', cardInstanceId: 'card-950', cell: [0, 6] })).toEqual({ ok: false, reason: 'ON_SPAWN' });
