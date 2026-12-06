@@ -3,9 +3,10 @@
 // 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ArtSet, CARD_ART, ENEMY_ART } from './art';
-import { cardInfo, dirStep, isDirectional } from './cardInfo';
+import { cardInfo, dirStep, enemyName, isDirectional } from './cardInfo';
 
-export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string }
+/** shield = 앞 방패에 막힌 타격(회색 숫자 text가 위로), warn = 공성 망치 경고, stun = 탑 멈춤 순간, summon = 그림자 부르기 */
+export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison' | 'shield' | 'stun' | 'summon'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string; text?: string }
 
 type Shape = 'square' | 'tri' | 'circle' | 'diamond' | 'hex' | 'hexs' | 'flat' | 'wall';
 /**
@@ -43,6 +44,8 @@ export const ENEMY_STYLE: Record<string, { color: string; r: number; glyph: stri
   E01: { color: '#c46bff', r: 0.26, glyph: '' },
   E02: { color: '#ff6b9a', r: 0.2, glyph: '≫' },
   E03: { color: '#a0a0a0', r: 0.34, glyph: '■' },
+  E04: { color: '#6f8fb0', r: 0.28, glyph: '' }, // 방패체: 앞 방패 반원은 따로 그린다
+  E05: { color: '#b0563a', r: 0.44, glyph: '◆' }, // 지역 1 보스
 };
 
 export class BoardRenderer {
@@ -84,9 +87,6 @@ export class BoardRenderer {
     return x >= 0 && y >= 0 && x < cols && y < rows ? [x, y] : null;
   }
 
-  /** 스테이지 장애물 칸(바위). GameView에 아직 없어 앱이 스테이지 콘텐츠에서 넣어 준다. */
-  obstacles: readonly Cell[] = [];
-
   /** 칸이 이 크기(CSS px)보다 작으면 고른 칸 주변을 확대해 보여 준다(기획서 13장 '선택 확대경'). */
   magnifyBelow = 46;
 
@@ -110,7 +110,7 @@ export class BoardRenderer {
     for (let y = 0; y <= H; y++) { c.beginPath(); c.moveTo(0, y * s + 0.5); c.lineTo(W * s, y * s + 0.5); c.stroke(); }
 
     // 장애물(바위): 지을 수 없고 적도 못 지나가는 칸
-    for (const [ox, oy] of this.obstacles) {
+    for (const [ox, oy] of v.board.obstacles ?? []) {
       const x = ox * s, y = oy * s, m = Math.max(2, s * 0.08), rr = s * 0.22;
       c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.roundRect(x + m + 2, y + m + 3, s - 2 * m, s - 2 * m, rr); c.fill();
       c.fillStyle = '#5b616b'; c.beginPath(); c.roundRect(x + m, y + m, s - 2 * m, s - 2 * m, rr); c.fill();
@@ -167,7 +167,7 @@ export class BoardRenderer {
         else if (sty?.glyph && it.name?.startsWith('wall_block')) this.badge(it.cell, sty.glyph, sty.edge ?? '#fff');
       }
       // 기지 체력(그림 위 글자)
-      const t = `${Math.ceil(v.coreHp)}/${v.coreMaxHp}`;
+      const t = `${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`;
       c.font = `bold ${Math.max(10, s * 0.26)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
       const tw = c.measureText(t).width + 8, tx = (core[0] + 0.5) * s, ty = (core[1] + 1) * s - Math.max(7, s * 0.16);
       c.fillStyle = 'rgba(10,14,22,0.75)'; c.fillRect(tx - tw / 2, ty - Math.max(7, s * 0.15), tw, Math.max(14, s * 0.3));
@@ -176,7 +176,7 @@ export class BoardRenderer {
       c.fillStyle = '#cfe3ff';
       c.font = `${Math.max(10, s * 0.24)}px system-ui`;
       c.textAlign = 'center';
-      c.fillText(`${Math.ceil(v.coreHp)}/${v.coreMaxHp}`, (core[0] + 0.5) * s, (core[1] + 0.9) * s);
+      c.fillText(`${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`, (core[0] + 0.5) * s, (core[1] + 0.9) * s);
       for (const st of structs) {
         if (isTrap(st)) continue;
         const style = STRUCT_STYLE[st.cardId] ?? { color: '#888', glyph: '?', shape: 'square' as const };
@@ -185,6 +185,11 @@ export class BoardRenderer {
     }
     // 관통탑 방향(두 모드 공통: 칸 가장자리 화살촉)
     for (const st of structs) if (st.rotation !== undefined && isDirectional(st.cardId)) this.dirArrow(st.cells[0]!, st.rotation, '#d9c4ff');
+    // 보스 공성 망치: 멈춘 탑은 회색 덮개 + "멈춤", 곧 맞을 탑은 빨간 점멸 테두리 + "!"
+    for (const st of structs) {
+      if (st.stunned) for (const cell of st.cells) this.stunnedCell(cell, now);
+      if (st.warned) this.warnCell(st.cells[0]!, now);
+    }
     // 준비 단계: 인접 효과 받는 탑에 작은 표시(효과 개수), 미리보기에서 효과가 바뀌는 탑은 청록 테두리 + 연결선
     if (v.phase === 'prep') {
       for (const st of structs) if (st.buffs?.length) this.buffDot(st.cells[0]!, st.buffs.length);
@@ -290,6 +295,8 @@ export class BoardRenderer {
         if (e.slowed) { c.strokeStyle = '#6fe3ff'; c.lineWidth = 3; c.stroke(); }
         if (st.glyph) { c.fillStyle = '#111'; c.font = `bold ${r}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(st.glyph, px, py); c.textBaseline = 'alphabetic'; }
       }
+      if (e.frontShield !== undefined && e.heading) this.frontShield(px, py, r, e.heading, now - (this.shieldHit.get(e.spawnId) ?? -1e9));
+      if (e.boss) { c.save(); c.strokeStyle = '#ffd25a'; c.lineWidth = 2; c.setLineDash([4, 3]); c.beginPath(); c.arc(px, py, r + s * 0.1, 0, Math.PI * 2); c.stroke(); c.restore(); continue; } // 보스 체력은 위 막대로
       const w = s * 0.6, hp = Math.max(0, e.hp / e.maxHp);
       if (hp >= 0.999) continue; // 다친 적만 체력바(밀집 시 가독성)
       c.fillStyle = '#000a'; c.fillRect(px - w / 2, top - 7, w, 4);
@@ -297,6 +304,7 @@ export class BoardRenderer {
       c.fillRect(px - w / 2, top - 7, w * hp, 4);
     }
     if (this.facing.size > seen.size) for (const id of this.facing.keys()) if (!seen.has(id)) this.facing.delete(id);
+    if (this.shieldHit.size > seen.size) for (const id of this.shieldHit.keys()) if (!seen.has(id)) this.shieldHit.delete(id);
     // 적이 경로를 덮어도 길이 보이도록 얇은 경로선을 적 위에 한 번 더(W8 가독성)
     if (v.enemies.length) this.pathThin(v.path);
 
@@ -326,10 +334,91 @@ export class BoardRenderer {
       } else if (f.kind === 'poison') { // 독 묻음: 초록 방울 퍼짐
         c.strokeStyle = f.color; c.lineWidth = 2;
         c.beginPath(); c.arc(ax, ay, s * (0.15 + 0.25 * k), 0, Math.PI * 2); c.stroke();
+      } else if (f.kind === 'shield' && f.text) { // 앞 방패에 막힌 피해: 회색 숫자가 위로
+        c.font = `bold ${Math.max(10, s * 0.26)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; c.strokeText(f.text, ax, ay - s * (0.35 + 0.35 * k));
+        c.fillStyle = f.color; c.fillText(f.text, ax, ay - s * (0.35 + 0.35 * k)); c.textBaseline = 'alphabetic';
+      } else if (f.kind === 'stun') { // 망치가 내려침: 회색 충격파
+        c.strokeStyle = f.color; c.lineWidth = 5;
+        c.beginPath(); c.arc(ax, ay, s * (0.3 + 0.7 * k), 0, Math.PI * 2); c.stroke();
+      } else if (f.kind === 'summon') { // 그림자 부르기: 보라 고리가 커짐
+        c.strokeStyle = f.color; c.lineWidth = 4;
+        c.beginPath(); c.arc(ax, ay, s * (0.4 + 1.4 * k), 0, Math.PI * 2); c.stroke();
       }
       c.globalAlpha = 1;
     }
+    const boss = v.enemies.find((e) => e.boss);
+    if (boss) this.bossBar(boss, W * s);
     if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, v.board.spawn]);
+  }
+
+  /** 앞 방패에 막힌 타격 시각(spawnId → performance.now). 앱이 enemyHit.shielded 때 기록 → 반원이 잠깐 밝아짐 */
+  readonly shieldHit = new Map<number, number>();
+
+  /** 진행 방향 앞쪽 반원(방패). since = 마지막 막힘 뒤 지난 ms(짧으면 흰색으로 번쩍) */
+  private frontShield(px: number, py: number, r: number, h: [number, number], since: number): void {
+    const c = this.ctx, s = this.cell;
+    const ang = Math.atan2(h[1], h[0]);
+    const flash = since < 160;
+    const rr = r + s * 0.09;
+    c.save();
+    c.lineCap = 'round';
+    c.lineWidth = Math.max(3, s * 0.1);
+    c.strokeStyle = 'rgba(0,0,0,.55)';
+    c.beginPath(); c.arc(px, py, rr + 1, ang - Math.PI / 2, ang + Math.PI / 2); c.stroke();
+    c.lineWidth = Math.max(2, s * 0.07);
+    c.strokeStyle = flash ? '#ffffff' : '#9fd0ff';
+    c.beginPath(); c.arc(px, py, rr, ang - Math.PI / 2, ang + Math.PI / 2); c.stroke();
+    c.restore();
+  }
+
+  /** 멈춘 탑: 회색 덮개 + 멈춤 글자(색만으로 구분하지 않게) */
+  private stunnedCell(cell: Cell, now: number): void {
+    const c = this.ctx, s = this.cell;
+    c.save();
+    c.fillStyle = 'rgba(60,64,72,0.62)'; c.fillRect(cell[0] * s + 1, cell[1] * s + 1, s - 2, s - 2);
+    c.strokeStyle = '#9aa0aa'; c.lineWidth = 2; c.setLineDash([4, 3]); c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
+    c.setLineDash([]);
+    c.font = `bold ${Math.max(9, s * 0.24)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#e6e9ef'; c.fillText('멈춤', (cell[0] + 0.5) * s, (cell[1] + 0.5) * s);
+    // 머리 위 도는 별 두 개
+    for (let i = 0; i < 2; i++) {
+      const an = now / 260 + i * Math.PI;
+      c.fillStyle = '#ffd25a';
+      c.fillText('✦', (cell[0] + 0.5) * s + Math.cos(an) * s * 0.28, cell[1] * s + s * 0.12 + Math.sin(an) * s * 0.06);
+    }
+    c.restore();
+  }
+
+  /** 곧 공성 망치를 맞을 탑: 빨간 점멸 테두리 + 위쪽 "!" */
+  private warnCell(cell: Cell, now: number): void {
+    const c = this.ctx, s = this.cell;
+    const a = 0.45 + 0.55 * Math.abs(Math.sin(now / 90));
+    c.save();
+    c.strokeStyle = `rgba(255,70,70,${a})`; c.lineWidth = 4;
+    c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
+    const bx = (cell[0] + 0.5) * s, by = cell[1] * s - s * 0.05, br = Math.max(8, s * 0.2);
+    c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(bx, Math.max(br, by), br, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff'; c.font = `bold ${br * 1.4}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('!', bx, Math.max(br, by) + 1);
+    c.restore();
+  }
+
+  /** 보스 체력 막대(전장 위쪽 가운데). 50% 지점에 눈금(그림자 부르기) */
+  private bossBar(e: GameView['enemies'][number], width: number): void {
+    const c = this.ctx, s = this.cell;
+    const w = Math.min(width * 0.62, s * 9), h = Math.max(10, s * 0.22), x = (width - w) / 2, y = Math.max(16, s * 0.42);
+    const hp = Math.max(0, e.hp / e.maxHp);
+    c.save();
+    c.fillStyle = 'rgba(10,12,18,0.8)'; c.fillRect(x - 3, y - 3, w + 6, h + 6);
+    c.fillStyle = '#3a1d1d'; c.fillRect(x, y, w, h);
+    c.fillStyle = hp > 0.5 ? '#e0603a' : '#ff3b3b'; c.fillRect(x, y, w * hp, h);
+    c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + w * 0.5 + 0.5, y); c.lineTo(x + w * 0.5 + 0.5, y + h); c.stroke();
+    c.font = `bold ${Math.max(10, s * 0.24)}px system-ui`; c.textBaseline = 'bottom'; c.textAlign = 'left';
+    c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.8)';
+    const label = `${enemyName(e.enemyId)}  ${Math.ceil(e.hp)}/${e.maxHp}`;
+    c.strokeText(label, x, y - 4); c.fillStyle = '#ffd9c8'; c.fillText(label, x, y - 4);
+    c.restore();
   }
 
   /**
