@@ -563,3 +563,17 @@ button.on { outline: 2px solid var(--gold); }
 .ssingle .sbought { position: absolute; right: 8px; top: 8px; font-size: .78em; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--ok, #3ecf6e); color: #10241a; }
 .ssingle .smeta { font-size: .78em; color: var(--muted); }
 .ssingle .sglyph { position: absolute; left: 0; right: 0; top: 18%; text-align: center; font-size: 3.2em; font-weight: 800; color: rgba(255,255,255,.18); pointer-events: none; }
+
+/* 1-E6 강화: 카드 테 점 · 상세 강화 칸 */
+.elv { position: absolute; right: 4px; bottom: 3px; font-size: .55em; letter-spacing: 1px; color: #ffcc33; text-shadow: 0 0 3px #000, 0 0 6px rgba(255,204,51,.6); pointer-events: none; }
+.ctile .elv { top: 6px; bottom: auto; right: 6px; }
+.ctile.fresh .elv { top: 22px; }
+.dtile { position: relative; }
+.enhance { border-top: 1px solid var(--line); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: .82em; }
+.enhead { display: flex; justify-content: space-between; align-items: baseline; }
+.enhead span { color: var(--gold); }
+.enrow { display: flex; justify-content: space-between; gap: 6px; color: var(--muted); }
+.enrow b { color: var(--text, #e8eef5); }
+.enrow b.enshort { color: #ff9a7a; }
+.enmax { color: var(--gold); }
+.enbtn { margin-top: 2px; }
