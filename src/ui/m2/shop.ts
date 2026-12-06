@@ -1,7 +1,7 @@
 // 2-E1 상점 화면(가로 844×390 기준). 탭 = 카드팩 · 오늘의 낱장 · 조각 (결제·보석 탭 없음, 명세 §8).
 // 광고 버튼은 §6.4대로 숨긴다(2-E6·E7 광고 래퍼가 생기기 전까지 자리째 없음).
 // 수치는 모두 economy.json(shopConfig)·프로필에서 읽는다. 사기·만들기는 1팀 1-E3~E5가 오면 앱이 연결한다.
-import type { PackOdds, ProfileData } from '../../core/api';
+import type { DailySingle, PackOdds, ProfileData } from '../../core/api';
 import type { ShopConfig } from '../../content/types';
 import { cardArtUrl } from '../art';
 import { cardInfo } from '../cardInfo';
@@ -54,6 +54,8 @@ export interface ShopOptions {
   odds?: PackOdds;
   /** 더 만들 수 없는 카드(강화 3단계 + 덱 제한까지 가짐, 코어 cardMaxed) */
   isMaxed?(cardId: string): boolean;
+  /** 오늘의 낱장 3칸(코어 dailySingles). 없으면 "준비 중" */
+  singles?: DailySingle[];
   /** 조각 탭에서 처음 골라 둘 카드 */
   pick?: string;
 }
@@ -79,7 +81,7 @@ export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: 
   const body = h('div', { cls: 'sbody' });
   const openOdds = odds ? (): void => { root.append(renderOddsSheet(odds, pityLeft(p, cfg))); } : undefined;
   if (tab === 'pack') body.append(packTab(p, cfg, gold, act, openOdds));
-  else if (tab === 'singles') body.append(singlesTab(p, cfg, today, gold, act));
+  else if (tab === 'singles') body.append(singlesTab(p, cfg, gold, act, opt));
   else body.append(shardsTab(p, cfg, shards, act, opt));
   root.append(body);
   return root;
@@ -107,25 +109,32 @@ function packTab(p: ProfileData, cfg: ShopConfig, gold: number, act: ShopActions
   return box;
 }
 
-function singlesTab(p: ProfileData, cfg: ShopConfig, today: string, gold: number, act: ShopActions): HTMLElement {
+function singlesTab(p: ProfileData, cfg: ShopConfig, gold: number, act: ShopActions, opt: ShopOptions): HTMLElement {
   const ds = cfg.dailySingles;
-  const daily = p.daily && p.daily.date === today ? p.daily.singles : [];
+  const daily = opt.singles ?? [];
   const wrap = h('section', { cls: 'ssingles' });
   ds.slots.forEach((t, i) => {
     const rs = slotRarity(t, cfg.rarities);
-    const s = daily[i];
-    const ci = s ? cardInfo(s.cardId) : null;
-    const r = ci?.rarity === '기본' ? '일반' : ci?.rarity;
-    const price = r ? ds.price[r] ?? 0 : 0;
-    const priceLabel = r ? `골드 ${num(price)}` : rs.map((x) => `${num(ds.price[x] ?? 0)}`).join(' / ');
+    const s = daily.find((x) => x.slot === i);
+    const r = s?.rarity;
+    const price = s?.price ?? 0;
     const art = s ? cardArtUrl(s.cardId) : undefined;
+    const ci = s ? cardInfo(s.cardId) : null;
+    const owned = s ? p.collection[s.cardId] ?? 0 : 0;
+    const short = !!s && !s.bought && gold < price;
     const tile = h('div', { cls: `ssingle${s ? '' : ' empty'}${r === '전설' ? ' legend' : ''}${s?.bought ? ' bought' : ''}` },
       h('span', { cls: 'srar', textContent: r ?? rs.join(' 또는 ') }),
-      h('span', { cls: 'scard' }, s ? h('b', { textContent: ci!.name }) : h('span', { cls: 'smuted', textContent: '오늘의 카드 준비 중' })),
+      ...(s?.bought ? [h('span', { cls: 'sbought', textContent: '구매함' })] : []),
+      ...(s && !art ? [h('span', { cls: 'sglyph', textContent: s.name.slice(0, 1) })] : []),
+      h('span', { cls: 'scard' }, s
+        ? h('b', { textContent: s.name })
+        : h('span', { cls: 'smuted', textContent: '오늘의 카드 준비 중' })),
+      ...(s && ci ? [h('span', { cls: 'smeta', textContent: `${ci.type} · 가진 장수 ${owned}` })] : []),
       h('button', {
-        cls: 'primary', disabled: !s || s.bought || gold < price,
+        cls: s?.bought ? '' : 'primary', disabled: !s || s.bought || short,
         onclick: () => act.onBuySingle(i),
-      }, ...(s?.bought ? ['오늘 샀어요'] : [h('i', { cls: 'scoin' }), s ? `${priceLabel}` : `골드 ${priceLabel}`])));
+      }, ...(s?.bought ? ['구매함'] : [h('i', { cls: 'scoin' }),
+        s ? (short ? `골드가 모자라요 (${num(gold)}/${num(price)})` : `골드 ${num(price)}`) : `골드 ${rs.map((x) => num(ds.price[x] ?? 0)).join(' / ')}`])));
     if (art) tile.style.setProperty('--art', `url("${art}")`);
     wrap.append(tile);
   });
