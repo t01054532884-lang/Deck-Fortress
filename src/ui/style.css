@@ -261,3 +261,47 @@ button.on { outline: 2px solid var(--gold); }
   .rinfo { width: 270px; gap: 4px; padding: 8px 10px; }
   .rmini { width: 120px; height: 80px; }
 }
+
+/* 2-C 덱 편집 */
+.dtabs { display: flex; gap: 4px; }
+.dtabs button { min-width: 44px; padding: 0 8px; }
+.dtabs button.active { border-color: var(--ok); }
+.dname-in { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+  min-height: 44px; width: 9em; padding: 0 10px; user-select: text; -webkit-user-select: text; }
+.dslots { font-weight: 700; white-space: nowrap; }
+.dslots.ok { color: var(--ok); } .dslots.bad { color: var(--gold); }
+.dinuse { border-color: var(--ok); color: var(--ok); }
+.dbody { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.dleft { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.dright { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.dhead { font-size: .82em; color: var(--muted); }
+.dlist, .dcoll { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 6px; align-content: start;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px; }
+.dlist { grid-template-columns: 1fr 1fr; }
+.dcoll { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.dtile { position: relative; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; align-items: center; column-gap: 6px;
+  text-align: left; min-height: 64px; padding: 6px 8px; background-color: var(--panel2); background-size: cover; background-position: center 30%; }
+.dtile .dcost { grid-row: 1 / 3; width: 24px; height: 24px; border-radius: 50%; background: #1d3b56; border: 1px solid var(--accent);
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: .85em; }
+.dtile .dname { font-weight: 700; font-size: .9em; line-height: 1.15; text-shadow: 0 1px 3px #000; }
+.dtile .dtype { font-size: .72em; color: var(--muted); }
+.dtile .dcount { grid-column: 1 / 3; font-size: .75em; color: var(--gold); margin-top: 2px; }
+.dtile.indeck { min-height: 52px; }
+.dtile.over { border-color: var(--bad); }
+.dtile.full { opacity: .5; }
+.dempty { grid-column: 1 / -1; color: var(--muted); font-size: .85em; padding: 12px; text-align: center; }
+.drules { border-radius: 10px; padding: 6px 10px; font-size: .82em; max-height: 6.5em; overflow-y: auto; flex-shrink: 0; }
+.drules.bad { background: rgba(255,90,90,.12); border: 1px solid rgba(255,90,90,.45); color: #ffb3a8; }
+.drules.ok { background: rgba(62,207,110,.12); border: 1px solid rgba(62,207,110,.45); color: var(--ok); }
+@media (orientation: portrait) {
+  .dbody { flex-direction: column; }
+  .dleft { width: auto; max-height: 45%; }
+  .dname-in { width: 6em; }
+}
+@media (max-height: 430px) and (orientation: landscape) {
+  .deckedit .m1title { display: none; }
+  .dleft { width: 270px; }
+  .dtile { min-height: 56px; padding: 4px 6px; }
+  .dtile.indeck { min-height: 46px; }
+  .dlist .dtype { display: none; }
+}

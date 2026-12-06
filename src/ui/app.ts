@@ -8,8 +8,9 @@ import type { Platform } from '../platform';
 import { BoardRenderer, BUFF_NAME, buffText, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, needsCell, needsHandTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
-import { MOCK_PROFILE_DEFAULT, MOCK_STAGES, parseMockProfile, serializeMockProfile, type ProfileView } from './m1/mock';
+import { MOCK_STAGES, mockClear, newMockProfile, parseMockProfile, serializeMockProfile, type ProfileView } from './m1/mock';
 import { renderRegionMap } from './m1/regionMap';
+import { renderDeckEdit, storyDeckIssues } from './m1/deckEdit';
 
 const SAVE_KEY = 'run';
 const LOG_KEY = 'telemetry';
@@ -869,11 +870,15 @@ export class GameApp {
     const prof = await this.loadProfileView();
     const el = renderRegionMap(MOCK_STAGES, prof, {
       onStart: (s) => {
+        // 출전 덱이 규칙에 안 맞으면 출전하지 않고 이유와 함께 덱 편집으로
+        const d = prof.decks[prof.activeDeck]!;
+        const issues = storyDeckIssues(d.cards, prof.collection, prof.deckSlots);
+        if (issues.length) { this.toast(`출전 불가: ${issues[0]!.message}`); void this.showDeckEdit(); return; }
         if (s.id !== '1-1') { this.toast(`${s.id} 출전은 1팀 스테이지 데이터(1-A) 연결 뒤에 됩니다`); return; }
         this.closeM1();
         this.newGame(); // 1-1 = 지금 M01과 같은 판(스테이지 연결 전 임시)
       },
-      onDeck: () => this.toast('덱 편집(2-C)은 다음 단계에서 붙습니다'),
+      onDeck: () => void this.showDeckEdit(),
       onCollection: () => this.toast('컬렉션(2-D)은 다음 단계에서 붙습니다'),
       onBack: () => { this.closeM1(); void this.showTitle(); },
       dev: [
@@ -881,13 +886,26 @@ export class GameApp {
           const i = MOCK_STAGES.findIndex((s) => !((prof.stars[s.id] ?? 0) > 0));
           if (i < 0) return;
           const st = MOCK_STAGES[i]!;
-          prof.stars[st.id] = 1 + ((i * 2) % 3);
-          if (st.rewardSlots) prof.deckSlots = st.rewardSlots;
+          mockClear(prof, st, 1 + ((i * 2) % 3));
           void this.saveProfileView(prof).then(() => this.showRegion(Math.min(i + 1, MOCK_STAGES.length - 1)));
         } },
-        { label: '목업: 초기화', run: () => void this.saveProfileView({ ...MOCK_PROFILE_DEFAULT, stars: {} }).then(() => this.showRegion(0)) },
+        { label: '목업: 초기화', run: () => void this.saveProfileView(newMockProfile()).then(() => this.showRegion(0)) },
       ],
     }, selected);
+    this.hideOverlay();
+    this.closeM1();
+    this.m1 = el;
+    document.body.append(el);
+  }
+
+  /** 2-C 덱 편집. 바뀔 때마다 프로필에 바로 저장. */
+  private async showDeckEdit(): Promise<void> {
+    const prof = await this.loadProfileView();
+    const el = renderDeckEdit(prof, {
+      onChange: (p) => void this.saveProfileView(p),
+      onBack: () => void this.showRegion(),
+      notify: (m) => this.toast(m),
+    });
     this.hideOverlay();
     this.closeM1();
     this.m1 = el;
@@ -905,6 +923,7 @@ export class GameApp {
     this.overlay = null;
   }
   private toast(msg: string): void {
+    document.querySelectorAll('.toast').forEach((o) => o.remove()); // 겹치지 않게 최신 것만
     const t = h('div', { cls: 'toast', textContent: msg });
     document.body.append(t);
     setTimeout(() => t.remove(), 1800);
