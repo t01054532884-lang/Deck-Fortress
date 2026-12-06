@@ -30,7 +30,8 @@ const totalOf = (cards: readonly DeckCardEntry[]): number => cards.reduce((a, e)
 const withDelta = (cards: readonly DeckCardEntry[], id: string, d: number): DeckCardEntry[] =>
   countOf(cards, id) ? cards.map((e) => (e.cardId === id ? { cardId: id, count: e.count + d } : e)).filter((e) => e.count > 0) : [...cards, { cardId: id, count: d }];
 
-export function renderDeckEdit(start: ProfileData, story: StoryService, act: DeckEditActions): HTMLElement {
+/** fresh = 방금 보상으로 받은 카드(오른쪽 컬렉션에서 "새 카드"로 표시하고 앞쪽에 둔다) */
+export function renderDeckEdit(start: ProfileData, story: StoryService, act: DeckEditActions, fresh: readonly string[] = []): HTMLElement {
   let profile = start;
   let cur = profile.activeDeck;
   const root = h('div', { cls: 'm1screen deckedit' });
@@ -89,7 +90,8 @@ export function renderDeckEdit(start: ProfileData, story: StoryService, act: Dec
       ...(check.issues.length ? check.issues.map((i) => h('div', { textContent: `⊘ ${i.message}` })) : [h('div', { textContent: '✓ 이 덱으로 출전할 수 있어요' })]));
 
     // 오른쪽: 가진 카드(비용 순). 탭 = 1장 넣기(칸·가진 장수·같은 카드 한도 안에서)
-    const owned = coll.filter((c) => c.owned > 0).sort((a, b) => a.cost - b.cost || a.cardId.localeCompare(b.cardId));
+    const isNew = (id: string) => fresh.includes(id);
+    const owned = coll.filter((c) => c.owned > 0).sort((a, b) => Number(isNew(b.cardId)) - Number(isNew(a.cardId)) || a.cost - b.cost || a.cardId.localeCompare(b.cardId));
     const grid = h('div', { cls: 'dcoll' }, ...owned.map((c) => {
       const inDeck = countOf(d.cards, c.cardId);
       const cap = Math.min(c.owned, MAX_COPIES);
@@ -98,7 +100,7 @@ export function renderDeckEdit(start: ProfileData, story: StoryService, act: Dec
         if (inDeck >= MAX_COPIES) return act.notify(`같은 카드는 ${MAX_COPIES}장까지예요`);
         if (totalOf(d.cards) >= check.slots) return act.notify(`덱 칸 ${check.slots}칸이 가득 찼어요 — 왼쪽에서 먼저 빼세요`);
         set(story.setDeck(profile, cur, withDelta(d.cards, c.cardId, 1)));
-      }, inDeck >= cap ? 'full' : '');
+      }, (inDeck >= cap ? 'full' : '') + (isNew(c.cardId) ? ' fresh' : ''));
     }));
     const ownedKinds = owned.length;
     const ownedTotal = owned.reduce((a, c) => a + c.owned, 0);

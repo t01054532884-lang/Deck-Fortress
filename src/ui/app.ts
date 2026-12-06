@@ -11,6 +11,7 @@ import { cardArtUrl, iconUrl } from './art';
 import { renderRegionMap } from './m1/regionMap';
 import { renderDeckEdit } from './m1/deckEdit';
 import { renderCollection } from './m1/collection';
+import { renderStageResult } from './m1/stageResult';
 
 const SAVE_KEY = 'run';
 /** 진행 중인 판이 지역 스테이지면 그 id(없으면 G1 테스트 판). 체크포인트 복원 때 스테이지 콘텐츠로 되살린다. */
@@ -710,8 +711,8 @@ export class GameApp {
   }
 
   /** 결과 화면(기획서 13장): 성공/실패, 도달 웨이브, 누출, 카드·타워별 유효 피해, 감속 기여, 덱, seed. */
-  private showEnd(title: string, msg: string, stage?: StageCompletion): void {
-    document.querySelectorAll('.toast').forEach((t) => t.remove()); // 마지막 웨이브 토스트가 결과 제목을 가리지 않게
+  /** 전투 기록 표(도달 웨이브·기지·처치·누출·카드별 유효 피해). 요약을 못 만들면 null */
+  private resultDetail(): HTMLElement | null {
     let detail: HTMLElement | null = null;
     let sum: ResultSummary | null = null;
     try { sum = this.game?.summary() ?? null; } catch { sum = null; }
@@ -735,6 +736,12 @@ export class GameApp {
           `덱 ${sum.deck.cards.reduce((a, c) => a + c.count, 0)}장 · seed ${sum.seed}`,
         ].filter(Boolean).join(' · ') }));
     }
+    return detail;
+  }
+
+  private showEnd(title: string, msg: string): void {
+    document.querySelectorAll('.toast').forEach((t) => t.remove()); // 마지막 웨이브 토스트가 결과 제목을 가리지 않게
+    const detail = this.resultDetail();
     const sid = this.stageId;
     const leave = () => { this.game = null; this.view = null; };
     const buttons = sid
@@ -750,7 +757,7 @@ export class GameApp {
         h('button', { textContent: '타이틀', onclick: () => { leave(); void this.showTitle(); } }),
       ];
     this.showOverlay(h('div', { cls: 'dialog wide' }, h('h2', { textContent: sid ? `${sid} ${title}` : title }), h('p', { textContent: msg }),
-      ...(stage ? [this.stageResult(stage)] : []), ...(detail ? [detail] : []),
+      ...(detail ? [detail] : []),
       h('div', { cls: 'endrow' }, ...buttons)));
   }
 
@@ -963,10 +970,11 @@ export class GameApp {
           if (!s) return this.toast('모두 클리어했어요');
           const fake = { result: 'won', coreHp: 20, coreMaxHp: 20, totalLeaks: 0 } as unknown as ResultSummary;
           const c = storyService.completeStage(p, s.id, fake);
-          void this.saveProfile(c.profile).then(() => {
-            this.toast(`${s.id} ★${c.stars}${c.rewardCards.length ? ` · 보상 ${c.rewardCards.map((x) => `${x.name}×${x.count}`).join(', ')}` : ''}`);
-            return this.showRegion(c.unlocked[0] ?? s.id);
-          });
+          // 전투 없이 결과만 반영하고 2-E 결과 화면을 띄운다(실제 기록이 바뀐다 — 개발 확인용)
+          void this.saveProfile(c.profile).then(() => this.mountM1(renderStageResult(c, { stageId: s.id, stageName: s.name, line: '개발 버튼으로 클리어(전투 없음)', detail: null }, {
+            onMap: () => void this.showRegion(c.unlocked[0] ?? s.id), onRetry: () => void this.startStage(s.id), onDeck: () => void this.showDeckEdit(),
+            onAddToDeck: (ids) => void this.showDeckEdit(ids), onExportLog: () => this.toast('전투가 없어 로그가 없습니다'),
+          })));
         } },
         { label: '개발: 진행 초기화', run: () => this.confirm('진행 기록(카드·별·덱)을 처음 상태로 되돌립니다.', '초기화', () => void this.saveProfile(storyService.newProfile()).then(() => this.showRegion())) },
       ],
@@ -975,14 +983,14 @@ export class GameApp {
   }
 
   /** 2-C 덱 편집. 바뀔 때마다 프로필에 바로 저장. */
-  private async showDeckEdit(): Promise<void> {
+  private async showDeckEdit(fresh: string[] = []): Promise<void> {
     const p = await this.loadProfile();
     if (!p) return;
     this.mountM1(renderDeckEdit(p, storyService, {
       onChange: (np) => void this.saveProfile(np),
       onBack: () => void this.showRegion(),
       notify: (m) => this.toast(m),
-    }));
+    }, fresh));
   }
 
   /** 2-D 컬렉션 */
@@ -1034,19 +1042,17 @@ export class GameApp {
     } catch (e) {
       this.toast(`결과를 기록하지 못했습니다: ${(e as Error).message}`);
     }
-    this.showEnd(title, msg, done);
-  }
-
-  /** 결과 화면의 스테이지 줄: 별·첫 클리어 보상·덱 칸·새로 열린 스테이지 (2-E에서 연출 강화) */
-  private stageResult(c: StageCompletion): HTMLElement {
-    const star = (n: number) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n));
-    const lines: string[] = [];
-    if (c.won) lines.push(`이번 ${star(c.stars)}${c.bestStars > c.stars ? ` · 최고 ${star(c.bestStars)}` : ''}`);
-    if (c.rewardCards.length) lines.push(`첫 클리어 보상: ${c.rewardCards.map((x) => `${x.name}×${x.count}`).join(', ')}`);
-    if (c.deckSlots.after !== c.deckSlots.before) lines.push(`덱 칸 ${c.deckSlots.before} → ${c.deckSlots.after}`);
-    if (c.unlocked.length) lines.push(`새로 열림: ${c.unlocked.join(', ')}`);
-    if (!c.won) lines.push('별은 클리어해야 얻어요. 덱을 바꿔 다시 도전해 보세요.');
-    return h('div', { cls: 'stageres' + (c.won ? ' won' : '') }, ...lines.map((t) => h('div', { textContent: t })));
+    if (!done) { this.showEnd(title, msg); return; }
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    const st = storyService.listRegions(done.profile).flatMap((r) => r.stages).find((x) => x.id === sid);
+    const leave = () => { this.game = null; this.view = null; };
+    this.mountM1(renderStageResult(done, { stageId: sid, stageName: st?.name ?? '', line: msg, detail: this.resultDetail() }, {
+      onMap: () => { leave(); void this.showRegion(done.unlocked[0] ?? sid); },
+      onRetry: () => void this.startStage(sid),
+      onDeck: () => { leave(); void this.showDeckEdit(); },
+      onAddToDeck: (ids) => { leave(); void this.showDeckEdit(ids); },
+      onExportLog: () => this.exportLog(),
+    }));
   }
 
   // ───────── 오버레이·토스트 ─────────
