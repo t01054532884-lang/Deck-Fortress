@@ -13,7 +13,18 @@ export const enemyRole = (id: string): string => E.get(id)?.role ?? '';
 /** 칸이 필요 없는 카드(전술). C08은 손패 대상, C07은 기지 대상. */
 export const needsCell = (id: string): boolean => cardInfo(id).footprint.length > 0;
 export const needsHandTarget = (id: string): boolean => id === 'C08';
-export const canRotate = (id: string): boolean => cardInfo(id).tags.includes('rotate');
+export const canRotate = (id: string): boolean => cardInfo(id).tags.includes('rotate') || isDirectional(id);
+/** 설치 때 공격 방향을 정하는 카드(관통탑). rotation 0=오른쪽 90=아래 180=왼쪽 270=위. */
+export const isDirectional = (id: string): boolean => cardInfo(id).tags.includes('direction');
+export const DIR_NAME: Record<number, string> = { 0: '오른쪽', 90: '아래', 180: '왼쪽', 270: '위' };
+/** rotation → 칸 한 걸음 */
+export const dirStep = (rot: number): [number, number] => (rot === 90 ? [0, 1] : rot === 180 ? [-1, 0] : rot === 270 ? [0, -1] : [1, 0]);
+
+/** 시작 덱 목록(docs/gdd/data/starter-deck-*.json). 덱 구성은 데이터에서만 읽는다. */
+export interface StarterDeck { id: string; name: string; cards: { cardId: string; count: number }[] }
+const DECK_FILES = import.meta.glob<StarterDeck>('../../docs/gdd/data/starter-deck-*.json', { eager: true, import: 'default' });
+export const starterDecks = (prefix = 'starter-test-'): StarterDeck[] =>
+  Object.values(DECK_FILES).filter((d) => d.id?.startsWith(prefix)).sort((a, b) => a.name.localeCompare(b.name));
 
 /** 카드 표시용 태그(아이콘 + 글자 병행, 기획서 7장: 색만으로 구분하지 않음). icon = public/art/icons 이름. */
 export interface CardTag { icon: string; label: string; kind: 'kind' | 'dmg' | 'target' }
@@ -21,11 +32,14 @@ const KIND_TAG: Record<string, CardTag> = {
   건설: { icon: 'kind_construction', label: '건설', kind: 'kind' },
   타워: { icon: 'kind_tower', label: '타워', kind: 'kind' },
   전술: { icon: 'kind_tactic', label: '전술', kind: 'kind' },
+  지원: { icon: 'kind_construction', label: '지원', kind: 'kind' },
+  덫: { icon: 'kind_construction', label: '덫', kind: 'kind' },
 };
 const DMG_TAG: Record<string, CardTag> = {
   physical: { icon: 'dmg_physical', label: '물리', kind: 'dmg' },
   fire: { icon: 'dmg_fire', label: '화염', kind: 'dmg' },
   cold: { icon: 'dmg_cold', label: '냉기', kind: 'dmg' },
+  poison: { icon: '', label: '독', kind: 'dmg' },
 };
 export function cardTags(id: string): CardTag[] {
   const c = cardInfo(id) as CardInfo & { damageType?: string };
@@ -34,6 +48,7 @@ export function cardTags(id: string): CardTag[] {
   if (k) out.push(k);
   const d = c.damageType ? DMG_TAG[c.damageType] : undefined;
   if (d) out.push(d);
-  if (c.type === '타워') out.push(c.tags.includes('area') ? { icon: 'target_area', label: '범위', kind: 'target' } : { icon: 'target_single', label: '단일', kind: 'target' });
+  if (c.type === '타워') out.push(c.tags.includes('line') ? { icon: '', label: '직선', kind: 'target' } : c.tags.includes('area') ? { icon: 'target_area', label: '범위', kind: 'target' } : { icon: 'target_single', label: '단일', kind: 'target' });
+  if (c.tags.includes('adjacent')) out.push({ icon: '', label: '인접', kind: 'target' });
   return out;
 }

@@ -154,3 +154,12 @@ button.on { outline: 2px solid var(--gold); }
   .actions .big { min-height: var(--touch); font-size: 1em; }
   .tutpop { font-size: .8em; padding: 5px 8px; max-width: 100%; }
 }
+
+/* 시작 덱 고르기 */
+.dialog.decks { display: flex; flex-direction: column; gap: 8px; max-height: 92vh; overflow: auto; }
+.dialog.decks > * { flex-shrink: 0; }
+.deckbtn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; }
+.deckbtn b { font-size: 1.05em; }
+.deckbtn .deckdesc { font-size: .88em; opacity: .9; }
+.deckbtn .deckcards { font-size: .8em; opacity: .75; word-break: keep-all; }
+@media (max-height: 560px) { .dialog.decks { padding: 12px 16px; gap: 6px; } .deckbtn { padding: 6px 10px; } .deckbtn .deckcards { font-size: .72em; } }
