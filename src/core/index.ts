@@ -18,7 +18,8 @@ export { defaultContent, checkDeck } from '../content';
 
 export { createStoryService, ProfileError, PROFILE_SCHEMA_VERSION, normalizeDeck, type ProfileErrorCode, type DeckFortressStoryService } from './story';
 export { contentForStage } from './stage';
-export { packOdds, shopRarity, shopConfig, openPack, ackPack, grantCard, craftCard, craftCheck, craftCost, dailySingles, buySingle, rollPack, ShopError, PackError, type ShopErrorCode } from './shop';
+export { contentWithEnhance, enhancedCard, enhanceEffect } from './enhance';
+export { packOdds, shopRarity, shopConfig, openPack, ackPack, grantCard, craftCard, craftCheck, craftCost, enhance, enhanceInfo, dailySingles, buySingle, rollPack, ShopError, PackError, type ShopErrorCode } from './shop';
 import { createStoryService } from './story';
 
 /** M1 이야기 모드: 프로필·지역 1 스테이지·덱 편집·스테이지 전투 */

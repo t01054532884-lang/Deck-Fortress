@@ -1,10 +1,11 @@
 // M2 상점 코어(1-E1·1-E3). 수치는 모두 economy.json(Content.economy.shop)에서 온다.
 // 확률 보기 화면은 packOdds 계산값만 그린다(2팀 m2-화면-계획 §2.3·§2.8).
 import type { Content, ShopConfig } from '../content/types';
-import type { BuySingleResult, CardGrantOutcome, CraftCheck, CraftResult, DailySingle, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
+import type { BuySingleResult, CardGrantOutcome, CraftCheck, CraftResult, DailySingle, EnhanceInfo, EnhanceResult, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
 import { rngFloat, rngInt, seedToState, type RngHolder } from './prng';
+import { enhanceEffect } from './enhance';
 
-export type ShopErrorCode = 'noShop' | 'noGold' | 'adLimit' | 'needToday' | 'notV2' | 'noShards' | 'notInPool' | 'cardMaxed' | 'alreadyBought' | 'badSlot';
+export type ShopErrorCode = 'noShop' | 'noGold' | 'adLimit' | 'needToday' | 'notV2' | 'noShards' | 'notInPool' | 'cardMaxed' | 'alreadyBought' | 'badSlot' | 'maxLevel' | 'notOwned' | 'noMaterial';
 /** 상점 동작 실패(골드 부족·광고 한도 등). 프로필은 바뀌지 않는다. */
 export class ShopError extends Error {
   constructor(public readonly code: ShopErrorCode, detail = '') {
@@ -255,4 +256,40 @@ export function buySingle(content: Content, p: ProfileData, slot: number, today:
   const out: BuySingleResult = { profile: q, slot, cardId: item.cardId, rarity: item.rarity, price: item.price, outcome: g.outcome };
   if (g.amount !== undefined) out.amount = g.amount;
   return out;
+}
+
+/**
+ * 강화 정보(명세 §5.1). 재료 = 덱 제한을 채운 뒤 들어온 같은 카드(enhance[cardId].material), 모자라면 1장 = 제작값 조각.
+ * 골드 = goldBase[등급] × goldStep[지금 단계]. 판정 순서: 풀 밖 → 안 가짐 → 최대 → 재료(+조각) → 골드
+ */
+export function enhanceInfo(content: Content, p: ProfileData, cardId: string): EnhanceInfo {
+  const s = shopConfig(content);
+  const rarity = shopRarity(content, cardId) ?? '';
+  const cost = craftCost(content, cardId);
+  const e = p.enhance?.[cardId] ?? { level: 0, material: 0 };
+  const max = s.enhance.maxLevel;
+  const base = { cardId, rarity, level: e.level, maxLevel: max, effect: enhanceEffect(content, e.level), materialHave: e.material, shardsPerMaterial: cost ?? 0 };
+  if (cost === null) return { ...base, nextEffect: null, materialNeed: 0, shardsNeeded: 0, gold: 0, canEnhance: false, reason: 'notInPool' };
+  if (e.level >= max) return { ...base, nextEffect: null, materialNeed: 0, shardsNeeded: 0, gold: 0, canEnhance: false, reason: 'maxLevel' };
+  const need = s.enhance.materials[rarity]![e.level]!;
+  const shardsNeeded = Math.max(0, need - e.material) * cost;
+  const gold = s.enhance.goldBase[rarity]! * s.enhance.goldStep[e.level]!;
+  const info: EnhanceInfo = { ...base, nextEffect: enhanceEffect(content, e.level + 1), materialNeed: need, shardsNeeded, gold, canEnhance: true };
+  if ((p.collection[cardId] ?? 0) < 1) return { ...info, canEnhance: false, reason: 'notOwned' };
+  if ((p.shards ?? 0) < shardsNeeded) return { ...info, canEnhance: false, reason: 'noMaterial' };
+  if ((p.wallet?.gold ?? 0) < gold) return { ...info, canEnhance: false, reason: 'noGold' };
+  return info;
+}
+
+/** 강화 1단계(되돌릴 수 없음). 재료를 먼저 쓰고 모자란 만큼 조각, 골드를 낸다. */
+export function enhance(content: Content, p: ProfileData, cardId: string): EnhanceResult {
+  if (!p.enhance || !p.wallet || p.shards === undefined) throw new ShopError('notV2', '프로필 v2가 아님');
+  const info = enhanceInfo(content, p, cardId);
+  if (!info.canEnhance) throw new ShopError(info.reason!, cardId);
+  const q = clone(p);
+  const usedMaterial = Math.min(info.materialHave, info.materialNeed);
+  q.enhance![cardId] = { level: info.level + 1, material: info.materialHave - usedMaterial };
+  q.shards! -= info.shardsNeeded;
+  q.wallet!.gold -= info.gold;
+  return { profile: q, cardId, level: info.level + 1, usedMaterial, usedShards: info.shardsNeeded, gold: info.gold };
 }

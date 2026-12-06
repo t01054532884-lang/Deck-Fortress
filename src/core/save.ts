@@ -73,6 +73,11 @@ function checkState(content: Content, s: DomainState, label: string): void {
   if (!Array.isArray(s.cards) || !s.zones || !Array.isArray(s.structures)) bad('필드 누락');
   for (const c of s.cards) if (!content.cards.has(c.cardId)) bad(`없는 카드 ${c.cardId}`);
   for (const st of s.structures) if (!content.cards.has(st.cardId)) bad(`없는 건물 카드 ${st.cardId}`);
+  if (s.enhance !== undefined) {
+    const max = content.economy?.shop?.enhance.maxLevel ?? 0;
+    if (typeof s.enhance !== 'object' || s.enhance === null) bad('enhance');
+    else for (const [id, lv] of Object.entries(s.enhance)) if (!content.cards.has(id) || !Number.isInteger(lv) || lv < 1 || lv > max) bad(`enhance ${id}`);
+  }
   const zone = checkZoneInvariants(s);
   if (zone.length) bad(zone.join('; '));
 }
