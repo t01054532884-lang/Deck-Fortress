@@ -1,5 +1,5 @@
 // Game 구현: 명령 트랜잭션·실행 취소·전투 진행·저장/복원. UI는 api.ts 인터페이스로만 쓴다.
-import type { Cell, Command, CommandResult, DomainEvent, Game, GameFactory, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, TutorialInput } from './api';
+import type { Cell, Command, CommandResult, DomainEvent, Game, GameFactory, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, StarterDeckInfo, TutorialInput } from './api';
 import type { Content, DeckEntry } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { cloneState, emptyStats, type DomainState } from './state';
@@ -12,7 +12,7 @@ import { pathFrom } from './grid';
 import { seedToState } from './prng';
 import { makeSave, parseSave, type CheckpointType, type DeckFortressSave } from './save';
 import { createCombat, enemyPos, isPoisoned, stepTick, type CombatState } from '../sim/combat';
-import { computeBuffs } from './adjacency';
+import { buffText, computeBuffs } from './adjacency';
 
 /** R-08: advance() 한 번에 처리하는 최대 틱. 남은 시간은 누적값으로 다음 호출에 넘긴다. */
 const MAX_TICKS_PER_ADVANCE = 10;
@@ -155,7 +155,7 @@ export class DeckFortressGame implements Game {
       if (def?.rotatable || def?.directional) v.rotation = st.rotation;
       if (def?.kind === 'trap') v.passable = true;
       const b = buffs.get(st.entityId);
-      if (b?.length) v.buffs = b.map(({ name, stat, multiplier }) => ({ name, stat, multiplier }));
+      if (b?.length) v.buffs = b.map(({ name, label, stat, multiplier }) => ({ name, stat, multiplier, label, text: buffText({ stat, multiplier }) }));
       return v;
     });
   }
@@ -332,6 +332,7 @@ export interface DeckFortressFactory extends GameFactory {
   /** 편집한 덱 또는 content.starterDecks의 덱으로 시작. */
   newGameWithDeck(seed: number, deck: readonly DeckEntry[] | string): DeckFortressGame;
   restore(save: SaveData | string): DeckFortressGame;
+  listStarterDecks(): StarterDeckInfo[];
 }
 
 /** opts.maxWave = 1 이면 첫 시제품(1웨이브 승리 → encounterWon). */
@@ -346,5 +347,13 @@ export function createGameFactory(content: Content, opts: GameOptions = {}): Dec
     newGame: (seed, deckId) => DeckFortressGame.create(content, seed, deckId === undefined ? content.starterDeck : deckOf(deckId), opts, deckId ?? content.defaultDeckId),
     newGameWithDeck: (seed, deck) => DeckFortressGame.create(content, seed, deckOf(deck), opts, typeof deck === 'string' ? deck : undefined),
     restore: (save) => DeckFortressGame.restore(content, save),
+    listStarterDecks: () => [...content.starterDecks].map(([id, d]) => ({
+      id, name: d.name, description: d.description, isDefault: id === content.defaultDeckId,
+      total: d.cards.reduce((a, e) => a + e.count, 0), canDepart: checkDeck(content, d.cards).canDepart,
+      cards: d.cards.map((e) => {
+        const c = content.cards.get(e.cardId)!;
+        return { cardId: e.cardId, name: c.name, count: e.count, cost: c.cost, kind: c.kind, rarity: c.rarity, effect: c.effect };
+      }),
+    })),
   };
 }

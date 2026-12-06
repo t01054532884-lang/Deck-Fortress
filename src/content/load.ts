@@ -126,11 +126,13 @@ export function loadContent(raw: RawContent): Content {
     const def: CardDef = {
       id: c.id, name: String(c.name ?? c.id), kind: kind ?? 'tactic', cost: isInt(c.cost) ? c.cost : 0, phase, footprint,
       rotatable: tags.includes('rotate'), directional: tags.includes('direction'), tags,
+      rarity: String(c.rarity ?? ''), effect: String(c.effect ?? ''),
     };
     const parseAdj = (raw: unknown, label: string): AdjacentEffect | undefined => {
       if (raw === undefined) return undefined;
       if (!isObj(raw) || typeof raw.name !== 'string' || (raw.stat !== 'damage' && raw.stat !== 'interval')) { err(`${where}: ${label} 형식(name, stat=damage|interval)`); return undefined; }
       const eff: AdjacentEffect = { name: raw.name, stat: raw.stat };
+      if (typeof raw.label === 'string') eff.label = raw.label;
       if (isNum(raw.multiplier) && raw.multiplier > 0) eff.multiplier = raw.multiplier;
       if (isObj(raw.byDistinctTowerKinds)) {
         eff.byDistinctTowerKinds = {};
@@ -260,7 +262,7 @@ export function loadContent(raw: RawContent): Content {
   for (const id of balance.scope.P0EnemyIds) if (!enemies.has(id)) err(`balance-config.scope: 없는 적 ${id} 참조`);
 
   // ── starter decks ──
-  const starterDecks = new Map<string, { name: string; cards: DeckEntry[] }>();
+  const starterDecks = new Map<string, { name: string; description: string; cards: DeckEntry[] }>();
   const parseDeck = (rawDeck: unknown, label: string): string | undefined => {
     const sd = isObj(rawDeck) ? rawDeck : (err(`${label}: 객체가 아님`), {} as Obj);
     const id = typeof sd.id === 'string' ? sd.id : (err(`${label}: id 없음`), undefined);
@@ -276,7 +278,7 @@ export function loadContent(raw: RawContent): Content {
     }
     if (id === undefined) return undefined;
     if (starterDecks.has(id)) err(`${label}: 덱 id ${id} 중복`);
-    starterDecks.set(id, { name: String(sd.name ?? id), cards: cardsOut });
+    starterDecks.set(id, { name: String(sd.name ?? id), description: typeof sd.description === 'string' ? sd.description : '', cards: cardsOut });
     return id;
   };
   const defaultDeckId = parseDeck(raw.starterDeck, 'starter-deck') ?? '';
