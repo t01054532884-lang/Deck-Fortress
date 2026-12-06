@@ -37,12 +37,19 @@ export interface EnemyRt {
   poisonSource?: string;
   /** 덫 entityId → 이 적에게 다시 피해를 줄 수 있는 틱 */
   trapReady?: Record<string, number>;
+  /** E04 앞 방패 배율(진행 방향 앞쪽 탑의 피해에만) */
+  frontShield?: number;
+  /** E05 보스 패턴 상태 */
+  boss?: { nextRamTick: number; warnTick: number; ramTarget?: string; summoned: boolean };
 }
+
+/** 보스 소환 예정 */
+export interface PendingSpawn { tick: number; enemyId: string; cell: Cell; next: Cell; progress: number }
 
 /** 관통탑 방향(회전 0=오른쪽, 90=아래, 180=왼쪽, 270=위 — 화면 좌표 y 아래) */
 const DIRS: Record<number, [number, number]> = { 0: [1, 0], 90: [0, 1], 180: [-1, 0], 270: [0, -1] };
 
-export interface TowerRt { entityId: string; cardId: string; cell: Cell; stats: TowerStats; cooldownTicks: number; dir: [number, number]; buffs: Buff[] }
+export interface TowerRt { entityId: string; cardId: string; cell: Cell; stats: TowerStats; cooldownTicks: number; dir: [number, number]; buffs: Buff[]; stunnedUntilTick: number }
 export interface TrapRt { entityId: string; cardId: string; cell: Cell; damage: number; damageType: DamageType; cooldownTicks: number }
 
 export const isPoisoned = (e: EnemyRt, tick: number): boolean => e.poisonUntilTick !== undefined && e.poisonUntilTick >= tick;
@@ -59,7 +66,7 @@ export function effectiveTowerStats(base: TowerStats, buffs: readonly Buff[] = [
   return out;
 }
 
-export interface Shell { entityId: string; x: number; y: number; impactTick: number; damage: number; radius: number; damageType: DamageType }
+export interface Shell { entityId: string; x: number; y: number; impactTick: number; damage: number; radius: number; damageType: DamageType; src: Cell }
 
 export type CombatOutcome = 'won' | 'defeat';
 
@@ -73,6 +80,8 @@ export interface CombatState {
   towers: TowerRt[];
   traps: TrapRt[];
   shells: Shell[];
+  /** 보스가 부른 적(예정 틱 순) */
+  summons: PendingSpawn[];
   dist: Int16Array;
   killed: number;
   leaked: number;
@@ -92,8 +101,8 @@ export const enemyPos = (e: EnemyRt): [number, number] => [
 
 const remainingPath = (c: Content, cs: CombatState, e: EnemyRt): number => distAt(c.board, cs.dist, e.cell) - e.progress;
 
-export function applyDamage(e: { hp: number; armor: number }, raw: number, type: DamageType): number {
-  const amount = type === 'physical' ? Math.max(1, raw - e.armor) : raw;
+export function applyDamage(e: { hp: number; armor: number }, raw: number, type: DamageType, multiplier = 1): number {
+  const amount = (type === 'physical' ? Math.max(1, raw - e.armor) : raw) * multiplier;
   e.hp -= amount;
   return amount;
 }
@@ -126,13 +135,13 @@ export function createCombat(content: Content, s: DomainState): CombatState {
     }
     if (def?.kind !== 'tower' || !def.tower) continue;
     const b = buffs.get(st.entityId) ?? [];
-    towers.push({ entityId: st.entityId, cardId: st.cardId, cell: st.cells[0]!, stats: effectiveTowerStats(def.tower, b), cooldownTicks: 0, dir: DIRS[st.rotation] ?? [1, 0], buffs: b });
+    towers.push({ entityId: st.entityId, cardId: st.cardId, cell: st.cells[0]!, stats: effectiveTowerStats(def.tower, b), cooldownTicks: 0, dir: DIRS[st.rotation] ?? [1, 0], buffs: b, stunnedUntilTick: 0 });
   }
   towers.sort((a, b) => entitySeq(a.entityId) - entitySeq(b.entityId));
   traps.sort((a, b) => entitySeq(a.entityId) - entitySeq(b.entityId));
   return {
     tick: 0, hz: content.balance.combat.tickHz, schedule: buildSchedule(content, s.wave), scheduleIdx: 0, nextSpawnId: 1,
-    enemies: [], towers, traps, shells: [], dist: currentDistance(content, s), killed: 0, leaked: 0, outcome: null,
+    enemies: [], towers, traps, shells: [], summons: [], dist: currentDistance(content, s), killed: 0, leaked: 0, outcome: null,
   };
 }
 
@@ -173,15 +182,27 @@ function pickTarget(content: Content, cs: CombatState, t: TowerRt): EnemyRt | nu
   return best;
 }
 
-/** 피해 적용. 이벤트 amount = 유효 피해(과잉 피해 제외, R-10). */
-function hit(e: EnemyRt, raw: number, type: DamageType, by: string, events: DomainEvent[], tick: number): DomainEvent {
+/**
+ * E04 앞 방패: 적의 지금 이동 방향 h(다음 칸 − 현재 칸)와 적→탑 벡터 v의 내적이 양수면 앞쪽(정확히 옆 = 0은 앞 아님).
+ * 멈춰 있어 방향이 없으면 앞쪽 아님.
+ */
+export function isFrontOf(e: EnemyRt, src: Cell): boolean {
+  const hx = e.next[0] - e.cell[0];
+  const hy = e.next[1] - e.cell[1];
+  return hx * (src[0] - posX(e)) + hy * (src[1] - posY(e)) > EPS;
+}
+
+/** 피해 적용. 이벤트 amount = 유효 피해(과잉 피해 제외, R-10). src = 쏜 탑 위치(앞 방패 판정, 덫·독 지속 피해는 없음) */
+function hit(e: EnemyRt, raw: number, type: DamageType, by: string, events: DomainEvent[], tick: number, src?: Cell): DomainEvent {
   const before = e.hp;
   const slowed = e.slowAmount > 0 && e.slowUntilTick > tick;
-  applyDamage(e, raw, type);
+  const shielded = e.frontShield !== undefined && src !== undefined && isFrontOf(e, src);
+  applyDamage(e, raw, type, shielded ? e.frontShield! : 1);
   const dealt = before - e.hp;
   const amount = Math.min(dealt, before);
   const ev: DomainEvent = { type: 'enemyHit', spawnId: e.spawnId, entityId: by, amount, overkill: dealt - amount, damageType: type, hp: e.hp };
   if (slowed) ev.slowed = true;
+  if (shielded) ev.shielded = true;
   events.push(ev);
   return ev;
 }
@@ -192,12 +213,12 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
   events.push({ type: 'towerFired', entityId: t.entityId, cardId: t.cardId, targetSpawnId: target.spawnId, x: tx, y: ty });
   if (st.aoeRadius !== undefined) {
     // 박격: 발사 시 지점 고정, impactDelay 뒤 판정
-    cs.shells.push({ entityId: t.entityId, x: tx, y: ty, impactTick: cs.tick + Math.max(1, st.impactDelayTicks ?? 0), damage: st.damage, radius: st.aoeRadius, damageType: st.damageType });
+    cs.shells.push({ entityId: t.entityId, x: tx, y: ty, impactTick: cs.tick + Math.max(1, st.impactDelayTicks ?? 0), damage: st.damage, radius: st.aoeRadius, damageType: st.damageType, src: t.cell });
     return;
   }
   if (st.line) {
     // 관통: 직선 안 모든 적(살아 있는 적만)
-    for (const e of cs.enemies) if (alive(e) && inLine(t, e)) hit(e, st.damage, st.damageType, t.entityId, events, cs.tick);
+    for (const e of cs.enemies) if (alive(e) && inLine(t, e)) hit(e, st.damage, st.damageType, t.entityId, events, cs.tick, t.cell);
     return;
   }
   if (st.poison) {
@@ -224,11 +245,11 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
       const d = Math.hypot(ox, oy);
       if (d > st.range + EPS) continue;
       if (d >= OVERLAP_EPS && dl >= OVERLAP_EPS && (ox * dx + oy * dy) / (d * dl) < cosHalf - EPS) continue;
-      hit(e, st.damage, st.damageType, t.entityId, events, cs.tick);
+      hit(e, st.damage, st.damageType, t.entityId, events, cs.tick, t.cell);
     }
     return;
   }
-  const hitEv = hit(target, st.damage, st.damageType, t.entityId, events, cs.tick);
+  const hitEv = hit(target, st.damage, st.damageType, t.entityId, events, cs.tick, t.cell);
   if (st.slow !== undefined && st.slowTicks !== undefined && alive(target)) {
     // 감속 비중첩: 더 강하거나 같은 감속이면 덮어쓰고 만료 갱신
     const amount = st.slow * target.slowMultiplier;
@@ -241,23 +262,78 @@ function fireTower(content: Content, cs: CombatState, t: TowerRt, target: EnemyR
   }
 }
 
+function spawnEnemy(content: Content, cs: CombatState, enemyId: string, cell: Cell, next: Cell, progress: number, events: DomainEvent[], summoned = false): void {
+  const def = content.enemies.get(enemyId)!;
+  const e: EnemyRt = {
+    spawnId: cs.nextSpawnId++, enemyId, hp: def.hp, maxHp: def.hp, speed: def.speed, armor: def.armor, leak: def.leak,
+    slowMultiplier: def.slowMultiplier, cell: [cell[0], cell[1]], next: [next[0], next[1]], progress, slowAmount: 0, slowUntilTick: 0,
+  };
+  if (def.frontShield) e.frontShield = def.frontShield.damageMultiplier;
+  const ram = def.bossPatterns?.siegeRam;
+  if (def.bossPatterns) {
+    const first = cs.tick + (ram?.firstDelayTicks ?? 0);
+    e.boss = { nextRamTick: ram ? first : Number.MAX_SAFE_INTEGER, warnTick: ram ? first - ram.warnTicks : Number.MAX_SAFE_INTEGER, summoned: false };
+  }
+  cs.enemies.push(e);
+  events.push(summoned ? { type: 'enemySpawned', spawnId: e.spawnId, enemyId, summoned: true } : { type: 'enemySpawned', spawnId: e.spawnId, enemyId });
+}
+
+/** E05 공성 망치: 경고 틱에 보스 위치 반경 안 가장 가까운 공격탑(같으면 entityId 작은 것)을 고르고, 발동 틱에 멈춘다. */
+function bossPatterns(content: Content, cs: CombatState, events: DomainEvent[]): void {
+  for (const e of cs.enemies) {
+    if (!e.boss || !alive(e)) continue;
+    const pat = content.enemies.get(e.enemyId)!.bossPatterns!;
+    const ram = pat.siegeRam;
+    if (ram && cs.tick === e.boss.warnTick) {
+      let best: TowerRt | undefined;
+      let bestD = Infinity;
+      for (const t of cs.towers) {
+        const d = dist2(posX(e), posY(e), t.cell[0], t.cell[1]);
+        if (d <= ram.radius + EPS && (d < bestD - EPS || (Math.abs(d - bestD) <= EPS && best && entitySeq(t.entityId) < entitySeq(best.entityId)))) { best = t; bestD = d; }
+      }
+      e.boss.ramTarget = best?.entityId;
+      if (best) events.push({ type: 'bossWarning', spawnId: e.spawnId, entityId: best.entityId, atTick: e.boss.nextRamTick });
+    }
+    if (ram && cs.tick === e.boss.nextRamTick) {
+      const t = e.boss.ramTarget ? cs.towers.find((x) => x.entityId === e.boss!.ramTarget) : undefined;
+      if (t) {
+        t.stunnedUntilTick = cs.tick + ram.stunTicks;
+        events.push({ type: 'towerStunned', entityId: t.entityId, untilTick: t.stunnedUntilTick, bySpawnId: e.spawnId });
+      }
+      e.boss.ramTarget = undefined;
+      e.boss.nextRamTick += ram.intervalTicks;
+      e.boss.warnTick = e.boss.nextRamTick - ram.warnTicks;
+    }
+  }
+}
+
+/** E05 그림자 부르기: HP가 처음으로 비율 아래(살아 있을 때)면 그 자리에서 count마리를 interval 간격으로 */
+function bossSummons(content: Content, cs: CombatState, events: DomainEvent[]): void {
+  for (const e of cs.enemies) {
+    if (!e.boss || e.boss.summoned || !alive(e)) continue;
+    const sm = content.enemies.get(e.enemyId)!.bossPatterns!.summon;
+    if (!sm || e.hp >= e.maxHp * sm.belowHpRatio) continue;
+    e.boss.summoned = true;
+    for (let k = 0; k < sm.count; k++) cs.summons.push({ tick: cs.tick + 1 + k * sm.intervalTicks, enemyId: sm.enemyId, cell: [e.cell[0], e.cell[1]], next: [e.next[0], e.next[1]], progress: e.progress });
+    events.push({ type: 'bossSummon', spawnId: e.spawnId, enemyId: sm.enemyId, count: sm.count });
+  }
+}
+
 /** 한 틱 진행. s.coreHp를 바꾼다. 결과가 나면 cs.outcome 설정. */
 export function stepTick(content: Content, s: DomainState, cs: CombatState, events: DomainEvent[]): void {
   if (cs.outcome) return;
   cs.tick++;
   const b = content.board;
 
-  // 1. 예정 스폰
+  // 1. 예정 스폰(웨이브 표 → 보스 소환 순)
   while (cs.scheduleIdx < cs.schedule.length && cs.schedule[cs.scheduleIdx]!.tick <= cs.tick) {
     const { enemyId } = cs.schedule[cs.scheduleIdx++]!;
-    const def = content.enemies.get(enemyId)!;
     const spawn: Cell = [b.spawn[0], b.spawn[1]];
-    const e: EnemyRt = {
-      spawnId: cs.nextSpawnId++, enemyId, hp: def.hp, maxHp: def.hp, speed: def.speed, armor: def.armor, leak: def.leak,
-      slowMultiplier: def.slowMultiplier, cell: spawn, next: nextStep(b, cs.dist, spawn) ?? spawn, progress: 0, slowAmount: 0, slowUntilTick: 0,
-    };
-    cs.enemies.push(e);
-    events.push({ type: 'enemySpawned', spawnId: e.spawnId, enemyId });
+    spawnEnemy(content, cs, enemyId, spawn, nextStep(b, cs.dist, spawn) ?? spawn, 0, events);
+  }
+  while (cs.summons.length && cs.summons[0]!.tick <= cs.tick) {
+    const sm = cs.summons.shift()!;
+    spawnEnemy(content, cs, sm.enemyId, sm.cell, sm.next, sm.progress, events, true);
   }
 
   // 2. 상태 만료
@@ -266,10 +342,13 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
     if (e.poisonUntilTick !== undefined && e.poisonUntilTick < cs.tick) e.poisonUntilTick = e.poisonNextTick = e.poisonDamage = undefined;
   }
 
-  // 3. 타워 공격(entityId 순) → 예약 타격(예약 순). HP ≤ 0 적은 타깃·범위 피해에서 제외(R-10)
+  // 2-1. 보스 패턴(공성 망치 경고·발동)
+  bossPatterns(content, cs, events);
+
+  // 3. 타워 공격(entityId 순) → 예약 타격(예약 순). HP ≤ 0 적은 타깃·범위 피해에서 제외(R-10). 멈춘 탑은 쏘지 않음
   for (const t of cs.towers) {
     if (t.cooldownTicks > 0) t.cooldownTicks--;
-    if (t.cooldownTicks > 0) continue;
+    if (t.cooldownTicks > 0 || t.stunnedUntilTick > cs.tick) continue;
     const target = pickTarget(content, cs, t);
     if (!target) continue; // 목표 없으면 쿨다운 0 유지(축적 없음)
     fireTower(content, cs, t, target, events);
@@ -281,7 +360,7 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
     events.push({ type: 'shellImpact', entityId: sh.entityId, x: sh.x, y: sh.y, radius: sh.radius });
     for (const e of cs.enemies) {
       if (!alive(e)) continue;
-      if (dist2(sh.x, sh.y, posX(e), posY(e)) <= sh.radius + EPS) hit(e, sh.damage, sh.damageType, sh.entityId, events, cs.tick);
+      if (dist2(sh.x, sh.y, posX(e), posY(e)) <= sh.radius + EPS) hit(e, sh.damage, sh.damageType, sh.entityId, events, cs.tick, sh.src);
     }
   }
   // 독 지속 피해(방어 무시)
@@ -301,6 +380,9 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
       events.push({ type: 'trapTriggered', entityId: tr.entityId, spawnId: e.spawnId, amount: ev.amount });
     }
   }
+
+  // 3-1. 보스 소환(피해 반영 뒤 HP 확인)
+  bossSummons(content, cs, events);
 
   // 4. 사망 제거
   // 제자리 압축(새 배열 할당 없음, 순서 유지)
@@ -344,6 +426,6 @@ export function stepTick(content: Content, s: DomainState, cs: CombatState, even
 
   // 7. 패배 우선 → 8. 성공
   if (s.coreHp <= 0) cs.outcome = 'defeat';
-  else if (cs.scheduleIdx >= cs.schedule.length && cs.enemies.length === 0) cs.outcome = 'won';
+  else if (cs.scheduleIdx >= cs.schedule.length && cs.summons.length === 0 && cs.enemies.length === 0) cs.outcome = 'won';
   if (cs.outcome) cs.shells = []; // R-11: 착탄 대기 포탄 폐기
 }

@@ -266,10 +266,35 @@ export function loadContent(raw: RawContent): Content {
       err(`${where}: hp/speed/armor/leak/slowMultiplier 형식 오류`);
       continue;
     }
-    enemies.set(e.id, {
+    const ed: EnemyDef = {
       id: e.id, name: String(e.name ?? e.id), phase: PHASES.includes(e.phase as ContentPhase) ? (e.phase as ContentPhase) : 'P2',
       hp: e.hp, speed: e.speed, armor: e.armor, leak: e.leak, slowMultiplier: e.slowMultiplier, boss: e.boss === true,
-    });
+    };
+    if (e.frontShield !== undefined) {
+      const fs = e.frontShield;
+      if (!isObj(fs) || !isNum(fs.damageMultiplier) || fs.damageMultiplier < 0) err(`${where}: frontShield.damageMultiplier`);
+      else ed.frontShield = { damageMultiplier: fs.damageMultiplier };
+    }
+    if (e.bossPatterns !== undefined) {
+      const bp = isObj(e.bossPatterns) ? e.bossPatterns : (err(`${where}: bossPatterns 형식`), {} as Obj);
+      ed.bossPatterns = {};
+      if (bp.siegeRam !== undefined) {
+        const r = bp.siegeRam;
+        if (!isObj(r) || !isNum(r.firstDelaySeconds) || !isNum(r.intervalSeconds) || !isNum(r.warnSeconds) || !isNum(r.radius) || !isNum(r.stunSeconds)) err(`${where}: bossPatterns.siegeRam 형식`);
+        else ed.bossPatterns.siegeRam = { firstDelayTicks: toTicks(r.firstDelaySeconds, `${where}: siegeRam.firstDelaySeconds`), intervalTicks: toTicks(r.intervalSeconds, `${where}: siegeRam.intervalSeconds`), warnTicks: toTicks(r.warnSeconds, `${where}: siegeRam.warnSeconds`), radius: r.radius, stunTicks: toTicks(r.stunSeconds, `${where}: siegeRam.stunSeconds`) };
+      }
+      if (bp.summon !== undefined) {
+        const r = bp.summon;
+        if (!isObj(r) || !isNum(r.belowHpRatio) || typeof r.enemyId !== 'string' || !isInt(r.count) || !isNum(r.intervalSeconds)) err(`${where}: bossPatterns.summon 형식`);
+        else ed.bossPatterns.summon = { belowHpRatio: r.belowHpRatio, enemyId: r.enemyId, count: r.count, intervalTicks: toTicks(r.intervalSeconds, `${where}: summon.intervalSeconds`) };
+      }
+    }
+    enemies.set(e.id, ed);
+  }
+
+  for (const e of enemies.values()) {
+    const sid = e.bossPatterns?.summon?.enemyId;
+    if (sid !== undefined && !enemies.has(sid)) err(`enemies ${e.id}: 소환할 적 ${sid} 없음`);
   }
 
   // ── waves ──

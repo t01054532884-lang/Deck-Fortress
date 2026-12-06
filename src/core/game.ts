@@ -101,6 +101,13 @@ export class DeckFortressGame implements Game {
         const [x, y] = enemyPos(e);
         const ev: GameView['enemies'][number] = { spawnId: e.spawnId, enemyId: e.enemyId, x, y, hp: e.hp, maxHp: e.maxHp, slowed: e.slowAmount > 0 && e.slowUntilTick > cs!.tick };
         if (isPoisoned(e, cs!.tick)) ev.poisoned = true;
+        if (e.boss) ev.boss = true;
+        if (e.frontShield !== undefined) {
+          ev.frontShield = e.frontShield;
+          const hx = e.next[0] - e.cell[0];
+          const hy = e.next[1] - e.cell[1];
+          if (hx || hy) ev.heading = [hx, hy];
+        }
         return ev;
       }),
       path: cs ? pathFrom(c.board, cs.dist, c.board.spawn) : currentPath(c, s),
@@ -162,6 +169,9 @@ export class DeckFortressGame implements Game {
       if (def?.kind === 'trap') v.passable = true;
       const b = buffs.get(st.entityId);
       if (b?.length) v.buffs = b.map(({ name, label, stat, multiplier }) => ({ name, stat, multiplier, label, text: buffText({ stat, multiplier }) }));
+      const rt = this.combat?.towers.find((t) => t.entityId === st.entityId);
+      if (rt && rt.stunnedUntilTick > this.combat!.tick) v.stunned = true;
+      if (this.combat?.enemies.some((e) => e.boss?.ramTarget === st.entityId)) v.warned = true;
       return v;
     });
   }
