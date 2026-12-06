@@ -41,7 +41,17 @@ export interface Platform extends IPlatformServices {
   onBack(cb: () => void): void;
   /** 사용자가 꺼낼 수 있는 곳에 텍스트 파일을 쓴다. 반환: 저장 위치 설명. */
   exportFile(name: string, text: string): Promise<string>;
+  /**
+   * M1 프로필(컬렉션·저장 덱·덱 칸·스테이지 기록) 저장 — 키 `df.profile`, 전투 체크포인트(SAVE_KEY)와 따로.
+   * 내용(JSON 문자열)의 형식·검증은 1팀 parseProfile/makeProfile. 여기는 원자적 저장(tmp → 검증 → bak → 교체)만.
+   * 저장소는 RawStorage(비동기 문자열 키-값) 하나로 갈아 끼운다: 웹 localStorage / Electron 파일 / Capacitor Preferences
+   * (앱인토스 Storage는 M2에서 RawStorage 구현 하나만 더하면 된다).
+   */
+  loadProfile(): Promise<LoadResult>;
+  saveProfile(text: string): Promise<void>;
 }
+
+export const PROFILE_KEY = 'df.profile';
 
 export function createPlatform(): Platform {
   const native = window.dfNative;
@@ -84,6 +94,8 @@ export function createPlatform(): Platform {
       return r.status === 'ok' ? r.text : null;
     },
     loadChecked: (k) => store.load(k),
+    loadProfile: () => store.load(PROFILE_KEY),
+    saveProfile: (t) => store.save(PROFILE_KEY, t),
     onPause: (cb) => pauseCbs.push(cb),
     onResume: (cb) => resumeCbs.push(cb),
     onBack: (cb) => backCbs.push(cb),

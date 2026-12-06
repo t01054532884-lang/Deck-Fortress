@@ -8,6 +8,8 @@ import type { Platform } from '../platform';
 import { BoardRenderer, BUFF_NAME, buffText, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, needsCell, needsHandTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
+import { MOCK_PROFILE_DEFAULT, MOCK_STAGES, parseMockProfile, serializeMockProfile, type ProfileView } from './m1/mock';
+import { renderRegionMap } from './m1/regionMap';
 
 const SAVE_KEY = 'run';
 const LOG_KEY = 'telemetry';
@@ -51,6 +53,8 @@ export class GameApp {
   private savedAt = '';
   private hudKey = '';
   private overlay: HTMLElement | null = null;
+  /** M1 전체 화면(지도·덱 편집·컬렉션·결과). 전투 화면 위에 덮는다. */
+  private m1: HTMLElement | null = null;
   private notice = '';
   private log: TelemetryRecorder | null = null;
   private logLines: string[] = [];
@@ -123,6 +127,7 @@ export class GameApp {
       h('p', { textContent: '덱 구성 × 공간 설계 × 자동 전투 — P0 시제품' }),
       cont, fresh,
       h('button', { textContent: '첫 플레이 안내로 새 게임', onclick: () => has ? this.confirm('안내를 켜고 새 게임을 시작합니다. 현재 진행이 사라집니다.', '새 게임 시작', () => this.newGame(true)) : this.newGame(true) }),
+      h('button', { textContent: '지역 1 지도 (M1 미리보기)', onclick: () => void this.showRegion() }),
       h('div', { cls: 'btnrow2' },
         h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
         h('button', { textContent: '설정', onclick: () => this.showSettings() })),
@@ -841,6 +846,52 @@ export class GameApp {
     }
     this.handbar.replaceChildren(hand, actions);
     requestAnimationFrame(() => this.layout());
+  }
+
+  // ───────── M1 화면 (지금은 목업 데이터, 1팀 1-A·1-C 연결 전) ─────────
+  private closeM1(): void {
+    this.m1?.remove();
+    this.m1 = null;
+  }
+
+  /** 프로필 읽기: 없거나 손상이면 기본값(손상은 안내). 형식 검증은 1팀 parseProfile로 바뀐다. */
+  private async loadProfileView(): Promise<ProfileView> {
+    const r = await this.platform.loadProfile();
+    if (r.status === 'corrupt') this.toast('진행 기록이 손상되어 처음 상태로 엽니다.');
+    return parseMockProfile(r.status === 'ok' ? r.text : null);
+  }
+  private async saveProfileView(p: ProfileView): Promise<void> {
+    try { await this.platform.saveProfile(serializeMockProfile(p)); } catch { this.toast('진행 기록을 저장하지 못했습니다.'); }
+  }
+
+  /** 2-B 지역 1 지도. selected = 처음 고를 스테이지 인덱스. */
+  private async showRegion(selected?: number): Promise<void> {
+    const prof = await this.loadProfileView();
+    const el = renderRegionMap(MOCK_STAGES, prof, {
+      onStart: (s) => {
+        if (s.id !== '1-1') { this.toast(`${s.id} 출전은 1팀 스테이지 데이터(1-A) 연결 뒤에 됩니다`); return; }
+        this.closeM1();
+        this.newGame(); // 1-1 = 지금 M01과 같은 판(스테이지 연결 전 임시)
+      },
+      onDeck: () => this.toast('덱 편집(2-C)은 다음 단계에서 붙습니다'),
+      onCollection: () => this.toast('컬렉션(2-D)은 다음 단계에서 붙습니다'),
+      onBack: () => { this.closeM1(); void this.showTitle(); },
+      dev: [
+        { label: '목업: 다음 스테이지 깨기', run: () => {
+          const i = MOCK_STAGES.findIndex((s) => !((prof.stars[s.id] ?? 0) > 0));
+          if (i < 0) return;
+          const st = MOCK_STAGES[i]!;
+          prof.stars[st.id] = 1 + ((i * 2) % 3);
+          if (st.rewardSlots) prof.deckSlots = st.rewardSlots;
+          void this.saveProfileView(prof).then(() => this.showRegion(Math.min(i + 1, MOCK_STAGES.length - 1)));
+        } },
+        { label: '목업: 초기화', run: () => void this.saveProfileView({ ...MOCK_PROFILE_DEFAULT, stars: {} }).then(() => this.showRegion(0)) },
+      ],
+    }, selected);
+    this.hideOverlay();
+    this.closeM1();
+    this.m1 = el;
+    document.body.append(el);
   }
 
   // ───────── 오버레이·토스트 ─────────
