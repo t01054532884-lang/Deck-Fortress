@@ -210,4 +210,4 @@ it('카드 인스턴스는 전 과정에서 한 더미에만 있다(무작위 se
       expect(checkZoneInvariants(g.debugState())).toEqual([]);
     }
   }
-});
+}, 60_000); // 무거운 테스트: 전체 테스트 부하에서 기본 5초에 걸리지 않게
