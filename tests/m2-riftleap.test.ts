@@ -11,9 +11,9 @@ import { newGame } from './helpers';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 /** 장애물 없는 입구 2개 맵 T2 + 보스 1마리 스테이지, E07에 도약·균열 칸 */
-function leapContent(cells = 3): Content {
+function leapContent(cells = 3, triggerSkippedTraps = false): Content {
   const raw: RawContent = applyContentOverride(clone(RAW_DEFAULT_CONTENT), {
-    enemies: { E07: { bossPatterns: { riftLeap: { hpThresholds: [0.66, 0.33], cells, windup: 1.0, minDistToCore: 2 }, oppositeSpawn: { spawnAt: 'midPath', minDistToCore: 4 } } } },
+    enemies: { E07: { bossPatterns: { riftLeap: { hpThresholds: [0.66, 0.33], cells, windup: 1.0, minDistToCore: 2, triggerSkippedTraps }, oppositeSpawn: { spawnAt: 'midPath', minDistToCore: 4 } } } },
   } as never);
   (raw.maps as unknown[]).push({ id: 'T2', name: 't', width: 12, height: 8, spawns: [[0, 1], [0, 6]], core: [11, 3], obstacles: [] });
   (raw.stages as { testStages: unknown[] }).testStages.push({ id: 'T-B', name: 't', mapId: 'T2', deckRule: 'prototype', waves: [{ groups: [['E07', 1, 1, 0]] }] });
@@ -45,7 +45,7 @@ const ahead = (c: Content, cs: CombatState, from: Cell, n: number): Cell => { le
 describe('E07 균열 도약', () => {
   const c = leapContent();
   it('데이터: windup 1.0초 = 20틱, 기준 0.66·0.33', () => {
-    expect(c.enemies.get('E07')!.bossPatterns!.riftLeap).toEqual({ hpThresholds: [0.66, 0.33], cells: 3, windupTicks: 20, minDistToCore: 2 });
+    expect(c.enemies.get('E07')!.bossPatterns!.riftLeap).toEqual({ hpThresholds: [0.66, 0.33], cells: 3, windupTicks: 20, minDistToCore: 2, triggerSkippedTraps: false });
   });
   it('HP 66% 위면 안 함. 아래로 가면 준비 1초(이동 멈춤) → 길 따라 3칸 앞으로 순간이동', () => {
     const { s, cs } = arena(c);
@@ -135,6 +135,36 @@ describe('E07 균열 도약', () => {
   });
 });
 
+describe('지나친 덫 발동 (명세 5.6 ①, triggerSkippedTraps)', () => {
+  const c = leapContent(3, true);
+  it('출발 다음 ~ 착지 앞 칸의 덫이 착지 틱에 길 순서대로 1번씩, 착지 칸 덫은 평소대로', () => {
+    const { s, cs } = arena(c, [struct('R04', [4, 3]), struct('R04', [3, 3]), struct('R04', [5, 3])]);
+    const e = boss(c, cs, [2, 3], 0.6, { speed: 0 });
+    const p1 = ahead(c, cs, [2, 3], 1), p2 = ahead(c, cs, [2, 3], 2), land = ahead(c, cs, [2, 3], 3);
+    expect([p1, p2, land]).toEqual([[3, 3], [4, 3], [5, 3]]);
+    const ids = Object.fromEntries(cs.traps.map((t) => [String(t.cell), t.entityId]));
+    step(c, s, cs);
+    const hp0 = e.hp;
+    let ev: DomainEvent[] = [];
+    for (let t = 0; t < 20; t++) ev = step(c, s, cs);
+    const traps = ev.filter((x) => x.type === 'trapTriggered' && x.spawnId === e.spawnId);
+    expect(traps.map((x) => [x.entityId, x.byLeap, x.order])).toEqual([[ids['3,3'], true, 0], [ids['4,3'], true, 1], [ids['5,3'], undefined, undefined]]);
+    const leap = ev.find((x) => x.type === 'riftLeap')!;
+    expect(leap.skippedTraps).toEqual([ids['3,3'], ids['4,3']]);
+    expect(e.hp).toBe(hp0 - 3 * 3); // 물리 5 − 방어 2 = 3씩 3번
+  });
+  it('재사용 대기 중인 덫은 지나칠 때 발동하지 않는다', () => {
+    const { s, cs } = arena(c, [struct('R04', [3, 3])]);
+    const e = boss(c, cs, [2, 3], 0.6, { speed: 0 });
+    step(c, s, cs);
+    e.trapReady = { [cs.traps[0]!.entityId]: 1e9 };
+    let ev: DomainEvent[] = [];
+    for (let t = 0; t < 20; t++) ev = step(c, s, cs);
+    expect(ev.some((x) => x.type === 'riftLeap')).toBe(true);
+    expect(ev.some((x) => x.type === 'trapTriggered')).toBe(false);
+  });
+});
+
 describe('반대편 균열 소환 칸 midPath', () => {
   const c = leapContent();
   it('경고·소환 이벤트에 칸, 반대 입구→기지 길에서 기지 거리 floor(D/2)(4 이상) 칸에서 질주체가 나온다', () => {
@@ -155,9 +185,11 @@ describe('반대편 균열 소환 칸 midPath', () => {
     const runner = cs.enemies.find((e) => e.enemyId === 'E02')!;
     expect(runner.cell).toEqual(warn.cell);
   });
-  it('기본(데이터에 spawnAt 없음)은 입구 그대로', () => {
+  it('기본 데이터(m2-004): 소환은 입구 그대로, 도약은 확정안 값', () => {
     const base = loadContent(RAW_DEFAULT_CONTENT);
     expect(base.enemies.get('E07')!.bossPatterns!.oppositeSpawn!.spawnAt).toBe('entrance');
-    expect(base.enemies.get('E07')!.bossPatterns!.riftLeap).toBeUndefined();
+    // m2-004(명세 5.6 확정안): 도약 3칸·준비 1초·지나친 덫 발동, HP 1,000. 균열 칸 소환은 데이터에 안 씀
+    expect(base.enemies.get('E07')!.bossPatterns!.riftLeap).toEqual({ hpThresholds: [0.66, 0.33], cells: 3, windupTicks: 20, minDistToCore: 2, triggerSkippedTraps: true });
+    expect(base.enemies.get('E07')!.hp).toBe(1000);
   });
 });

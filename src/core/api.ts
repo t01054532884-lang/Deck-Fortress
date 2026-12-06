@@ -56,7 +56,8 @@ export interface DomainEvent { type: string; [k: string]: unknown }
  * 이어하기·그리기용 상태는 GameView.enemies[].leap { to, secondsLeft }.
  */
 export interface RiftLeapWindupEvent { type: 'riftLeapWindup'; spawnId: number; from: Cell; to: Cell; seconds: number }
-export interface RiftLeapEvent { type: 'riftLeap'; spawnId: number; from: Cell; to: Cell }
+/** skippedTraps: triggerSkippedTraps일 때 지나치며 발동한 덫 entityId(길 순서). 덫마다 trapTriggered { byLeap: true, order }도 같은 틱에 먼저 나옴 */
+export interface RiftLeapEvent { type: 'riftLeap'; spawnId: number; from: Cell; to: Cell; skippedTraps?: string[] }
 
 /** 화면이 그리는 데 필요한 읽기 전용 상태. */
 export interface GameView {

@@ -346,7 +346,8 @@ export function loadContent(raw: RawContent): Content {
         const th = isObj(r) ? r.hpThresholds : undefined;
         const okTh = Array.isArray(th) && th.length > 0 && th.every((x, i) => isNum(x) && x > 0 && x < 1 && (i === 0 || x < (th[i - 1] as number)));
         if (!isObj(r) || !okTh || !isInt(r.cells) || (r.cells as number) < 1 || !isNum(r.windup) || (r.windup as number) <= 0 || !isInt(r.minDistToCore) || (r.minDistToCore as number) < 1) err(`${where}: bossPatterns.riftLeap 형식(hpThresholds 0~1 내림차순, cells·minDistToCore 1 이상 정수, windup 초)`);
-        else ed.bossPatterns.riftLeap = { hpThresholds: th as number[], cells: r.cells as number, windupTicks: toTicks(r.windup, `${where}: riftLeap.windup`), minDistToCore: r.minDistToCore as number };
+        else ed.bossPatterns.riftLeap = { hpThresholds: th as number[], cells: r.cells as number, windupTicks: toTicks(r.windup, `${where}: riftLeap.windup`), minDistToCore: r.minDistToCore as number, triggerSkippedTraps: r.triggerSkippedTraps === true };
+        if (isObj(r) && r.triggerSkippedTraps !== undefined && typeof r.triggerSkippedTraps !== 'boolean') err(`${where}: riftLeap.triggerSkippedTraps 참/거짓 아님`);
       }
       if (bp.summon !== undefined) {
         const r = bp.summon;
