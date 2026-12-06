@@ -1,0 +1,16 @@
+{
+  "name": "덱 포트리스",
+  "short_name": "덱 포트리스",
+  "description": "덱 구성 × 공간 설계 × 자동 전투 전략 디펜스",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#12151c",
+  "theme_color": "#12151c",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,12 +1,13 @@
 {
   "name": "deck-fortress",
   "private": true,
-  "version": "0.0.4",
+  "version": "0.0.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "phone": "npm run build && node scripts/phone.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "electron": "npm run build && electron .",

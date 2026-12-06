@@ -1,12 +1,12 @@
 // 준비/전투 화면(기획서 13장). 상태는 Game.view()/이벤트로만 그리고, 변경은 Game.execute로만 한다.
-import type { Cell, DomainEvent, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, TutorialInput } from '../core/api';
+import type { Cell, DomainEvent, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, StarterDeckInfo, TutorialInput } from '../core/api';
 import {
   SaveError, TelemetryRecorder, defaultContent, instrumentGame, reasonText,
   type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
 import type { Platform } from '../platform';
 import { BoardRenderer, BUFF_NAME, buffText, STRUCT_STYLE, type Fx } from './boardRenderer';
-import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, needsCell, needsHandTarget, starterDecks } from './cardInfo';
+import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, needsCell, needsHandTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
 
 const SAVE_KEY = 'run';
@@ -14,7 +14,9 @@ const LOG_KEY = 'telemetry';
 const PREFS_KEY = 'prefs';
 const MUL_LIMIT = defaultContent().balance.deck.openingMulliganLimit;
 const LOG_MAX_LINES = 20000;
-export const VERSION = `0.0.4-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
+/** 웹(Safari localStorage 약 5MB, 저장 백업 사본 포함)에는 마지막 이만큼만 저장해 게임 저장 공간을 지킨다. */
+const LOG_WEB_STORE_LINES = 2500;
+export const VERSION = `0.0.5-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
 let cmdSeq = 0;
 const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const R = (code: string | undefined) => (code ? reasonText(code) : '');
@@ -114,7 +116,7 @@ export class GameApp {
     const cont = h('button', { cls: 'primary', textContent: '이어하기', disabled: !has, onclick: () => r.status === 'ok' && this.continueFrom(r.text) });
     const fresh = h('button', {
       textContent: '새 게임',
-      onclick: () => { const go = () => (this.prefs.tutorialDone && starterDecks().length ? this.pickDeck() : this.newGame()); if (has) this.confirm('새 게임을 시작하면 현재 진행이 사라집니다.', '새 게임 시작', go); else go(); },
+      onclick: () => { const go = () => (this.prefs.tutorialDone && this.deckList().length > 1 ? this.pickDeck() : this.newGame()); if (has) this.confirm('새 게임을 시작하면 현재 진행이 사라집니다.', '새 게임 시작', go); else go(); },
     });
     this.showOverlay(h('div', { cls: 'dialog' },
       h('h1', { textContent: 'DECK FORTRESS' }),
@@ -204,25 +206,22 @@ export class GameApp {
     this.afterLoad(save.checkpointType === 'CombatStartCheckpoint');
   }
 
-  /** 시작 덱 목록: 1팀 listStarterDecks()가 있으면 그것(기본 덱 포함), 없으면 데이터 파일(테스트 덱) + 기본 덱. id '' = 기본 덱. */
-  private deckList(): { id: string; name: string; description?: string; cards: { cardId: string; count: number }[] }[] {
-    const f = this.factory as unknown as { listStarterDecks?: () => { id: string; name: string; description?: string; isDefault?: boolean; cards: { cardId: string; count: number }[] }[] };
-    const fromCore = f.listStarterDecks?.();
-    if (fromCore?.length) return fromCore.map((d) => ({ ...d, id: d.isDefault ? '' : d.id }));
-    return [{ id: '', name: '기본 덱', cards: [] }, ...starterDecks()];
+  /** 시작 덱 목록: 코어 listStarterDecks()(기본 덱 포함, 데이터 순서). id '' = 기본 덱(deckId 생략 = starter-default). */
+  private deckList(): StarterDeckInfo[] {
+    return (this.factory.listStarterDecks?.() ?? []).map((d) => ({ ...d, id: d.isDefault ? '' : d.id }));
   }
 
   /** 시작 덱 고르기(첫 플레이 안내가 꺼진 새 게임). 덱 구성은 docs/gdd/data/starter-deck-*.json에서 읽는다. */
   private pickDeck(): void {
     const decks = this.deckList();
     const cur = this.prefs.deckId ?? '';
-    const list = (cs: { cardId: string; count: number }[]) => cs.map((c) => `${cardInfo(c.cardId).name}×${c.count}`).join(' · ');
+    const list = (cs: StarterDeckInfo['cards']) => cs.map((c) => `${c.name}×${c.count}`).join(' · ');
     this.showOverlay(h('div', { cls: 'dialog decks' },
       h('h2', { textContent: '시작 덱 고르기' }),
       ...decks.map((d) => h('button', { cls: 'deckbtn' + (d.id === cur ? ' primary' : ''), onclick: () => { this.prefs.deckId = d.id || undefined; this.savePrefs(); this.newGame(false); } },
         h('b', { textContent: d.name }),
         ...(d.description ? [h('span', { cls: 'deckdesc', textContent: d.description })] : []),
-        h('span', { cls: 'deckcards', textContent: d.cards.length ? `${d.cards.reduce((a, c) => a + c.count, 0)}장 — ${list(d.cards)}` : '지금까지 쓰던 10장 덱' }))),
+        h('span', { cls: 'deckcards', textContent: `${d.total}장 — ${list(d.cards)}` }))),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
   }
 
@@ -257,7 +256,10 @@ export class GameApp {
       await this.platform.saveText(SAVE_KEY, JSON.stringify(this.game.snapshot()));
       this.savedAt = new Date().toLocaleTimeString();
     } catch (e) {
+      const first = !this.savedAt.startsWith('저장 실패');
       this.savedAt = `저장 실패(${(e as Error).message})`;
+      // 모바일은 상단 저장 표시가 숨겨져 있어 처음 실패할 때 토스트로 알림
+      if (first) this.toast('저장하지 못했습니다. 브라우저 저장 공간(개인정보 보호 모드·용량)을 확인해 주세요.');
     }
     await this.flushLog();
     this.hudKey = '';
@@ -276,7 +278,8 @@ export class GameApp {
     this.pullLog();
     if (!this.logDirty) return;
     this.logDirty = false;
-    try { await this.platform.saveText(LOG_KEY, JSON.stringify(this.logLines.join('\n'))); } catch { /* 로그 저장 실패는 게임 진행을 막지 않음 */ }
+    const lines = this.platform.kind === 'web' ? this.logLines.slice(-LOG_WEB_STORE_LINES) : this.logLines;
+    try { await this.platform.saveText(LOG_KEY, JSON.stringify(lines.join('\n'))); } catch { /* 로그 저장 실패는 게임 진행을 막지 않음 */ }
   }
   /** JSON Lines(한 줄 = 한 이벤트) 파일로 내보내기. */
   exportLog(): void {
@@ -793,7 +796,7 @@ export class GameApp {
 
     const rotBtn = h('button', { textContent: this.sel && isDirectional(this.sel.cardId) ? '방향 (R)' : '회전 (R)', disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() });
     const cancelBtn = h('button', { textContent: '취소 (Esc)', disabled: !this.sel, onclick: () => this.clearSel() });
-    const okBtn = h('button', { cls: 'ok' + hlBtn('confirm'), textContent: '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
+    const okBtn = h('button', { cls: 'ok' + hlBtn('confirm'), textContent: this.sel && v.hand.find((c) => c.instanceId === this.sel!.inst)?.playable === false ? '확정 불가' : '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
     const undoBtn = h('button', { cls: 'undoWide' + hlBtn('undo'), textContent: '↶ 되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
     const undoSmall = h('button', { cls: 'undoInRow' + hlBtn('undo'), textContent: '↶ 되돌리기', title: '되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
     this.side.replaceChildren(

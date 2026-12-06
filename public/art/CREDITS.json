@@ -240,6 +240,20 @@
       "changes": "64×64 png"
     },
     {
+      "file": "public/apple-touch-icon.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon.png (1254×1254)",
+      "changes": "180×180 png(아이폰 홈 화면)"
+    },
+    {
+      "file": "public/icon-192.png, icon-512.png",
+      "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
+      "aiGenerated": true,
+      "original": "app_icon.png (1254×1254)",
+      "changes": "PWA 매니페스트 아이콘"
+    },
+    {
       "file": "build-res/store-icon-1024.png",
       "source": "GPT 이미지 생성, 제작자 요청, 2026-12-06",
       "aiGenerated": true,

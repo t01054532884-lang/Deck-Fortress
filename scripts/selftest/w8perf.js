@@ -5,7 +5,7 @@
   const btn = (t) => [...document.querySelectorAll('button')].find((b) => b.textContent.includes(t));
   const df = window.__df;
   await W(600);
-  btn('새 게임')?.click(); await W(300); btn('새 게임 시작')?.click(); await W(300);
+  btn('새 게임')?.click(); await W(300); btn('새 게임 시작')?.click(); await W(300); document.querySelector('.deckbtn')?.click(); await W(300); // 덱 고르기 화면이면 기본 덱
   const ff = await df.debugFastForward(8);
   if (ff.phase !== 'prep' || ff.wave !== 8) return { ff, error: '웨이브 8 준비 도달 실패', overlay: document.querySelector('.overlay')?.innerText };
   const prep = { structures: df.view.structures.length, supply: df.view.supply, coreHp: df.view.coreHp };

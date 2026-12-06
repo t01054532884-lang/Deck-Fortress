@@ -36,6 +36,8 @@
   await sleep(300);
   btn('새 게임 시작')?.click();
   await sleep(300);
+  document.querySelector('.deckbtn')?.click(); // 덱 고르기 화면이면 기본 덱
+  await sleep(300);
   const spots = [[4, 2], [7, 4], [5, 4], [8, 2], [3, 4], [6, 2], [9, 4], [2, 2]];
   let si = 0;
   for (let guard = 0; guard < 12; guard++) {
