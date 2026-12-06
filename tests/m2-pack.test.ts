@@ -89,6 +89,7 @@ describe('openPack: 값·저장된 난수·pending', () => {
     const r = S.openPack!(p, 'gold');
     expect(r.profile.wallet!.gold).toBe(150);
     expect(r.cards).toHaveLength(3);
+    expect(r.pity).toEqual({ pityHero: r.profile.pack!.pityHero, pityLegend: r.profile.pack!.pityLegend });
     expect(r.profile.pack!.pending!.cards).toEqual(r.cards);
     expect(p.wallet!.gold).toBe(250); // 원래 프로필은 그대로
     for (const c of r.cards) expect(r.profile.collection[c.cardId]! + (r.profile.enhance![c.cardId]?.material ?? 0)).toBeGreaterThan(0);
@@ -149,7 +150,7 @@ describe('새 카드 흐름 (§3)', () => {
     expect(p.enhance!['C09']).toEqual({ level: 0, material: 2 });
     p.enhance!['C09'] = { level: 3, material: 0 };
     const s0 = p.shards!;
-    expect(grantCard(content, p, 'C09')).toEqual({ outcome: 'shards', shards: shop.shards.fromDuplicate['희귀'] });
+    expect(grantCard(content, p, 'C09')).toEqual({ outcome: 'shards', shards: 20, amount: 20 });
     expect(p.shards).toBe(s0 + 20);
     expect(p.collection['C09']).toBe(2);
   });
@@ -160,6 +161,6 @@ describe('새 카드 흐름 (§3)', () => {
     expect(grantCard(content, p, 'L04').outcome).toBe('material');
     p.collection['C01'] = 2;
     p.enhance!['C01'] = { level: 3, material: 0 };
-    expect(grantCard(content, p, 'C01')).toEqual({ outcome: 'shards', shards: 5 });
+    expect(grantCard(content, p, 'C01')).toEqual({ outcome: 'shards', shards: 5, amount: 5 });
   });
 });

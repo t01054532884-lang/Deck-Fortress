@@ -350,6 +350,8 @@ export interface PackCardResult {
   outcome: CardGrantOutcome;
   /** outcome이 shards일 때 받은 조각 */
   shards?: number;
+  /** shards와 같은 값(2팀 어댑터 이름). outcome이 shards일 때만 */
+  amount?: number;
 }
 /** 열었지만 연출을 아직 안 본 팩(앱을 다시 켜면 한 번 보여 줌) */
 export interface PackPending { source: PackSource; cards: PackCardResult[]; pityHit?: 'hero' | 'legend' }
@@ -359,4 +361,6 @@ export interface PackOpenResult {
   cards: PackCardResult[];
   /** 천장 때문에 3번째 칸이 바뀐 경우 */
   pityHit?: 'hero' | 'legend';
+  /** 연 뒤의 천장 수(= profile.pack.pityHero / pityLegend) */
+  pity: { pityHero: number; pityLegend: number };
 }

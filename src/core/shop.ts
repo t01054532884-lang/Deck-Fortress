@@ -106,7 +106,7 @@ export function rollPack(s: ShopConfig, h: RngHolder, pity: { hero: number; lege
  * 새 카드 1장 넣기(명세 §3, 팩·낱장·보상 공통). p는 v2(직접 고침).
  * 가진 장수 < 덱 제한(전설 maxLegendary, 나머지 maxCopies) → +1 / 차 있고 강화 단계 < maxLevel → 강화 재료 +1 / 강화 끝 → 조각.
  */
-export function grantCard(content: Content, p: ProfileData, cardId: string): { outcome: CardGrantOutcome; shards?: number } {
+export function grantCard(content: Content, p: ProfileData, cardId: string): { outcome: CardGrantOutcome; shards?: number; amount?: number } {
   const s = shopConfig(content);
   const card = content.cards.get(cardId);
   if (!card) throw new Error(`없는 카드 ${cardId}`);
@@ -124,7 +124,7 @@ export function grantCard(content: Content, p: ProfileData, cardId: string): { o
   }
   const n = s.shards.fromDuplicate[shopRarity(content, cardId)!]!;
   p.shards = (p.shards ?? 0) + n;
-  return { outcome: 'shards', shards: n };
+  return { outcome: 'shards', shards: n, amount: n };
 }
 
 /** 첫 팩 난수 시작값: 식별키·날짜·진행 기록에서(코어는 시계를 안 본다). 모든 사람이 같은 순서로 뽑지 않게. */
@@ -164,7 +164,7 @@ export function openPack(content: Content, p: ProfileData, source: PackSource, t
   pack.rng = h.rng;
   const cards: PackCardResult[] = rolled.cards.map((c) => ({ cardId: c.cardId, rarity: c.rarity, ...grantCard(content, q, c.cardId) }));
   pack.pending = rolled.pityHit ? { source, cards, pityHit: rolled.pityHit } : { source, cards };
-  const out: PackOpenResult = { profile: q, cards };
+  const out: PackOpenResult = { profile: q, cards, pity: { pityHero: pack.pityHero, pityLegend: pack.pityLegend } };
   if (rolled.pityHit) out.pityHit = rolled.pityHit;
   return out;
 }
