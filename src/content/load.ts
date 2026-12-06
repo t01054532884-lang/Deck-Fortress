@@ -3,7 +3,7 @@ import type { Cell } from '../core/api';
 import type {
   BalanceConfig, BoardDef, CardDef, CardKind, Content, ContentPhase, DamageType,
   AdjacentEffect, DeckEntry, EnemyDef, RawContent, TacticEffect, WaveDef, WaveGroup,
-  MapDef, StageDef, RegionDef,
+  MapDef, StageDef, RegionDef, ShopConfig,
 } from './types';
 import { distanceField, distAt, makeBlocked, UNREACHABLE } from '../core/grid';
 import { checkDeck } from './deckRules';
@@ -502,7 +502,8 @@ export function loadContent(raw: RawContent): Content {
       if (!isInt(v) || (v as number) < 0) err(`economy: gold.${k} 0 이상 정수 아님`);
       gold[k] = isInt(v) ? (v as number) : 0;
     }
-    economy = { gold };
+    const re = raw.economy as Obj;
+    economy = { gold, shop: re.pack === undefined ? null : loadShop(re, cards, err) };
   }
   const content: Content = { contentVersion, economy, balance, board, encounterId, cards, enemies, waves, starterDeck, starterDecks, defaultDeckId, warnings, usableCardIds, maps, stages, regions };
   // 시작 덱은 자기 규칙(prototype = 기획서 6장, story = M1 §2, 덱 칸 시작값)을 통과해야 한다
@@ -522,4 +523,107 @@ export function parseSupplyFormula(f: unknown): ((wave: number) => number) | nul
   const [cap, base, step] = [Number(m[1]), Number(m[2]), Number(m[3])];
   if (step <= 0) return null;
   return (wave) => Math.min(cap, base + Math.floor((wave - 1) / step));
+}
+
+/**
+ * economy.json 상점 부분(M2 1-E1) 검증. 확률은 % 단위로 칸마다 합 100,
+ * 풀 카드는 cards.json에 있고 등급이 맞아야 하며(rarityAlias 적용), 강화 표는 maxLevel 길이여야 한다.
+ */
+function loadShop(e: Obj, cards: ReadonlyMap<string, CardDef>, err: (m: string) => void): ShopConfig {
+  const rarities = Array.isArray(e.rarities) && e.rarities.every((r) => typeof r === 'string' && r) ? (e.rarities as string[]) : (err('economy: rarities 문자열 목록 아님'), [] as string[]);
+  if (new Set(rarities).size !== rarities.length) err('economy: rarities 중복');
+  const known = new Set(rarities);
+  const alias: Record<string, string> = {};
+  if (e.rarityAlias !== undefined) {
+    if (!isObj(e.rarityAlias)) err('economy: rarityAlias 객체 아님');
+    else for (const [k, v] of Object.entries(e.rarityAlias)) {
+      if (typeof v !== 'string' || !known.has(v)) err(`economy: rarityAlias.${k} → 알 수 없는 등급 ${String(v)}`);
+      else alias[k] = v;
+    }
+  }
+  const shopRarity = (c: CardDef) => alias[c.rarity] ?? c.rarity;
+
+  /** 등급마다 값 하나. all이면 모든 등급이 있어야 한다. */
+  const table = <T>(v: unknown, where: string, ok: (x: unknown) => boolean, all = true): Record<string, T> => {
+    const out: Record<string, T> = {};
+    if (!isObj(v)) { err(`economy: ${where} 객체 아님`); return out; }
+    for (const [k, x] of Object.entries(v)) {
+      if (k.startsWith('_')) continue;
+      if (!known.has(k)) err(`economy: ${where}.${k} 알 수 없는 등급`);
+      else if (!ok(x)) err(`economy: ${where}.${k} 값이 잘못됨`);
+      else out[k] = x as T;
+    }
+    if (all) for (const r of rarities) if (!(r in out)) err(`economy: ${where}에 ${r} 없음`);
+    return out;
+  };
+  const posInt = (x: unknown) => isInt(x) && (x as number) > 0;
+  const nonNegInt = (x: unknown) => isInt(x) && (x as number) >= 0;
+  /** 칸 목록: 칸마다 등급 → %(0 초과), 합 100 */
+  const slotList = (v: unknown, where: string): Record<string, number>[] => {
+    if (!Array.isArray(v) || v.length === 0) { err(`economy: ${where} 빈 목록`); return []; }
+    return v.map((slot, i) => {
+      const t = table<number>(slot, `${where}[${i}]`, (x) => isNum(x) && (x as number) > 0, false);
+      const sum = Object.values(t).reduce((a, b) => a + b, 0);
+      if (Math.abs(sum - 100) > 1e-9) err(`economy: ${where}[${i}] 확률 합 ${sum} ≠ 100`);
+      return t;
+    });
+  };
+
+  const p = isObj(e.pack) ? e.pack : (err('economy: pack 없음'), {} as Obj);
+  const pool: Record<string, string[]> = {};
+  const inPool = new Set<string>();
+  if (!isObj(p.pool)) err('economy: pack.pool 객체 아님');
+  else for (const [r, ids] of Object.entries(p.pool)) {
+    if (r.startsWith('_')) continue;
+    if (!known.has(r)) { err(`economy: pack.pool.${r} 알 수 없는 등급`); continue; }
+    if (!Array.isArray(ids)) { err(`economy: pack.pool.${r} 목록 아님`); continue; }
+    pool[r] = [];
+    for (const id of ids) {
+      const c = typeof id === 'string' ? cards.get(id) : undefined;
+      if (!c) { err(`economy: pack.pool.${r} 카드 ${String(id)} 없음`); continue; }
+      if (shopRarity(c) !== r) err(`economy: pack.pool.${r} 카드 ${id} 등급은 ${c.rarity}`);
+      if (inPool.has(id as string)) err(`economy: pack.pool 카드 ${id} 중복`);
+      inPool.add(id as string);
+      pool[r].push(id as string);
+    }
+  }
+  const slots = slotList(p.slots, 'pack.slots');
+  const dsRaw = isObj(e.dailySingles) ? e.dailySingles : (err('economy: dailySingles 없음'), {} as Obj);
+  const dsSlots = slotList(dsRaw.slots, 'dailySingles.slots');
+  // 확률이 있는 등급은 뽑을 카드가 있어야 한다
+  for (const [where, list] of [['pack.slots', slots], ['dailySingles.slots', dsSlots]] as const)
+    list.forEach((t, i) => { for (const r of Object.keys(t)) if (!pool[r]?.length) err(`economy: ${where}[${i}] ${r} 확률이 있는데 풀이 비었음`); });
+  const pity = isObj(p.pity) ? p.pity : (err('economy: pack.pity 없음'), {} as Obj);
+  if (!posInt(pity.heroPacks) || !posInt(pity.legendPacks)) err('economy: pack.pity 양의 정수 아님');
+  if (!posInt(p.price)) err('economy: pack.price 양의 정수 아님');
+  if (!nonNegInt(p.adPackDailyLimit)) err('economy: pack.adPackDailyLimit 0 이상 정수 아님');
+
+  const sh = isObj(e.shards) ? e.shards : (err('economy: shards 없음'), {} as Obj);
+  const en = isObj(e.enhance) ? e.enhance : (err('economy: enhance 없음'), {} as Obj);
+  const maxLevel = posInt(en.maxLevel) ? (en.maxLevel as number) : (err('economy: enhance.maxLevel 양의 정수 아님'), 0);
+  const levelList = (x: unknown, ok: (y: unknown) => boolean) => Array.isArray(x) && x.length === maxLevel && x.every(ok);
+  const goldStep = en.goldStep, effect = en.effectPerLevel;
+  if (!levelList(goldStep, posInt)) err(`economy: enhance.goldStep 길이 ${maxLevel} 양의 정수 목록 아님`);
+  if (!levelList(effect, (y) => isNum(y) && (y as number) >= 0)) err(`economy: enhance.effectPerLevel 길이 ${maxLevel} 목록 아님`);
+
+  return {
+    rarities, rarityAlias: alias,
+    pack: {
+      price: isInt(p.price) ? p.price : 0, pool, slots,
+      pity: { heroPacks: isInt(pity.heroPacks) ? pity.heroPacks : 0, legendPacks: isInt(pity.legendPacks) ? pity.legendPacks : 0 },
+      adPackDailyLimit: isInt(p.adPackDailyLimit) ? p.adPackDailyLimit : 0,
+    },
+    shards: {
+      fromDuplicate: table<number>(sh.fromDuplicate, 'shards.fromDuplicate', posInt),
+      craft: table<number>(sh.craft, 'shards.craft', posInt),
+    },
+    dailySingles: { slots: dsSlots, price: table<number>(dsRaw.price, 'dailySingles.price', posInt) },
+    enhance: {
+      maxLevel,
+      materials: table<number[]>(en.materials, 'enhance.materials', (y) => levelList(y, posInt)),
+      goldBase: table<number>(en.goldBase, 'enhance.goldBase', posInt),
+      goldStep: Array.isArray(goldStep) ? (goldStep as number[]) : [],
+      effectPerLevel: Array.isArray(effect) ? (effect as number[]) : [],
+    },
+  };
 }

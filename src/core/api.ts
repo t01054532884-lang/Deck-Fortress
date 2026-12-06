@@ -299,6 +299,8 @@ export interface StoryService {
   completeStage(p: ProfileData, stageId: string, summary: ResultSummary, today?: string): StageCompletion;
   /** 고르기 보상 받기(1번만). 고를 게 없거나 이미 골랐거나 후보 밖이면 Error */
   choosePick?(p: ProfileData, stageId: string, cardIds: string[]): ProfileData;
+  /** M2 팩 확률표(economy.json에서 계산). 상점 데이터가 없으면 없음 */
+  packOdds?(): PackOdds;
 }
 
 export interface StageCompletion {
@@ -318,4 +320,14 @@ export interface StageCompletion {
   gold?: { firstClear: number; stars: number; retry: number; total: number };
   /** 첫 클리어 고르기 보상: UI가 고르게 한 뒤 storyService.choosePick(profile, stageId, [cardId]) */
   pick?: { stageId: string; count: number; cards: { cardId: string; name: string }[] };
+}
+
+/** 팩 확률표(%, 소수 그대로 — 표시 자릿수는 화면이 정함). 2팀 m2-화면-계획 §2.8 */
+export interface PackOdds {
+  /** 칸마다 등급 확률(칸 1·2·3) */
+  slots: { rarity: string; p: number }[][];
+  /** 카드별: 칸 1·2 확률, 칸 3 확률 (= 등급 확률 ÷ 등급 종 수) */
+  cards: { cardId: string; name: string; rarity: string; pSlot12: number; pSlot3: number }[];
+  /** 천장: 영웅 n팩째·전설 m팩째 */
+  pity: { hero: number; legend: number };
 }
