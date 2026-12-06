@@ -6,6 +6,7 @@ import { cloneState, emptyStats, type DomainState } from './state';
 import { accumulateStats, summarize } from './summary';
 import { TutorialController } from './tutorial';
 import { contentForEncounter } from './stage';
+import { contentWithEnhance } from './enhance';
 import { cardIdOf, initialState, prepStart } from './deck';
 import { cardUsability, demolish, isPlaceable, mulligan, playCard, redrawDrawCount, type Applied } from './commands';
 import { checkPlacement, currentPath, currentPaths } from './placement';
@@ -26,6 +27,8 @@ export interface GameOptions {
   skipDeckRules?: boolean;
   /** 첫 플레이 안내(기획서 13장)를 켠다. 저장에 함께 들어가 재개해도 이어진다. */
   tutorial?: boolean;
+  /** M2 1-E6: 강화 단계(카드 ID → 단계). 0은 무시. 상태(state.enhance)에 저장돼 복원 때 같은 수치 */
+  enhance?: Readonly<Record<string, number>>;
 }
 
 export class DeckFortressGame implements Game {
@@ -41,13 +44,16 @@ export class DeckFortressGame implements Game {
     private committed: Set<string>,
   ) {}
 
-  static create(content: Content, seed: number, deck: readonly DeckEntry[] = content.starterDeck, opts: GameOptions = {}, deckId?: string): DeckFortressGame {
+  static create(baseContent: Content, seed: number, deck: readonly DeckEntry[] = baseContent.starterDeck, opts: GameOptions = {}, deckId?: string): DeckFortressGame {
+    const levels = opts.enhance ? Object.fromEntries(Object.entries(opts.enhance).filter(([, lv]) => lv > 0)) : {};
+    const content = contentWithEnhance(baseContent, levels);
     const check = checkDeck(content, deck);
     if (!check.canDepart && !opts.skipDeckRules) throw new Error('출발할 수 없는 덱: ' + check.issues.map((i) => i.message).join(', '));
     const maxWave = opts.maxWave ?? content.waves.length;
     if (!Number.isInteger(maxWave) || maxWave < 1 || maxWave > content.waves.length) throw new Error(`maxWave는 1~${content.waves.length}`);
     const s = initialState(content, seed, deck, seedToState(seed), maxWave);
     if (deckId !== undefined) s.deckId = deckId;
+    if (Object.keys(levels).length) s.enhance = levels;
     s.stats = emptyStats();
     prepStart(content, s);
     const g = new DeckFortressGame(content, s, [], new Set());
@@ -59,8 +65,11 @@ export class DeckFortressGame implements Game {
     // 스테이지 전투 저장이면 그 스테이지의 보드·웨이브로 복원
     let peek: unknown = raw;
     if (typeof raw === 'string') { try { peek = JSON.parse(raw); } catch { peek = null; } }
-    const enc = (peek as { state?: { encounterId?: unknown } } | null)?.state?.encounterId;
-    const content = contentForEncounter(baseContent, enc);
+    const peekState = (peek as { state?: { encounterId?: unknown; enhance?: unknown } } | null)?.state;
+    const enc = peekState?.encounterId;
+    const lv = peekState?.enhance;
+    // 강화 단계는 저장된 상태에서(형식 검사는 parseSave가 한다)
+    const content = contentWithEnhance(contentForEncounter(baseContent, enc), lv && typeof lv === 'object' ? (lv as Record<string, number>) : undefined);
     const save = parseSave(content, raw);
     const g = new DeckFortressGame(content, cloneState(save.state), save.undoStack.map(cloneState), new Set(save.committedCommandIds));
     g.tut = TutorialController.fromState(content, save.tutorial);

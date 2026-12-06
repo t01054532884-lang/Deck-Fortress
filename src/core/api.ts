@@ -325,6 +325,10 @@ export interface StoryService {
   craftCost?(cardId: string): number | null;
   /** 누르기 전에 만들 수 있는지(버튼 회색 표시용). craftCard와 같은 규칙 */
   craftCheck?(p: ProfileData, cardId: string): CraftCheck;
+  /** M2 1-E6 강화 정보(명세 §5): 지금 단계·다음 단계 필요량·조각 대체·골드·가능 여부 */
+  enhanceInfo?(p: ProfileData, cardId: string): EnhanceInfo;
+  /** 강화 1단계 올리기(되돌릴 수 없음 — 화면이 확인 창 1번). 재료가 모자라면 조각으로 채움. 실패 ShopError(maxLevel | notOwned | noMaterial | noGold | notInPool) */
+  enhance?(p: ProfileData, cardId: string): EnhanceResult;
   /** M2 1-E5 오늘의 낱장(명세 §4.1): 날짜 + 식별키로 정한 3장(같은 날 같은 3장). 프로필은 안 바꿈. ownerKey 생략 시 p.ownerKey ?? 'local' */
   dailySingles?(p: ProfileData, today: string, ownerKey?: string): DailySingle[];
   /** 낱장 사기(칸마다 하루 1장). 실패 ShopError(noGold | alreadyBought | badSlot) */
@@ -395,3 +399,18 @@ export interface BuySingleResult { profile: ProfileData; slot: number; cardId: s
 
 /** 카드 만들기 가능 여부. cost는 풀 밖이면 null */
 export interface CraftCheck { cost: number | null; ok: boolean; reason?: 'noShards' | 'cardMaxed' | 'notInPool' }
+
+/** 강화 정보. effect·nextEffect는 상대값(0.05 = +5%) */
+export interface EnhanceInfo {
+  cardId: string; rarity: string; level: number; maxLevel: number;
+  effect: number; nextEffect: number | null;
+  /** 다음 단계에 필요한 재료 장수 / 가진 재료 */
+  materialNeed: number; materialHave: number;
+  /** 재료 1장 대신 조각(= 제작값), 모자란 재료를 채울 조각 */
+  shardsPerMaterial: number; shardsNeeded: number;
+  gold: number;
+  canEnhance: boolean;
+  reason?: 'maxLevel' | 'notOwned' | 'noMaterial' | 'noGold' | 'notInPool';
+}
+/** 강화 결과. profile은 단계·재료·조각·골드가 이미 바뀐 것 — 받는 즉시 저장 */
+export interface EnhanceResult { profile: ProfileData; cardId: string; level: number; usedMaterial: number; usedShards: number; gold: number }

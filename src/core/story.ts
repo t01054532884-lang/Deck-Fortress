@@ -6,7 +6,7 @@ import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
 import { contentForStage } from './stage';
-import { ackPack, buySingle, craftCard, craftCheck, craftCost, dailySingles, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
+import { ackPack, buySingle, craftCard, craftCheck, craftCost, dailySingles, enhance, enhanceInfo, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
 
 export const PROFILE_SCHEMA_VERSION = 2;
 export const TUTORIAL_DECK_ID = 'starter-tutorial';
@@ -338,6 +338,12 @@ export function createStoryService(content: Content): DeckFortressStoryService {
     buySingle(p: ProfileData, slot: number, today: string, ownerKey?: string) {
       return buySingle(content, p, slot, today, ownerKey);
     },
+    enhanceInfo(p: ProfileData, cardId: string) {
+      return enhanceInfo(content, p, cardId);
+    },
+    enhance(p: ProfileData, cardId: string) {
+      return enhance(content, p, cardId);
+    },
     craftCheck(p: ProfileData, cardId: string) {
       return craftCheck(content, p, cardId);
     },
@@ -367,7 +373,10 @@ export function createStoryService(content: Content): DeckFortressStoryService {
       const chk = checkProfileDeck(p, deck);
       if (!chk.canStart) throw new Error('출발할 수 없는 덱: ' + chk.issues.map((i) => i.message).join(', '));
       // story 규칙은 위에서 검사했으므로 게임 생성 때 prototype 규칙 검사는 건너뛴다
-      return DeckFortressGame.create(contentForStage(content, stageId), seed, normalizeDeck(deck), { skipDeckRules: true, tutorial: st.tutorial && !p.tutorialDone }, `profile-deck-${p.activeDeck + 1}`);
+      // 1-E6: 덱에 든 카드의 강화 단계를 게임에 넘긴다(상태에 저장돼 이어하기도 같은 수치)
+      const levels: Record<string, number> = {};
+      for (const e of deck) { const lv = p.enhance?.[e.cardId]?.level ?? 0; if (lv > 0) levels[e.cardId] = lv; }
+      return DeckFortressGame.create(contentForStage(content, stageId), seed, normalizeDeck(deck), { skipDeckRules: true, tutorial: st.tutorial && !p.tutorialDone, enhance: levels }, `profile-deck-${p.activeDeck + 1}`);
     },
   };
 }
