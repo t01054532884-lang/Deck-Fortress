@@ -175,6 +175,12 @@ if (fs.existsSync(iconSrc) && fs.existsSync(andSrc)) {
   credit('public/apple-touch-icon.png', iconSrc, meta, '180×180 png(아이폰 홈 화면)');
   credit('public/icon-192.png, icon-512.png', iconSrc, meta, 'PWA 매니페스트 아이콘');
   credit(`build-res/store-icon-${store}.png`, iconSrc, meta, `${store}×${store} png(스토어·iOS 제출용)`);
+  // iOS 앱 아이콘(Capacitor ios/ 가 있을 때): 1024 한 장, 알파 없음(App Store는 투명 아이콘을 거부)
+  const iosIcon = path.join(root, 'ios', 'App', 'App', 'Assets.xcassets', 'AppIcon.appiconset', 'AppIcon-512@2x.png');
+  if (fs.existsSync(path.dirname(iosIcon))) {
+    await sharp(await png(base, 1024).toBuffer()).flatten({ background: '#002E3D' }).removeAlpha().png().toFile(iosIcon);
+    credit('ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png', iconSrc, meta, '1024×1024 png, 알파 없음(iOS 앱 아이콘)');
+  }
 
   // 4) Android 적응형: 멀리서 본 원본을 crop(정사각)으로 잘라 108dp 배경 레이어 전체에 깐다. 전경은 투명.
   //    런처는 가운데 72dp(2/3)를 원·둥근 사각으로 잘라 보여 준다. 레거시 48dp는 그 보이는 가운데 부분과 같은 범위.
