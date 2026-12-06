@@ -116,31 +116,81 @@ export class GameApp {
       } catch { this.logLines = []; }
     }
     this.renderer.artMode = !this.prefs.shapeMode;
+    if (await this.firstRun().catch(() => false)) return;
     await this.showTitle();
   }
 
   // ───────── 타이틀·저장 ─────────
+  /**
+   * 타이틀(2-G): 이어하기(진행 중인 판) · 지역 지도 · 설정 · 테스트 메뉴.
+   * 예전 G1 판(프로토타입 맵 M01·대표 덱 고르기·첫 플레이 안내 판)은 테스트 메뉴로 옮겼다.
+   */
   private async showTitle(): Promise<void> {
+    this.closeM1();
     const r = await this.platform.loadChecked(SAVE_KEY);
     const where = await this.platform.describeStorage();
     if (r.status === 'corrupt') return this.showCorrupt(r.error, r.backup);
     const has = r.status === 'ok';
-    const cont = h('button', { cls: 'primary', textContent: '이어하기', disabled: !has, onclick: () => r.status === 'ok' && this.continueFrom(r.text) });
-    const fresh = h('button', {
-      textContent: '새 게임',
-      onclick: () => { const go = () => (this.prefs.tutorialDone && this.deckList().length > 1 ? this.pickDeck() : this.newGame()); if (has) this.confirm('새 게임을 시작하면 현재 진행이 사라집니다.', '새 게임 시작', go); else go(); },
-    });
+    let runStage: string | null = null;
+    if (has) { try { const t = await this.platform.loadText(STAGE_KEY); runStage = t ? ((JSON.parse(t) as { stageId?: string }).stageId ?? null) : null; } catch { runStage = null; } }
+    const cont = h('button', { cls: 'primary', textContent: runStage ? `이어하기 (${runStage})` : '이어하기 (테스트 판)', onclick: () => r.status === 'ok' && this.continueFrom(r.text) });
+    const map = h('button', { cls: has ? '' : 'primary', textContent: '지역 지도', onclick: () => void this.showRegion() });
     this.showOverlay(h('div', { cls: 'dialog' },
       h('h1', { textContent: 'DECK FORTRESS' }),
-      h('p', { textContent: '덱 구성 × 공간 설계 × 자동 전투 — P0 시제품' }),
-      cont, fresh,
-      h('button', { textContent: '첫 플레이 안내로 새 게임', onclick: () => has ? this.confirm('안내를 켜고 새 게임을 시작합니다. 현재 진행이 사라집니다.', '새 게임 시작', () => this.newGame(true)) : this.newGame(true) }),
-      h('button', { textContent: '지역 1 지도 (M1 미리보기)', onclick: () => void this.showRegion() }),
+      h('p', { textContent: '덱 구성 × 공간 설계 × 자동 전투' }),
+      ...(has ? [cont] : []), map,
       h('div', { cls: 'btnrow2' },
-        h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
-        h('button', { textContent: '설정', onclick: () => this.showSettings() })),
+        h('button', { textContent: '설정', onclick: () => this.showSettings() }),
+        h('button', { textContent: '테스트 메뉴', onclick: () => this.showTestMenu(has) })),
       h('div', { cls: 'meta', textContent: `버전 ${VERSION} · 콘텐츠 ${defaultContent().contentVersion} · ${this.platform.kind} · 저장: ${where}` }),
     ));
+  }
+
+  /** 테스트 메뉴: G1 프로토타입 판(M01·8웨이브·대표 덱 고르기)과 로그 내보내기. 일반 흐름에서는 숨긴다. */
+  private showTestMenu(has: boolean): void {
+    const guard = (msg: string, fn: () => void) => (has ? this.confirm(msg, '새로 시작', fn) : fn());
+    this.showOverlay(h('div', { cls: 'dialog' },
+      h('h2', { textContent: '테스트 메뉴' }),
+      h('p', { textContent: '예전 G1 프로토타입 판(맵 M01)입니다. 지역 진행 기록과 상관없어요.' }),
+      h('button', { textContent: 'G1 새 게임 (덱 고르기)', onclick: () => guard('진행 중인 판이 사라집니다.', () => (this.deckList().length > 1 ? this.pickDeck() : this.newGame(false))) }),
+      h('button', { textContent: 'G1 첫 플레이 안내로 새 게임', onclick: () => guard('안내를 켜고 새 게임을 시작합니다. 진행 중인 판이 사라집니다.', () => this.newGame(true)) }),
+      h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
+      h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
+  }
+
+  /** 처음 실행(2-G): 진행 기록도 진행 중인 판도 없으면 튜토리얼 덱이 든 새 프로필을 만들고 1-1(튜토리얼)을 바로 시작한다. */
+  private async firstRun(): Promise<boolean> {
+    const [prof, run] = await Promise.all([this.platform.loadProfile(), this.platform.loadChecked(SAVE_KEY)]);
+    if (prof.status !== 'empty' || run.status !== 'empty') return false;
+    const p = storyService.newProfile();
+    await this.saveProfile(p);
+    const first = storyService.listRegions(p)[0]?.stages[0];
+    if (!first) return false;
+    await this.startStage(first.id);
+    this.toast('튜토리얼 덱 10장을 받았어요');
+    return !!this.game;
+  }
+
+  /** 전투 화면 메뉴: 계속 / 지도로 나가기(스테이지) / 타이틀 / 로그. 열면 전투를 멈추고, 닫으면 원래대로. */
+  private showMenu(): void {
+    if (!this.game || this.overlay) return;
+    const wasPaused = this.userPaused;
+    if (this.view?.phase === 'combat' && !wasPaused) { this.userPaused = true; this.game.setPaused(true); this.refresh(); }
+    const resume = () => { this.hideOverlay(); if (!wasPaused) { this.userPaused = false; this.game?.setPaused(false); } this.refresh(); };
+    const sid = this.stageId;
+    const leave = async (to: 'map' | 'title') => {
+      await this.save();
+      void this.flushLog();
+      this.game = null; this.view = null;
+      if (to === 'map') await this.showRegion(sid ?? undefined); else await this.showTitle();
+    };
+    this.showOverlay(h('div', { cls: 'dialog' },
+      h('h2', { textContent: sid ? `${sid} 메뉴` : '메뉴' }),
+      h('p', { textContent: this.view?.phase === 'combat' ? '나가면 이번 웨이브 시작 시점부터 이어할 수 있어요.' : '나가도 지금 상태 그대로 이어할 수 있어요(타이틀 → 이어하기).' }),
+      h('button', { cls: 'primary', textContent: '계속', onclick: resume }),
+      ...(sid ? [h('button', { textContent: '지도로 나가기', onclick: () => void leave('map') })] : []),
+      h('button', { textContent: '타이틀로', onclick: () => void leave('title') }),
+      h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() })));
   }
 
   /** 설정: 그림/도형 모드, 첫 플레이 안내 켜기·끄기. 바로 저장. */
@@ -153,7 +203,7 @@ export class GameApp {
     this.showOverlay(h('div', { cls: 'dialog' },
       h('h2', { textContent: '설정' }),
       row('전장 표시', !this.prefs.shapeMode, '그림 모드', '도형 모드', (v) => { this.prefs.shapeMode = !v; this.renderer.artMode = v; }),
-      row('첫 플레이 안내(다음 새 게임)', !this.prefs.tutorialDone, '켜기', '끄기', (v) => { this.prefs.tutorialDone = !v; }),
+      row('첫 플레이 안내(테스트 판 새 게임)', !this.prefs.tutorialDone, '켜기', '끄기', (v) => { this.prefs.tutorialDone = !v; }),
       h('div', { cls: 'meta', textContent: 'PC: 게임 중 G 키로 그림/도형 모드 전환' }),
       h('button', { textContent: '닫기', onclick: () => void this.showTitle() })));
   }
@@ -335,6 +385,7 @@ export class GameApp {
     if (this.overlay) return;
     if (this.sel) this.clearSel();
     else if (this.view?.phase === 'combat') this.togglePause();
+    else if (this.game && !this.m1) this.showMenu();
   }
 
   private onAppPause(): void {
@@ -799,7 +850,7 @@ export class GameApp {
       h('span', { cls: 'stat', textContent: `덱 ${v.pileCounts.draw} · 버림 ${v.pileCounts.discard} · 보류 ${v.pileCounts.pending}` }),
       h('span', { cls: 'spacer' }),
       h('span', { cls: 'saved', textContent: this.savedAt ? `저장 ${this.savedAt}` : '' }),
-      h('button', { cls: 'small', textContent: '로그', title: '플레이테스트 로그 내보내기', onclick: () => this.exportLog() }),
+      h('button', { cls: 'small menu', textContent: '≡ 메뉴', title: '메뉴(지도로 나가기·로그)', onclick: () => this.showMenu() }),
     );
 
     const next = h('div', { cls: prep ? 'next' : 'next combat' });
@@ -959,7 +1010,8 @@ export class GameApp {
         // 출전 덱이 규칙에 안 맞으면 출전하지 않고 이유와 함께 덱 편집으로
         const chk = storyService.checkDeck(p, p.decks[p.activeDeck]?.cards ?? []);
         if (!chk.canStart) { this.toast(`출전 불가: ${chk.issues[0]?.message ?? '덱을 확인하세요'}`); void this.showDeckEdit(); return; }
-        void this.startStage(s.id);
+        // 이어할 판이 있으면 덮어쓰기 전에 묻는다
+        void this.platform.loadChecked(SAVE_KEY).then((r) => (r.status === 'ok' ? this.confirm('진행 중인 판이 있어요. 새로 출전하면 그 판은 사라집니다.', '출전', () => void this.startStage(s.id)) : this.startStage(s.id)));
       },
       onDeck: () => void this.showDeckEdit(),
       onCollection: () => void this.showCollection(),
