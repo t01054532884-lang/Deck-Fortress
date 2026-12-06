@@ -131,7 +131,9 @@ button.on { outline: 2px solid var(--gold); }
     grid-template-areas: 'board top' 'board side' 'board hand'; }
   .top { gap: 8px; padding: 2px 6px; font-size: .8em; }
   .top .spacer, .top .saved { display: none; }
-  .top > button { display: none; } /* 로그 내보내기는 타이틀·결과 화면에서(손패 2줄 확보) */
+  .top > button { display: none; } /* 로그 내보내기는 메뉴·결과 화면에서(손패 2줄 확보) */
+  .top { position: relative; }
+  .top > button.menu { display: inline-flex; align-items: center; position: absolute; right: 4px; top: 3px; min-height: 30px; padding: 0 8px; }
   .side { padding: 4px; gap: 4px; overflow: visible; }
   .side h3, .side .next, .side .hint, .foldHint { display: none; }
   .side .next.combat { display: block; font-weight: 700; font-size: 1.1em; padding: 4px; }
@@ -180,6 +182,8 @@ button.on { outline: 2px solid var(--gold); }
   .top { gap: 8px; padding: 4px 8px; font-size: .8em; flex-wrap: wrap; }
   .top .spacer, .top .saved { display: none; }
   .top > button { display: none; }
+  .top { position: relative; }
+  .top > button.menu { display: inline-flex; align-items: center; position: absolute; right: 4px; top: 3px; min-height: 30px; padding: 0 8px; }
   .boardWrap { aspect-ratio: 12 / 8; width: 100%; }
   .side { padding: 6px; gap: 4px; overflow: visible; }
   .side h3, .side .hint, .foldHint { display: none; }
