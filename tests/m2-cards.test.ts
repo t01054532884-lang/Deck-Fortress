@@ -171,3 +171,22 @@ describe('전술 C11·C12·N06', () => {
     expect(g.debugState().supplyGainUsedThisWave).toBe(1);
   });
 });
+
+describe('뷰: L04 주기(pulse)·combatTick', () => {
+  it('전투 중 L04 본체와 반경 안 공격탑에 pulse, 켜짐 4초 → 냉각 4초, statsNow와 같은 단계', () => {
+    const g = gameFromState((s) => { s.structures = [st('C03', [4, 2]), st('L04', [5, 2]), st('C03', [10, 6])]; s.openingMulliganUsed = true; });
+    const ids = g.view().structures.map((x) => x.entityId);
+    expect(g.view().structures.some((x) => x.pulse)).toBe(false); // 준비 단계엔 없음
+    expect(g.view().combatTick).toBeUndefined();
+    g.execute({ kind: 'startCombat', commandId: cid() });
+    const at = () => Object.fromEntries(g.view().structures.map((x) => [x.entityId, x.pulse]));
+    expect(g.view().combatTick).toBe(0);
+    expect(at()).toEqual({ [ids[0]!]: { on: true, secondsLeft: 4 }, [ids[1]!]: { on: true, secondsLeft: 4 }, [ids[2]!]: undefined });
+    g.advanceTicks(79);
+    expect(at()[ids[0]!]).toEqual({ on: true, secondsLeft: 0.05 });
+    g.advanceTicks(1);
+    expect(g.view().combatTick).toBe(80);
+    expect(at()[ids[0]!]).toEqual({ on: false, secondsLeft: 4 });
+    expect(at()[ids[1]!]).toEqual({ on: false, secondsLeft: 4 });
+  });
+});

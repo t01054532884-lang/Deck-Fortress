@@ -64,7 +64,7 @@ export interface GameView {
    * rotation: 관통탑 방향(0=오른쪽 90=아래 180=왼쪽 270=위)·ㄴ자 회전. passable: 덫(적이 지나감).
    * buffs: 인접 효과(공격탑만, 준비 단계에서도 계산). 같은 name은 하나만.
    */
-  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval' | 'range'; multiplier: number; add?: number; label?: string; text?: string }[]; stunned?: boolean; warned?: boolean }[];
+  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval' | 'range'; multiplier: number; add?: number; label?: string; text?: string }[]; stunned?: boolean; warned?: boolean; pulse?: { on: boolean; secondsLeft: number } }[];
   /**
    * boss: 보스(화면 위 HP 막대). heading: 지금 이동 방향 단위 벡터(앞 방패 반원 방향).
    * frontShield: 앞 방패 배율(E04) — 진행 방향 앞쪽 탑에게 받는 피해 ×값.
@@ -74,6 +74,8 @@ export interface GameView {
   path: Cell[];
   /** 입구별 경로(입구 2개 맵에서만 있음). path = paths[0] */
   paths?: Cell[][];
+  /** 전투 중에만: 지금까지 처리한 틱 수(전투 시작 = 0, 20Hz). structures[].pulse는 다음 틱(combatTick + 1) 기준 */
+  combatTick?: number;
   /** drawCount: 재정비 카드일 때 지금 쓰면 뽑게 될 장수(R-06). 1이면 UI가 확인 창을 띄운다. */
   hand: { instanceId: string; cardId: string; playable: boolean; reason?: string; drawCount?: number }[];
   pileCounts: { draw: number; discard: number; pending: number };
