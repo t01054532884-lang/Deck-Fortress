@@ -90,6 +90,11 @@ export function renderStageResult(c: StageCompletion, info: StageResultInfo, act
     right.append(h('div', { cls: 'srtitle', textContent: '다시 도전' }),
       h('div', { cls: 'srnote', textContent: '별과 보상은 클리어해야 얻어요. 덱을 바꾸거나 배치를 바꿔 다시 도전해 보세요.' }));
   }
+  // 골드(M2): 첫 클리어·별·재도전. 이미 지갑에 더해져 있다
+  if (c.gold && c.gold.total > 0) {
+    const parts = [c.gold.firstClear ? `첫 클리어 ${c.gold.firstClear}` : '', c.gold.stars ? `별 ${c.gold.stars}` : '', c.gold.retry ? `재도전 ${c.gold.retry}` : ''].filter(Boolean).join(' · ');
+    right.append(h('div', { cls: 'srgold' }, h('span', { cls: 'srcoin', textContent: '●' }), h('b', { textContent: `골드 +${c.gold.total}` }), h('span', { textContent: parts })));
+  }
   if (c.deckSlots.after !== c.deckSlots.before)
     right.append(h('div', { cls: 'srslots' }, h('b', { textContent: `덱 칸 ${c.deckSlots.before} → ${c.deckSlots.after}` }),
       h('span', { textContent: `이제 덱은 정확히 ${c.deckSlots.after}장이어야 출전할 수 있어요. 덱 편집에서 카드를 채워 주세요.` })));

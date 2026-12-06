@@ -27,6 +27,8 @@ export const VERSION = `0.0.6-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.me
 let cmdSeq = 0;
 const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const R = (code: string | undefined) => (code ? reasonText(code) : '');
+/** 기기 날짜 'YYYY-MM-DD'(재도전 골드 하루 한도·오늘의 낱장 기준, 기기 자정) */
+const today = (): string => { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 /** 입구 2개 맵에서 길이 끊기는 입구(1팀 blockedSpawn, 0부터) → ' — 입구 2 길이 끊겨요' */
 const blockedText = (b: readonly number[] | undefined) => (b?.length ? `입구 ${b.map((i) => i + 1).join('·')} 길이 막혀요` : '');
 
@@ -70,6 +72,7 @@ export class GameApp {
   private stageDone = false;
   /** 공성 망치 첫 경고 안내(판마다 한 번) */
   private bossTipShown = false;
+  private oppTipShown = false;
   private notice = '';
   private log: TelemetryRecorder | null = null;
   private logLines: string[] = [];
@@ -334,6 +337,7 @@ export class GameApp {
 
   private afterLoad(combatCheckpoint: boolean): void {
     this.bossTipShown = false;
+    this.oppTipShown = false;
     this.mulSel = null;
     this.hideOverlay();
     this.clearSel();
@@ -745,9 +749,28 @@ export class GameApp {
           break;
         }
         case 'bossSummon': {
+          if (typeof e.spawn === 'number') {
+            // E07 반대편 균열: 다른 입구에서 나옴 → 그 입구에 고리
+            const sp = this.view ? spawnsOf(this.view)[e.spawn] : undefined;
+            if (sp) this.fx.push({ kind: 'summon', a: [sp[0], sp[1]], t: now, dur: 700, color: '#b07bff' });
+            this.toast(`반대편 균열! 입구 ${e.spawn + 1}에서 ${enemyName(e.enemyId as string)} ${e.count as number}마리`);
+            break;
+          }
           const p = this.enemyPos.get(e.spawnId as number);
           if (p) this.fx.push({ kind: 'summon', a: p, t: now, dur: 700, color: '#b07bff' });
           this.toast(`그림자 부르기! ${enemyName(e.enemyId as string)} ${e.count as number}마리`);
+          break;
+        }
+        case 'bossSummonWarning': {
+          // 소환 2초 전: 그 입구 깜빡(경고 시간은 데이터 warnSeconds = 이벤트 atTick까지)
+          const i = e.spawn as number;
+          this.renderer.spawnWarn.set(i, now + 2000 / Math.max(1, this.speed));
+          if (!this.oppTipShown) { this.oppTipShown = true; this.toast(`반대편 균열! 곧 입구 ${i + 1}에서 적이 나와요 — 두 입구 모두 지키세요`); }
+          break;
+        }
+        case 'enemySplit': {
+          const p = this.enemyPos.get(e.spawnId as number);
+          if (p) this.fx.push({ kind: 'split', a: p, t: now, dur: 380, color: '#7fe6d8' });
           break;
         }
         case 'poisonApplied': {
@@ -1019,7 +1042,17 @@ export class GameApp {
       return p;
     }
     if (r.status === 'ok') {
-      try { return storyService.parseProfile(r.text); } catch (e) {
+      try {
+        const p = storyService.parseProfile(r.text);
+        // 옛 형식(v1)은 코어가 v2로 바꾸며 M1 골드를 1번 소급 → 바로 다시 저장(소급은 flags로 1번만)
+        const rawVer = (JSON.parse(r.text) as { schemaVersion?: unknown }).schemaVersion;
+        if (rawVer !== p.schemaVersion) {
+          await this.saveProfile(p);
+          const g = p.wallet?.gold ?? 0;
+          if (g > 0) this.toast(`지난 클리어 보상으로 골드 ${g.toLocaleString()}을 받았어요`);
+        }
+        return p;
+      } catch (e) {
         if (/"mock"\s*:\s*true/.test(r.text)) {
           const p = storyService.newProfile();
           await this.saveProfile(p);
@@ -1158,7 +1191,7 @@ export class GameApp {
       const sum = this.game!.summary();
       const p = await this.loadProfile();
       if (p) {
-        done = storyService.completeStage(p, sid, sum);
+        done = storyService.completeStage(p, sid, sum, today());
         await this.saveProfile(done.profile);
       }
     } catch (e) {
