@@ -493,14 +493,18 @@ export class GameApp {
     const v = this.view!, m = this.renderer.marks;
     m.pulse.clear(); m.pulseRings = []; m.overload.clear(); m.targetable.clear(); m.target = null;
     const fighting = v.phase === 'combat' || v.phase === 'paused';
-    const tick = Math.max(1, Math.floor(this.simSec * 20)); // sim cs.tick(마지막으로 진행한 틱)과 같게
+    // 1팀 필드(combatTick·structures[].pulse)가 있으면 그 값, 없으면 화면 시계 근사. pulse = 다음에 처리할 틱의 단계
+    type PulseV = { pulse?: { on: boolean; secondsLeft: number } };
+    const done = (v as { combatTick?: number }).combatTick ?? Math.floor(this.simSec * 20);
+    const official = v.structures.some((s) => (s as PulseV).pulse);
     const towers = v.structures.filter((s) => isAttackTower(s.cardId));
     const srcs = v.structures.filter((s) => cardInfo(s.cardId).pulseEffect).sort((a, b) => a.entityId.localeCompare(b.entityId));
     for (const src of srcs) {
       const pe = cardInfo(src.cardId).pulseEffect!;
-      const per = Math.round(pe.periodSeconds * 20), onT = Math.round(pe.onSeconds * 20), ph = (tick - 1) % per;
-      const on = ph < onT;
-      const left = (on ? onT - ph : per - ph) / 20;
+      const per = Math.round(pe.periodSeconds * 20), onT = Math.round(pe.onSeconds * 20), ph = done % per;
+      const sp = (src as PulseV).pulse;
+      const on = sp ? sp.on : ph < onT;
+      const left = sp ? sp.secondsLeft : (on ? onT - ph : per - ph) / 20;
       const state = fighting ? (on ? 'on' : 'cool') : 'prep';
       const c0 = src.cells[0]!;
       m.pulseRings.push({ cell: c0, r: pe.radius, state, ...(fighting ? { left } : {}) });
@@ -508,6 +512,8 @@ export class GameApp {
       m.pulse.set(src.entityId, state as 'on' | 'cool'); // 본체는 점 대신 아래 글자(drawMarks에서 본체 점은 건너뜀)
       for (const t of towers) {
         if (m.pulse.has(t.entityId)) continue;
+        const tp = (t as PulseV).pulse;
+        if (official) { if (tp) m.pulse.set(t.entityId, tp.on ? 'on' : 'cool'); continue; }
         const tc = t.cells[0]!;
         if (Math.hypot(tc[0] - c0[0], tc[1] - c0[1]) <= pe.radius + 1e-9) m.pulse.set(t.entityId, state as 'on' | 'cool');
       }
@@ -516,7 +522,7 @@ export class GameApp {
     if (this.sel && this.cand && this.ghost && cardInfo(this.sel.cardId).pulseEffect) m.pulseRings.push({ cell: this.cand, r: cardInfo(this.sel.cardId).pulseEffect!.radius, state: 'prep' });
     for (const [id, w] of this.overloaded) {
       if (w !== v.wave) { if (w < v.wave) this.overloaded.delete(id); continue; }
-      if (v.phase === 'prep' || (fighting && this.simSec <= OVERLOAD.durationSeconds)) m.overload.add(id);
+      if (v.phase === 'prep' || (fighting && done / 20 < OVERLOAD.durationSeconds)) m.overload.add(id);
     }
     if (this.sel && needsTowerTarget(this.sel.cardId) && v.phase === 'prep') {
       for (const t of towers) m.targetable.add(t.entityId);
