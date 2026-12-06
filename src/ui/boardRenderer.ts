@@ -7,7 +7,7 @@ import enemiesData from '../../docs/gdd/data/enemies.json';
 import { cardInfo, dirStep, enemyName, isDirectional } from './cardInfo';
 
 /** shield = 앞 방패에 막힌 타격(회색 숫자 text가 위로), warn = 공성 망치 경고, stun = 탑 멈춤 순간, summon = 그림자 부르기 */
-export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison' | 'shield' | 'stun' | 'summon' | 'split' | 'chain'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string; text?: string }
+export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison' | 'shield' | 'stun' | 'summon' | 'split' | 'chain' | 'flash'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string; text?: string }
 
 type Shape = 'square' | 'tri' | 'circle' | 'diamond' | 'hex' | 'hexs' | 'flat' | 'wall';
 /**
@@ -240,6 +240,8 @@ export class BoardRenderer {
     this.drawMarks(structs, now);
     // 반대편 균열 경고(E07): 소환 직전 그 입구가 깜빡
     for (const [i, until] of this.spawnWarn) { const sp = spawns[i]; if (now < until && sp) this.warnCell(sp, now); else if (now >= until) this.spawnWarn.delete(i); }
+    // 반대편 균열(길 가운데 칸) 소환 경고: 그 칸에 보라 테두리 깜빡
+    for (const [k, w] of this.riftWarn) { if (now < w.until) this.riftCell(w.cell, now); else this.riftWarn.delete(k); }
     // 준비 단계: 인접 효과 받는 탑에 작은 표시(효과 개수), 미리보기에서 효과가 바뀌는 탑은 청록 테두리 + 연결선
     if (v.phase === 'prep') {
       for (const st of structs) if (st.buffs?.length) this.buffDot(st.cells[0]!, st.buffs.length);
@@ -315,6 +317,7 @@ export class BoardRenderer {
     // 적
     const seen = new Set<number>();
     // 균열 갑옷(보스 오라): 반경 원(옅게). 적보다 먼저 바닥에
+    const leaps: { px: number; top: number; to: Cell }[] = [];
     for (const e of v.enemies) {
       const ar = AURA_R.get(e.enemyId);
       if (!ar) continue;
@@ -355,6 +358,9 @@ export class BoardRenderer {
       }
       if (e.frontShield !== undefined && e.heading) this.frontShield(px, py, r, e.heading, now - (this.shieldHit.get(e.spawnId) ?? -1e9));
       if (e.auraArmor) this.armorIcon(px + r * 0.75, top - s * 0.02, Math.max(6, s * 0.13));
+      // E07 균열 도약 준비(view.leap, 준비 중일 때만): 머리 위 "!" 깜빡 + 착지 칸 빨간 테두리(적 다 그린 뒤)
+      const lp = (e as { leap?: { to: Cell; secondsLeft: number } }).leap;
+      if (lp) leaps.push({ px, top, to: lp.to });
       if (e.boss) { c.save(); c.strokeStyle = '#ffd25a'; c.lineWidth = 2; c.setLineDash([4, 3]); c.beginPath(); c.arc(px, py, r + s * 0.1, 0, Math.PI * 2); c.stroke(); c.restore(); continue; } // 보스 체력은 위 막대로
       const w = s * 0.6, hp = Math.max(0, e.hp / e.maxHp);
       if (hp >= 0.999) continue; // 다친 적만 체력바(밀집 시 가독성)
@@ -362,6 +368,7 @@ export class BoardRenderer {
       c.fillStyle = hp > 0.5 ? '#3ecf6e' : hp > 0.25 ? '#f2c14e' : '#ff5a5a';
       c.fillRect(px - w / 2, top - 7, w * hp, 4);
     }
+    for (const l of leaps) this.leapMark(l.px, l.top, l.to, now);
     if (this.facing.size > seen.size) for (const id of this.facing.keys()) if (!seen.has(id)) this.facing.delete(id);
     if (this.shieldHit.size > seen.size) for (const id of this.shieldHit.keys()) if (!seen.has(id)) this.shieldHit.delete(id);
     // 적이 경로를 덮어도 길이 보이도록 얇은 경로선을 적 위에 한 번 더(W8 가독성)
@@ -411,6 +418,10 @@ export class BoardRenderer {
         c.beginPath(); c.moveTo(ax - s * 0.12, ay - s * 0.2); c.lineTo(ax + s * 0.04, ay); c.lineTo(ax - s * 0.06, ay + s * 0.2); c.stroke();
         c.fillStyle = f.color;
         for (const d of [-1, 1]) { c.beginPath(); c.arc(ax + d * s * (0.1 + 0.35 * k), ay - s * 0.15 * Math.sin(k * Math.PI), s * 0.1, 0, Math.PI * 2); c.fill(); }
+      } else if (f.kind === 'flash') { // 균열 도약: 출발·착지 칸이 번쩍(밝은 칸 + 퍼지는 테두리)
+        c.fillStyle = f.color; c.globalAlpha = a * 0.75; c.fillRect(f.a[0] * s, f.a[1] * s, s, s);
+        c.globalAlpha = a; c.strokeStyle = '#ffffff'; c.lineWidth = 3;
+        const g = s * 0.35 * k; c.strokeRect(f.a[0] * s - g, f.a[1] * s - g, s + 2 * g, s + 2 * g);
       } else if (f.kind === 'summon') { // 그림자 부르기: 보라 고리가 커짐
         c.strokeStyle = f.color; c.lineWidth = 4;
         c.beginPath(); c.arc(ax, ay, s * (0.4 + 1.4 * k), 0, Math.PI * 2); c.stroke();
@@ -427,6 +438,8 @@ export class BoardRenderer {
   readonly shieldHit = new Map<number, number>();
   /** 반대편 균열 경고: 입구 번호 → 깜빡임 끝(performance.now). 앱이 bossSummonWarning 때 넣는다 */
   readonly spawnWarn = new Map<number, number>();
+  /** 균열 칸 소환 경고(키 'x,y' → 칸·끝 시각) */
+  readonly riftWarn = new Map<string, { cell: Cell; until: number }>();
   /**
    * 2-E2 표시 상태(앱이 매 프레임 채움):
    * pulse — L04 본체·효과 받는 탑의 켜짐/냉각(전투 중), pulseRings — L04 반경 원,
@@ -484,6 +497,33 @@ export class BoardRenderer {
   }
 
   /** 곧 공성 망치를 맞을 탑: 빨간 점멸 테두리 + 위쪽 "!" */
+  /** 균열 칸: 보라 테두리 깜빡 + 안쪽 옅은 보라 */
+  private riftCell(cell: Cell, now: number): void {
+    const c = this.ctx, s = this.cell;
+    const a = 0.4 + 0.6 * Math.abs(Math.sin(now / 110));
+    c.save();
+    c.fillStyle = `rgba(150,90,255,${0.18 * a})`; c.fillRect(cell[0] * s, cell[1] * s, s, s);
+    c.strokeStyle = `rgba(176,123,255,${a})`; c.lineWidth = 4; c.setLineDash([6, 4]); c.lineDashOffset = -now / 40;
+    c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
+    c.restore();
+  }
+
+  /** 균열 도약 준비: 적 머리 위 빨간 "!" 깜빡 + 착지 칸 빨간 테두리 */
+  private leapMark(px: number, top: number, to: Cell, now: number): void {
+    const c = this.ctx, s = this.cell;
+    const a = 0.45 + 0.55 * Math.abs(Math.sin(now / 80));
+    c.save();
+    c.strokeStyle = `rgba(255,60,60,${a})`; c.lineWidth = 4;
+    c.strokeRect(to[0] * s + 2, to[1] * s + 2, s - 4, s - 4);
+    c.fillStyle = `rgba(255,60,60,${0.2 * a})`; c.fillRect(to[0] * s + 2, to[1] * s + 2, s - 4, s - 4);
+    const br = Math.max(9, s * 0.22), by = Math.max(br, top - br - 2);
+    c.globalAlpha = a; c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(px, by, br, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#fff'; c.font = `bold ${br * 1.4}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('!', px, by + 1);
+    c.restore();
+  }
+
   private warnCell(cell: Cell, now: number): void {
     const c = this.ctx, s = this.cell;
     const a = 0.45 + 0.55 * Math.abs(Math.sin(now / 90));
