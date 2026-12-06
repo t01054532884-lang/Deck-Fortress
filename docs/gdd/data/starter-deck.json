@@ -1,6 +1,7 @@
 {
   "id": "starter-default",
   "name": "기본 방어 덱",
+  "description": "기본 8종으로 고르게 짠 덱. 화살탑으로 막고 방벽으로 길을 늘린다.",
   "cards": [
     {
       "cardId": "C01",

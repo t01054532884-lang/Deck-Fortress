@@ -1,6 +1,7 @@
 {
   "id": "starter-dense",
   "name": "밀집형 시험 덱 (G1 비교용)",
+  "description": "화염·박격포를 2장씩 넣어 무리를 범위 공격으로 정리하는 덱.",
   "cards": [
     {
       "cardId": "C01",

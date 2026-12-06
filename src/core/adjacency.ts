@@ -6,7 +6,11 @@
 import type { Content, AdjacentEffect } from '../content/types';
 import type { StructureState } from './state';
 
-export interface Buff { name: string; stat: 'damage' | 'interval'; multiplier: number; sourceEntityId: string }
+export interface Buff { name: string; label: string; stat: 'damage' | 'interval'; multiplier: number; sourceEntityId: string }
+
+/** 화면 문구: "피해 +10%" / "공격 간격 ×0.85" */
+export const buffText = (b: Pick<Buff, 'stat' | 'multiplier'>): string =>
+  b.stat === 'damage' ? `피해 ${b.multiplier >= 1 ? '+' : '−'}${Math.round(Math.abs(b.multiplier - 1) * 100)}%` : `공격 간격 ×${+b.multiplier.toFixed(3)}`;
 
 const NEIGHBORS: readonly [number, number][] = [[1, 0], [0, -1], [0, 1], [-1, 0]];
 
@@ -63,13 +67,13 @@ export function computeBuffs(content: Content, structures: readonly StructureSta
       const towerNeighbors = (adj.get(nId) ?? []).filter((id) => kindOf(id) === 'tower');
       const distinct = new Set(towerNeighbors.map((id) => byId.get(id)!.cardId)).size;
       const v = effectValue(eff, distinct);
-      if (v !== null && v !== 1) offer({ name: eff.name, stat: eff.stat, multiplier: v, sourceEntityId: nId });
+      if (v !== null && v !== 1) offer({ name: eff.name, label: eff.label ?? eff.name, stat: eff.stat, multiplier: v, sourceEntityId: nId });
     }
     // 자기 효과(연사탑: 다른 종류 공격탑과 인접)
     const self = def.selfAdjacentEffect;
     if (self && self.condition === 'differentAttackTower' && neighbors.some((id) => kindOf(id) === 'tower' && byId.get(id)!.cardId !== t.cardId)) {
       const v = effectValue(self, 0);
-      if (v !== null) offer({ name: self.name, stat: self.stat, multiplier: v, sourceEntityId: t.entityId });
+      if (v !== null) offer({ name: self.name, label: self.label ?? self.name, stat: self.stat, multiplier: v, sourceEntityId: t.entityId });
     }
     result.set(t.entityId, [...best.values()].sort((a, b) => a.name.localeCompare(b.name)));
   }

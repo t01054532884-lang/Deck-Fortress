@@ -8,6 +8,8 @@ export type DamageType = 'physical' | 'fire' | 'cold' | 'poison';
 /** 상하좌우 인접 효과. 같은 name은 겹치지 않고 가장 좋은 값 하나만. */
 export interface AdjacentEffect {
   name: string;
+  /** 화면 표시 이름(예: 동력·보강·공명·연계). 없으면 name */
+  label?: string;
   stat: 'damage' | 'interval';
   /** 고정 배율(damage는 >1이 좋음, interval은 <1이 좋음) */
   multiplier?: number;
@@ -53,6 +55,9 @@ export interface CardDef {
   phase: ContentPhase;
   footprint: Cell[];
   rotatable: boolean;
+  /** 등급·설명 문구(화면 표시용) */
+  rarity: string;
+  effect: string;
   /** 회전 값이 방향을 뜻함(관통탑) */
   directional: boolean;
   tags: string[];
@@ -137,7 +142,7 @@ export interface Content {
   waves: WaveDef[];
   starterDeck: DeckEntry[];
   /** 모든 시작 덱(id → 카드 목록). 기본 덱 + G1 비교용 밀집형 덱 등. */
-  starterDecks: ReadonlyMap<string, { name: string; cards: DeckEntry[] }>;
+  starterDecks: ReadonlyMap<string, { name: string; description: string; cards: DeckEntry[] }>;
   defaultDeckId: string;
   /** 데이터에 없어 기획서 본문 값으로 보충한 항목 등 경고. */
   warnings: string[];
