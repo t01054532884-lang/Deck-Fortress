@@ -2,6 +2,8 @@
 // - maze(미로형): 방벽으로 경로를 최대한 길게 만든 뒤, 경로를 가장 많이 덮는 칸에 타워.
 // - focus(집중형): 경로 중간의 한 지점(킬존)에 타워를 몰아 짓고, 방벽은 킬존 안 경로 칸 수를 늘릴 때만.
 // 결정적: 같은 seed·덱·봇이면 같은 결과.
+// 입구 2개 맵(M2): 경로를 입구마다 보고, 미로 이득은 두 길 합, 탑은 아직 덜 덮인 길에 가중치(나눠 짓기).
+// 입구 1개 맵에서는 M1과 똑같이 동작한다(지역 1 결과 불변).
 import type { Cell, Game, Rotation } from '../core/api';
 import type { CardDef, Content } from '../content/types';
 
@@ -76,6 +78,19 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: Bo
     if (repair && v.coreMaxHp - v.coreHp >= heal) {
       if (game.execute({ kind: 'playCard', commandId: cmdId(), cardInstanceId: repair.instanceId }).ok) continue;
     }
+    // M2 전술: 비상 보급·방어 개조는 쓸 수 있으면 바로, 과부하는 덮는 칸이 가장 많은 공격탑에
+    const quick = v.hand.find((h) => h.playable && (defOf(h.cardId).tactic?.kind === 'supply' || defOf(h.cardId).tactic?.kind === 'coreModify'));
+    if (quick && game.execute({ kind: 'playCard', commandId: cmdId(), cardInstanceId: quick.instanceId }).ok) continue;
+    const over = v.hand.find((h) => h.playable && defOf(h.cardId).tactic?.kind === 'overload');
+    if (over) {
+      const allPaths = v.paths ?? [v.path];
+      const towers = v.structures.filter((s) => defOf(s.cardId).kind === 'tower')
+        .map((s) => ({ id: s.entityId, n: allPaths.reduce((a, p) => a + coverage(s.cells[0]!, defOf(s.cardId).tower!.range, p), 0) }))
+        .sort((a, b) => b.n - a.n || a.id.localeCompare(b.id));
+      let used = false;
+      for (const t of towers) if (game.execute({ kind: 'playCard', commandId: cmdId(), cardInstanceId: over.instanceId, targetEntityId: t.id }).ok) { used = true; break; }
+      if (used) continue;
+    }
     const redraw = v.hand.find((h) => h.playable && defOf(h.cardId).tactic?.kind === 'redraw');
     if (redraw && (redraw.drawCount ?? 0) >= 1) {
       const dead = v.hand.find((h) => h.instanceId !== redraw.instanceId && !h.playable);
@@ -84,6 +99,11 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: Bo
 
     // 건물: 모든 후보 칸·회전을 미리보기로 평가해 최고점 하나 설치
     const pathLen = v.path.length;
+    const multi = (v.paths?.length ?? 1) > 1;
+    const vPaths = v.paths ?? [v.path];
+    const pathsLen = vPaths.reduce((a, p) => a + p.length, 0);
+    // 길마다 이미 그 길을 덮는 공격탑 수(나눠 짓기 가중치)
+    const covered = vPaths.map((path) => v.structures.filter((s) => { const d = defOf(s.cardId); return d.kind === 'tower' && coverage(s.cells[0]!, d.tower!.range, path) > 0; }).length);
     const zoneNow = inZone(v.path, zoneCenter);
     let best: Option | null = null;
     const seen = new Set<string>();
@@ -101,7 +121,8 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: Bo
             const p = game.preview(h.instanceId, cell, rotation);
             if (!p.valid) continue;
             let score: number;
-            const onPath = (c: Cell) => p.path.some((q) => q[0] === c[0] && q[1] === c[1]);
+            const pPaths = multi ? p.paths ?? [p.path] : [p.path];
+            const onPath = (c: Cell) => pPaths.some((pp) => pp.some((q) => q[0] === c[0] && q[1] === c[1]));
             if (def.kind === 'support') {
               // 지원: 효과를 받는 공격탑 수(공명로는 종류가 섞일수록 커짐 — buffTargets가 반영)
               const n = p.buffTargets?.length ?? 0;
@@ -112,13 +133,15 @@ export function botPrep(game: BotGame, content: Content, kind: BotKind, opts: Bo
               if (!onPath(cell)) continue;
               score = 25 + p.path.findIndex((q) => q[0] === cell[0] && q[1] === cell[1]) * 0.1;
             } else if (def.kind === 'construction') {
-              const gain = kind === 'maze' ? p.path.length - pathLen : inZone(p.path, zoneCenter) - zoneNow;
+              const gain = kind === 'maze' ? (multi ? pPaths.reduce((a, pp) => a + pp.length, 0) - pathsLen : p.path.length - pathLen) : inZone(p.path, zoneCenter) - zoneNow;
               if (gain <= 0) continue;
               score = (towersFirst ? -1000 : 1000) + gain * 10 - def.cost; // 경로 이득이 있을 때만. 기본은 타워보다 먼저, towersFirst면 타워 뒤
             } else {
               const tw = def.tower!;
-              const cover = tw.line ? (p.line ?? []).filter(onPath).length
-                : fireCone && tw.coneDegrees !== undefined ? coneCoverage(cell, tw.range, tw.coneDegrees, p.path) : coverage(cell, tw.range, p.path);
+              const coverOf = (path: readonly Cell[]) => tw.line ? (p.line ?? []).filter((c) => path.some((q) => q[0] === c[0] && q[1] === c[1])).length
+                : fireCone && tw.coneDegrees !== undefined ? coneCoverage(cell, tw.range, tw.coneDegrees, path) : coverage(cell, tw.range, path);
+              // 입구 2개: 길마다 덮는 칸 × 1/(1 + 0.5 × 그 길을 이미 덮는 탑 수)
+              const cover = multi ? pPaths.reduce((a, pp, i) => a + coverOf(pp) / (1 + 0.5 * (covered[i] ?? 0)), 0) : coverOf(p.path);
               if (cover === 0) continue; // 경로를 하나도 못 덮는 칸에는 짓지 않음
               score = cover * 10 + def.cost + (p.buffTargets?.length ?? 0) * 3; // 인접 효과를 주고받는 자리 가산(P0 카드만이면 0)
               if (kind === 'focus') score += Math.max(0, 30 - dist(cell, zoneCenter) * 10);
