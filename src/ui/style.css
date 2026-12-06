@@ -342,7 +342,69 @@ button.on { outline: 2px solid var(--gold); }
   .ctile { height: 112px; }
 }
 
-/* 스테이지 결과 줄(별·첫 클리어 보상·덱 칸·새로 열림) — 연출은 2-E */
-.stageres { margin: 6px 0 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); display: grid; gap: 3px; font-size: 14px; }
-.stageres.won { border-color: rgba(255,210,90,.5); }
-.stageres.won div:first-child { color: #ffd25a; font-weight: 700; font-size: 16px; letter-spacing: 1px; }
+/* 2-E 스테이지 결과·보상 — 별은 도형(clip-path), 보상 카드는 뒷면 → 앞면 뒤집기 */
+.stageresult { z-index: 9; }
+.srbody { flex: 1; min-height: 0; display: flex; gap: 10px; }
+.srleft, .srright { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+.srleft { flex: 1.1; align-items: center; }
+.srright { flex: 1; }
+.srhead { font-size: 1.6em; font-weight: 800; letter-spacing: 2px; }
+.srhead.won { color: var(--gold); }
+.srhead.lost { color: #ff8a8a; }
+.srstars { display: flex; gap: 14px; justify-content: center; }
+.srstar { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 92px; }
+.srstar-shape { width: 58px; height: 56px; background: #2b3240; clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+.srstar.lit .srstar-shape { background: linear-gradient(180deg, #ffe08a, #f2a73b); animation: srstar-pop .45s cubic-bezier(.2, 1.6, .4, 1) both; animation-delay: var(--d, 0ms); }
+.srstar-rule { font-size: .75em; color: var(--muted); text-align: center; line-height: 1.2; }
+.srstar.lit .srstar-rule { color: var(--text, #e6e9ef); animation: srstar-fade .3s both; animation-delay: var(--d, 0ms); }
+@keyframes srstar-pop { 0% { transform: scale(0) rotate(-40deg); opacity: 0; filter: brightness(2); } 100% { transform: scale(1) rotate(0); opacity: 1; filter: none; } }
+@keyframes srstar-fade { from { opacity: .3; } to { opacity: 1; } }
+.srbest { font-size: .8em; color: var(--gold); }
+.srline { font-size: .85em; color: var(--muted); text-align: center; }
+.srdetail { width: 100%; font-size: .85em; }
+.srdetail summary { cursor: pointer; color: var(--accent); min-height: 32px; display: flex; align-items: center; justify-content: center; }
+.srdetail .result { margin-top: 4px; }
+.srtitle { font-weight: 700; color: var(--gold); }
+.srnote { font-size: .9em; color: var(--muted); line-height: 1.4; }
+.srcards { display: flex; gap: 10px; flex-wrap: wrap; }
+.srcard { width: 128px; height: 168px; padding: 0; border: 0; background: none; perspective: 700px; cursor: pointer; }
+.srcard-in { position: relative; width: 100%; height: 100%; transition: transform .55s cubic-bezier(.3, .7, .3, 1); transform-style: preserve-3d; }
+.srcard.open .srcard-in { transform: rotateY(180deg); }
+.srcard-back, .srcard-front { position: absolute; inset: 0; border-radius: 10px; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
+.srcard-back { display: flex; align-items: center; justify-content: center; border: 2px solid var(--gold);
+  background: repeating-linear-gradient(45deg, #1d3b56 0 8px, #17304a 8px 16px); }
+.srcard-back span { width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--gold); color: var(--gold); font-size: 1.6em; font-weight: 800; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
+.srcard:not(.open) .srcard-back { animation: srcard-wiggle 1.4s ease-in-out infinite; }
+@keyframes srcard-wiggle { 0%, 100% { box-shadow: 0 0 0 rgba(242,193,78,0); } 50% { box-shadow: 0 0 14px rgba(242,193,78,.55); } }
+.srcard-front { transform: rotateY(180deg); background: var(--panel2); border: 2px solid var(--gold); display: flex; flex-direction: column; gap: 2px; padding: 5px; text-align: left; }
+.srcard-front .dcost { position: absolute; left: 5px; top: 5px; width: 22px; height: 22px; border-radius: 50%; background: #1d3b56; border: 1px solid var(--accent); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: .8em; z-index: 1; }
+.srcard-art { height: 74px; border-radius: 6px; overflow: hidden; background: #1a202b; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.srcard-art img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
+.srcard-art span { font-size: 2em; font-weight: 700; color: var(--muted); }
+.srcard-front b { font-size: .9em; }
+.srcard-type { font-size: .7em; color: var(--muted); }
+.srcard-eff { font-size: .68em; line-height: 1.25; color: #cfd6e2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.srslots { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(78,163,255,.5); background: rgba(78,163,255,.08); font-size: .85em; }
+.srslots b { color: var(--accent); font-size: 1.05em; }
+.srunlock { font-size: .85em; color: #8fe3a0; }
+.srbtns { margin-top: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.srbtns button { min-height: 44px; flex: 1; padding: 0 10px; white-space: nowrap; }
+.srbtns .srlog { flex: 0 0 auto; }
+/* 덱 편집: 방금 받은 카드 */
+.dtile.fresh { outline: 2px solid var(--gold); outline-offset: -2px; }
+.dtile.fresh::after { content: 'NEW'; position: absolute; right: 4px; top: 4px; font-size: .62em; font-weight: 800; color: #1a1a1a; background: var(--gold); border-radius: 4px; padding: 1px 4px; }
+@media (max-height: 430px) and (orientation: landscape) {
+  .srhead { font-size: 1.3em; }
+  .srstar { width: 80px; }
+  .srstar-shape { width: 46px; height: 44px; }
+  .srcard { width: 112px; height: 150px; }
+  .srcard-art { height: 60px; }
+}
+@media (orientation: portrait) {
+  .srbody { flex-direction: column; overflow-y: auto; }
+  .srleft, .srright { overflow: visible; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .srstar.lit .srstar-shape, .srstar.lit .srstar-rule, .srcard:not(.open) .srcard-back { animation: none; }
+  .srcard-in { transition: none; }
+}
