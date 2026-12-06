@@ -5,8 +5,8 @@ import {
   type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
 import type { Platform } from '../platform';
-import { BoardRenderer, STRUCT_STYLE, type Fx } from './boardRenderer';
-import { canRotate, cardInfo, cardTags, enemyName, enemyRole, needsCell, needsHandTarget } from './cardInfo';
+import { BoardRenderer, BUFF_NAME, buffText, STRUCT_STYLE, type Fx } from './boardRenderer';
+import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, needsCell, needsHandTarget, starterDecks } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
 
 const SAVE_KEY = 'run';
@@ -37,6 +37,8 @@ export class GameApp {
   private renderer = new BoardRenderer();
   private sel: { inst: string; cardId: string } | null = null;
   private cand: Cell | null = null;
+  /** 보드 누른 위치(관통탑 방향 끌기용) */
+  private downAt: { x: number; y: number } | null = null;
   private rot: Rotation = 0;
   private handTarget: string | null = null;
   private ghost: PlacementPreview | null = null;
@@ -55,8 +57,8 @@ export class GameApp {
   /** 첫 손패 교체(R-04): mulOpen = 아직 제안 중, mulSel = 교체 고르는 중이면 고른 카드 */
   private mulOpen = false;
   private mulSel: string[] | null = null;
-  /** tutorialDone: true면 다음 새 게임에 안내 끔. shapeMode: true면 도형 모드(G1 비교용). */
-  private prefs: { tutorialDone: boolean; shapeMode: boolean } = { tutorialDone: false, shapeMode: false };
+  /** tutorialDone: true면 다음 새 게임에 안내 끔. shapeMode: true면 도형 모드(G1 비교용). deckId: 마지막으로 고른 시작 덱(없으면 기본 덱). */
+  private prefs: { tutorialDone: boolean; shapeMode: boolean; deckId?: string } = { tutorialDone: false, shapeMode: false };
   private tutBox = h('div', { cls: 'tutbox' });
   private tutKey = '';
   private hadTutorial = false;
@@ -77,6 +79,7 @@ export class GameApp {
     this.boardWrap.append(this.tutBox);
     host.append(this.root);
     new ResizeObserver(() => this.layout()).observe(this.boardWrap);
+    this.renderer.canvas.addEventListener('pointerdown', (e) => { this.downAt = { x: e.clientX, y: e.clientY }; });
     this.renderer.canvas.addEventListener('pointerup', (e) => this.onBoardTap(e));
     window.addEventListener('keydown', (e) => this.onKey(e));
     platform.onPause(() => this.onAppPause());
@@ -111,7 +114,7 @@ export class GameApp {
     const cont = h('button', { cls: 'primary', textContent: '이어하기', disabled: !has, onclick: () => r.status === 'ok' && this.continueFrom(r.text) });
     const fresh = h('button', {
       textContent: '새 게임',
-      onclick: () => has ? this.confirm('새 게임을 시작하면 현재 진행이 사라집니다.', '새 게임 시작', () => this.newGame()) : this.newGame(),
+      onclick: () => { const go = () => (this.prefs.tutorialDone && starterDecks().length ? this.pickDeck() : this.newGame()); if (has) this.confirm('새 게임을 시작하면 현재 진행이 사라집니다.', '새 게임 시작', go); else go(); },
     });
     this.showOverlay(h('div', { cls: 'dialog' },
       h('h1', { textContent: 'DECK FORTRESS' }),
@@ -201,10 +204,33 @@ export class GameApp {
     this.afterLoad(save.checkpointType === 'CombatStartCheckpoint');
   }
 
+  /** 시작 덱 목록: 1팀 listStarterDecks()가 있으면 그것(기본 덱 포함), 없으면 데이터 파일(테스트 덱) + 기본 덱. id '' = 기본 덱. */
+  private deckList(): { id: string; name: string; description?: string; cards: { cardId: string; count: number }[] }[] {
+    const f = this.factory as unknown as { listStarterDecks?: () => { id: string; name: string; description?: string; isDefault?: boolean; cards: { cardId: string; count: number }[] }[] };
+    const fromCore = f.listStarterDecks?.();
+    if (fromCore?.length) return fromCore.map((d) => ({ ...d, id: d.isDefault ? '' : d.id }));
+    return [{ id: '', name: '기본 덱', cards: [] }, ...starterDecks()];
+  }
+
+  /** 시작 덱 고르기(첫 플레이 안내가 꺼진 새 게임). 덱 구성은 docs/gdd/data/starter-deck-*.json에서 읽는다. */
+  private pickDeck(): void {
+    const decks = this.deckList();
+    const cur = this.prefs.deckId ?? '';
+    const list = (cs: { cardId: string; count: number }[]) => cs.map((c) => `${cardInfo(c.cardId).name}×${c.count}`).join(' · ');
+    this.showOverlay(h('div', { cls: 'dialog decks' },
+      h('h2', { textContent: '시작 덱 고르기' }),
+      ...decks.map((d) => h('button', { cls: 'deckbtn' + (d.id === cur ? ' primary' : ''), onclick: () => { this.prefs.deckId = d.id || undefined; this.savePrefs(); this.newGame(false); } },
+        h('b', { textContent: d.name }),
+        ...(d.description ? [h('span', { cls: 'deckdesc', textContent: d.description })] : []),
+        h('span', { cls: 'deckcards', textContent: d.cards.length ? `${d.cards.reduce((a, c) => a + c.count, 0)}장 — ${list(d.cards)}` : '지금까지 쓰던 10장 덱' }))),
+      h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
+  }
+
   private newGame(tutorial = !this.prefs.tutorialDone): void {
     const seed = (Date.now() & 0x7fffffff) >>> 0;
     this.log = this.newLog();
-    this.game = instrumentGame((tutorial ? this.tutorialFactory : this.factory).newGame(seed), this.log, { seed });
+    const deckId = tutorial ? undefined : this.prefs.deckId;
+    this.game = instrumentGame((tutorial ? this.tutorialFactory : this.factory).newGame(seed, deckId), this.log, { seed });
     this.mulOpen = true;
     void this.save();
     this.afterLoad(false);
@@ -308,12 +334,30 @@ export class GameApp {
       this.hudKey = '';
       return;
     }
+    // 관통탑: 칸에서 손가락을 0.5칸 이상 끌면 그 방향으로(누른 칸 기준)
+    const down = this.downAt; this.downAt = null;
+    if (down && isDirectional(this.sel.cardId)) {
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      if (Math.hypot(dx, dy) >= this.renderer.cell * 0.5) {
+        const from = this.renderer.cellAt(down.x, down.y, width, height);
+        if (from) {
+          this.cand = from;
+          this.rot = (Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 180) : (dy > 0 ? 90 : 270)) as Rotation;
+          this.updateGhost();
+          return;
+        }
+      }
+    }
+    const same = !!this.cand && this.cand[0] === cell[0] && this.cand[1] === cell[1];
     // 마우스는 같은 칸 두 번 클릭으로도 확정(터치는 반드시 확정 버튼)
-    if (e.pointerType === 'mouse' && this.cand && this.cand[0] === cell[0] && this.cand[1] === cell[1] && this.ghost?.valid) {
+    if (e.pointerType === 'mouse' && same && this.ghost?.valid) {
       this.confirmPlay();
       return;
     }
+    // 터치: 회전 카드(ㄴ자·관통탑)는 같은 칸을 다시 탭하면 90° 회전
+    if (same && canRotate(this.sel.cardId)) { this.rotate(); return; }
     this.cand = cell;
+    if (isDirectional(this.sel.cardId)) this.rot = this.bestDir(cell);
     this.updateGhost();
     if (this.ghost && !this.ghost.valid && this.log && this.game) this.log.previewRejected(this.game.inner, this.sel.inst, cell, this.ghost.reason);
   }
@@ -323,7 +367,10 @@ export class GameApp {
     if (st) {
       const steps = this.game?.undoStepsToRemove(st.entityId) ?? null;
       const hint = steps === null ? '' : steps === 1 ? ' · 되돌리기로 없앨 수 있음' : ` · 없애려면 되돌리기 ${steps}번(이후 행동 ${steps - 1}개도 취소)`;
-      this.notice = `${cardInfo(st.cardId).name} · ${cardInfo(st.cardId).effect}${hint}`;
+      const sx = st as unknown as { rotation?: number; buffs?: { name: string; label?: string; text?: string; stat: string; multiplier: number }[] };
+      const dir = sx.rotation !== undefined && isDirectional(st.cardId) ? ` · 방향 ${DIR_NAME[sx.rotation]}` : '';
+      const buffs = sx.buffs?.length ? ` · 인접 효과: ${sx.buffs.map((b) => `${b.label ?? BUFF_NAME[b.name] ?? b.name} ${b.text ?? buffText(b)}`).join(', ')}` : '';
+      this.notice = `${cardInfo(st.cardId).name}${dir}${buffs} · ${cardInfo(st.cardId).effect}${hint}`;
     } else this.notice = `칸 (${cell[0]},${cell[1]})`;
     this.hudKey = '';
   }
@@ -371,6 +418,22 @@ export class GameApp {
     if (!this.sel || !canRotate(this.sel.cardId)) return;
     this.rot = ((this.rot + 90) % 360) as Rotation;
     this.updateGhost();
+  }
+
+  /** 관통탑 처음 방향: 직선 4칸 안에 지금 경로 칸이 가장 많은 쪽(같으면 입구 쪽) */
+  private bestDir(cell: Cell): Rotation {
+    const v = this.view!;
+    const onPath = new Set(v.path.map((p) => `${p[0]},${p[1]}`));
+    const len = 4;
+    let best: Rotation = 0, bestN = -1, bestD = Infinity;
+    for (const r of [0, 90, 180, 270] as Rotation[]) {
+      const [dx, dy] = dirStep(r);
+      let n = 0;
+      for (let i = 1; i <= len; i++) if (onPath.has(`${cell[0] + dx * i},${cell[1] + dy * i}`)) n++;
+      const sp = v.board.spawn, d = Math.abs(cell[0] + dx - sp[0]) + Math.abs(cell[1] + dy - sp[1]);
+      if (n > bestN || (n === bestN && d < bestD)) { best = r; bestN = n; bestD = d; }
+    }
+    return best;
   }
 
   private updateGhost(): void {
@@ -558,6 +621,16 @@ export class GameApp {
           if (p) this.fx.push({ kind: 'die', a: p, t: now, dur: 400, color: '#c46bff' });
           break;
         }
+        case 'trapTriggered': {
+          const c = this.towerCell(e.entityId);
+          if (c) this.fx.push({ kind: 'trap', a: c, t: now, dur: 180, color: 'rgba(255,220,150,0.55)' });
+          break;
+        }
+        case 'poisonApplied': {
+          const p = this.enemyPos.get(e.spawnId as number);
+          if (p) this.fx.push({ kind: 'poison', a: p, t: now, dur: 300, color: '#7ddc4a' });
+          break;
+        }
         case 'enemyLeaked':
           if (this.view) this.fx.push({ kind: 'leak', a: [this.view.board.core[0], this.view.board.core[1]], t: now, dur: 300, color: 'rgba(255,90,90,.6)' });
           break;
@@ -699,6 +772,13 @@ export class GameApp {
       if (needsCell(this.sel.cardId)) {
         if (!this.cand) why = ['② 전장 칸을 탭하세요', true];
         else if (this.ghost) why = this.ghost.valid ? ['✓ 설치 가능 — ③ 확정', true] : [`⊘ ${R(this.ghost.reason) || '설치 불가'}`, false];
+        if (this.cand && this.ghost && isDirectional(this.sel.cardId)) {
+          const line = (this.ghost as { line?: Cell[] }).line ?? [];
+          const onPath = line.filter((q) => v.path.some((p) => p[0] === q[0] && p[1] === q[1])).length;
+          selBox.append(h('div', { cls: 'hint', textContent: `방향: ${DIR_NAME[this.rot]} · 경로 ${onPath}칸 — 같은 칸 다시 탭·끌기·회전으로 바꾸기` }));
+        }
+        const bt = (this.ghost as { buffTargets?: string[] } | null)?.buffTargets;
+        if (bt?.length) selBox.append(h('div', { cls: 'hint', textContent: `인접 효과: 탑 ${bt.length}기(청록 테두리)` }));
       } else if (needsHandTarget(this.sel.cardId)) {
         why = this.handTarget ? [`✓ 보낼 카드: ${cardInfo(v.hand.find((c) => c.instanceId === this.handTarget)?.cardId ?? '').name} — 확정`, true] : ['② 보류로 보낼 손패 카드를 탭하세요', true];
       } else why = ['대상: 기지 — 확정', true];
@@ -711,7 +791,7 @@ export class GameApp {
       if (this.mulOffered()) selBox.append(h('button', { cls: 'small mulbtn', textContent: `첫 손패 교체 (최대 ${MUL_LIMIT}장)`, onclick: () => this.startMulligan() }));
     }
 
-    const rotBtn = h('button', { textContent: '회전 (R)', disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() });
+    const rotBtn = h('button', { textContent: this.sel && isDirectional(this.sel.cardId) ? '방향 (R)' : '회전 (R)', disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() });
     const cancelBtn = h('button', { textContent: '취소 (Esc)', disabled: !this.sel, onclick: () => this.clearSel() });
     const okBtn = h('button', { cls: 'ok' + hlBtn('confirm'), textContent: '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
     const undoBtn = h('button', { cls: 'undoWide' + hlBtn('undo'), textContent: '↶ 되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
