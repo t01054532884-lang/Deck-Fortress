@@ -40,7 +40,7 @@ export function renderDeckEdit(start: ProfileData, story: StoryService, act: Dec
   const tile = (id: string, extra: string, onclick: () => void, cls = ''): HTMLButtonElement => {
     const ci = cardInfo(id);
     const art = cardArtUrl(id);
-    const b = h('button', { cls: `dtile ${cls}`, onclick },
+    const b = h('button', { cls: `dtile ${cls}${ci.rarity === '전설' ? ' legend' : ''}`, onclick },
       h('span', { cls: 'dcost', textContent: String(ci.cost) }),
       h('span', { cls: 'dname', textContent: ci.name }),
       h('span', { cls: 'dtype', textContent: ci.type }),
