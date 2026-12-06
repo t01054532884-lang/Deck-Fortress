@@ -5,6 +5,7 @@ import { checkDeck } from '../content/deckRules';
 import { cloneState, emptyStats, type DomainState } from './state';
 import { accumulateStats, summarize } from './summary';
 import { TutorialController } from './tutorial';
+import { contentForEncounter } from './stage';
 import { cardIdOf, initialState, prepStart } from './deck';
 import { cardUsability, demolish, isPlaceable, mulligan, playCard, redrawDrawCount, type Applied } from './commands';
 import { checkPlacement, currentPath } from './placement';
@@ -54,7 +55,12 @@ export class DeckFortressGame implements Game {
     return g;
   }
 
-  static restore(content: Content, raw: SaveData | string): DeckFortressGame {
+  static restore(baseContent: Content, raw: SaveData | string): DeckFortressGame {
+    // 스테이지 전투 저장이면 그 스테이지의 보드·웨이브로 복원
+    let peek: unknown = raw;
+    if (typeof raw === 'string') { try { peek = JSON.parse(raw); } catch { peek = null; } }
+    const enc = (peek as { state?: { encounterId?: unknown } } | null)?.state?.encounterId;
+    const content = contentForEncounter(baseContent, enc);
     const save = parseSave(content, raw);
     const g = new DeckFortressGame(content, cloneState(save.state), save.undoStack.map(cloneState), new Set(save.committedCommandIds));
     g.tut = TutorialController.fromState(content, save.tutorial);
@@ -347,7 +353,8 @@ export function createGameFactory(content: Content, opts: GameOptions = {}): Dec
     newGame: (seed, deckId) => DeckFortressGame.create(content, seed, deckId === undefined ? content.starterDeck : deckOf(deckId), opts, deckId ?? content.defaultDeckId),
     newGameWithDeck: (seed, deck) => DeckFortressGame.create(content, seed, deckOf(deck), opts, typeof deck === 'string' ? deck : undefined),
     restore: (save) => DeckFortressGame.restore(content, save),
-    listStarterDecks: () => [...content.starterDecks].map(([id, d]) => ({
+    // G1 테스트 메뉴용: prototype 규칙 덱만(튜토리얼 등 story 덱은 프로필이 관리)
+    listStarterDecks: () => [...content.starterDecks].filter(([, d]) => d.deckRule === 'prototype').map(([id, d]) => ({
       id, name: d.name, description: d.description, isDefault: id === content.defaultDeckId,
       total: d.cards.reduce((a, e) => a + e.count, 0), canDepart: checkDeck(content, d.cards).canDepart,
       cards: d.cards.map((e) => {

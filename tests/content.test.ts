@@ -4,11 +4,11 @@ import { checkDeck, ContentError, defaultContent, loadContent, RAW_DEFAULT_CONTE
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe('콘텐츠 로드·검증', () => {
-  it('기본 데이터가 오류 없이 로드된다(8웨이브, 카드 19종 중 사용 가능 16종, 적 5종)', () => {
+  it('기본 데이터가 오류 없이 로드된다(8웨이브, 카드 20종 중 사용 가능 17종, 적 5종)', () => {
     const c = defaultContent();
     expect(c.waves).toHaveLength(8);
-    expect(c.cards.size).toBe(19);
-    expect(c.usableCardIds.size).toBe(16);
+    expect(c.cards.size).toBe(20);
+    expect(c.usableCardIds.size).toBe(17);
     expect(c.enemies.size).toBe(5);
     expect(c.board).toMatchObject({ width: 12, height: 8, spawn: [0, 3], core: [11, 3] });
     expect(c.cards.get('C02')!.rotatable).toBe(true);

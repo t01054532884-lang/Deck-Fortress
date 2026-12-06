@@ -16,6 +16,13 @@ export { summarize } from './summary';
 export { TelemetryRecorder, instrumentGame, TELEMETRY_SCHEMA_VERSION, type TelemetryContext, type InstrumentedGame, type TelemetryRecord } from './telemetry';
 export { defaultContent, checkDeck } from '../content';
 
+export { createStoryService, ProfileError, PROFILE_SCHEMA_VERSION, normalizeDeck, type ProfileErrorCode } from './story';
+export { contentForStage } from './stage';
+import { createStoryService } from './story';
+
+/** M1 이야기 모드: 프로필·지역 1 스테이지·덱 편집·스테이지 전투 */
+export const storyService = createStoryService(defaultContent());
+
 /** 기본 콘텐츠(docs/gdd/data)로 만든 팩토리(8웨이브). */
 export const gameFactory = createGameFactory(defaultContent());
 /** R-14 첫 시제품용: 1웨이브 승리 → encounterWon. 데이터는 8웨이브 전부 로드·검증. */

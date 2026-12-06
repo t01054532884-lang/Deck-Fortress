@@ -3,7 +3,9 @@ import type { Cell } from '../core/api';
 import type {
   BalanceConfig, BoardDef, CardDef, CardKind, Content, ContentPhase, DamageType,
   AdjacentEffect, DeckEntry, EnemyDef, RawContent, TacticEffect, WaveDef, WaveGroup,
+  MapDef, StageDef, RegionDef,
 } from './types';
+import { distanceField, distAt, makeBlocked, UNREACHABLE } from '../core/grid';
 import { checkDeck } from './deckRules';
 
 export class ContentError extends Error {
@@ -20,7 +22,7 @@ export class ContentError extends Error {
 const TEXT_ONLY_DEFAULTS = { repairHeal: 4, redrawDraw: 2, mortarImpactDelay: 0.4 } as const;
 
 const KIND_BY_TYPE: Record<string, CardKind> = { 건설: 'construction', 타워: 'tower', 전술: 'tactic', 지원: 'support', 덫: 'trap' };
-const PHASES: ContentPhase[] = ['P0', 'P1', 'P2'];
+const PHASES: ContentPhase[] = ['P0', 'P1', 'P2', 'M1'];
 const DAMAGE_TYPES: DamageType[] = ['physical', 'fire', 'cold', 'poison'];
 
 type Obj = Record<string, unknown>;
@@ -66,7 +68,18 @@ export function loadContent(raw: RawContent): Content {
     economy: { carryMax: num('economy.carryMax', true), totalCap: num('economy.totalCap', true), demolitionRefundRatio: num('economy.demolitionRefundRatio') },
     construction: { attackTowerCap: num('construction.attackTowerCap', true), supportCap: num('construction.supportCap', true) },
     combat: { tickHz: num('combat.tickHz', true), firstSpawnDelay: num('combat.firstSpawnDelay'), firstSpawnDelayTicks: 0, groupGapSeconds: num('combat.groupGapSeconds'), slowStacks: bool('combat.slowStacks') },
-    scope: { P0CardIds: strArr('scope.P0CardIds'), P0EnemyIds: strArr('scope.P0EnemyIds'), playtestCardIds: Array.isArray(get('scope.playtestCardIds')) ? strArr('scope.playtestCardIds') : [] },
+    scope: {
+      P0CardIds: strArr('scope.P0CardIds'), P0EnemyIds: strArr('scope.P0EnemyIds'),
+      playtestCardIds: Array.isArray(get('scope.playtestCardIds')) ? strArr('scope.playtestCardIds') : [],
+      M1EnemyIds: Array.isArray(get('scope.M1EnemyIds')) ? strArr('scope.M1EnemyIds') : [],
+    },
+    storyDeck: {
+      slotsStart: num('storyDeck.slotsStart', true), maxCopies: num('storyDeck.maxCopies', true), maxLegendary: num('storyDeck.maxLegendary', true),
+      legendaryRarity: typeof get('storyDeck.legendaryRarity') === 'string' ? (get('storyDeck.legendaryRarity') as string) : '전설',
+      exactSize: bool('storyDeck.exactSize'), minAttackCards: num('storyDeck.minAttackCards', true), minConstructionCards: num('storyDeck.minConstructionCards', true),
+      maxTactics: num('storyDeck.maxTactics', true), savedDecks: num('storyDeck.savedDecks', true),
+    },
+    stars: { hpRatioForTwo: num('stars.hpRatioForTwo'), leaksForThree: num('stars.leaksForThree', true) },
   };
   if (balance.core.startHp > balance.core.maxHp) err('balance-config: core.startHp > maxHp');
   if (balance.combat.tickHz <= 0) err('balance-config: combat.tickHz ≤ 0');
@@ -109,6 +122,41 @@ export function loadContent(raw: RawContent): Content {
   if (board.spawn[0] === board.core[0] && board.spawn[1] === board.core[1]) err('map-prototype: 입구와 기지가 같은 칸');
   for (const o of board.obstacles) if (!inBoard(o)) err(`map-prototype: 장애물 ${o} 보드 밖`);
   const encounterId = typeof m.id === 'string' ? m.id : (err('map-prototype: id 없음'), '');
+
+  /** 맵 하나 검증: 크기·입구 1개·기지·장애물 보드 안·입구/기지 위 장애물 금지·입구→기지 길 존재 */
+  const parseMap = (rm: unknown, label: string): MapDef | null => {
+    if (!isObj(rm) || typeof rm.id !== 'string') { err(`${label}: id 없음`); return null; }
+    const where = `${label} ${rm.id}`;
+    const sp = Array.isArray(rm.spawns) ? rm.spawns : [];
+    if (!isInt(rm.width) || !isInt(rm.height) || rm.width <= 0 || rm.height <= 0) { err(`${where}: width/height`); return null; }
+    if (sp.length !== 1 || !isCell(sp[0])) { err(`${where}: 입구는 1개만 지원`); return null; }
+    if (!isCell(rm.core)) { err(`${where}: core`); return null; }
+    const obs = Array.isArray(rm.obstacles) ? rm.obstacles : [];
+    if (!obs.every(isCell)) err(`${where}: obstacles 형식`);
+    const bd: BoardDef = { width: rm.width, height: rm.height, spawn: sp[0] as Cell, core: rm.core, obstacles: obs.filter(isCell) as Cell[], neighborOrder: order.filter(isCell) as Cell[] };
+    const inB = (c: Cell) => c[0] >= 0 && c[1] >= 0 && c[0] < bd.width && c[1] < bd.height;
+    let ok = true;
+    if (!inB(bd.spawn)) { err(`${where}: 입구가 보드 밖`); ok = false; }
+    if (!inB(bd.core)) { err(`${where}: 기지가 보드 밖`); ok = false; }
+    for (const o of bd.obstacles) {
+      if (!inB(o)) { err(`${where}: 장애물 ${o} 보드 밖`); ok = false; }
+      if ((o[0] === bd.spawn[0] && o[1] === bd.spawn[1]) || (o[0] === bd.core[0] && o[1] === bd.core[1])) { err(`${where}: 장애물 ${o}이 입구/기지 위`); ok = false; }
+    }
+    if (ok && bd.neighborOrder.length === 4 && distAt(bd, distanceField(bd, makeBlocked(bd, [])), bd.spawn) === UNREACHABLE) err(`${where}: 입구에서 기지까지 길이 없음`);
+    return { id: rm.id, name: typeof rm.name === 'string' ? rm.name : rm.id, board: bd };
+  };
+  const maps = new Map<string, MapDef>();
+  const baseMap = parseMap(raw.map, 'map-prototype');
+  if (baseMap) maps.set(baseMap.id, { ...baseMap, board });
+  if (raw.maps !== undefined) {
+    if (!Array.isArray(raw.maps)) err('maps: 배열 아님');
+    for (const [i, rm] of (Array.isArray(raw.maps) ? raw.maps : []).entries()) {
+      const md = parseMap(rm, `maps[${i}]`);
+      if (!md) continue;
+      if (maps.has(md.id)) err(`maps ${md.id}: 중복 id`);
+      else maps.set(md.id, md);
+    }
+  }
 
   // ── cards ──
   const cards = new Map<string, CardDef>();
@@ -220,40 +268,49 @@ export function loadContent(raw: RawContent): Content {
     }
     enemies.set(e.id, {
       id: e.id, name: String(e.name ?? e.id), phase: PHASES.includes(e.phase as ContentPhase) ? (e.phase as ContentPhase) : 'P2',
-      hp: e.hp, speed: e.speed, armor: e.armor, leak: e.leak, slowMultiplier: e.slowMultiplier,
+      hp: e.hp, speed: e.speed, armor: e.armor, leak: e.leak, slowMultiplier: e.slowMultiplier, boss: e.boss === true,
     });
   }
 
   // ── waves ──
-  const waves: WaveDef[] = [];
-  if (!Array.isArray(raw.waves)) err('waves: 배열 아님');
-  for (const [i, w] of (Array.isArray(raw.waves) ? raw.waves : []).entries()) {
-    if (!isObj(w) || !isInt(w.wave)) { err(`waves[${i}]: wave 번호 없음`); continue; }
-    const where = `waves ${w.wave}`;
-    if (w.wave !== i + 1) err(`${where}: 웨이브 번호는 1부터 연속이어야 함(위치 ${i + 1})`);
-    const groups: WaveGroup[] = [];
-    for (const g of Array.isArray(w.groups) ? w.groups : []) {
-      if (!Array.isArray(g) || typeof g[0] !== 'string' || !isInt(g[1]) || g[1] <= 0 || !isNum(g[2]) || g[2] < 0) { err(`${where}: 그룹 형식 [enemyId,count,interval] 오류`); continue; }
-      if (!enemies.has(g[0])) err(`${where}: 없는 적 ${g[0]} 참조`);
-      else if (!balance.scope.P0EnemyIds.includes(g[0])) err(`${where}: P0 범위 밖 적 ${g[0]}`);
-      groups.push({ enemyId: g[0], count: g[1], interval: g[2], intervalTicks: toTicks(g[2], `${where}: 그룹 간격`) });
+  /** 웨이브 목록 검증. numbered = waves.json처럼 wave 번호·supplyIncome이 있는 형식, 아니면 순서대로 번호·보급은 공식 값 */
+  const parseWaves = (list: unknown, label: string, allowed: readonly string[], numbered: boolean): WaveDef[] => {
+    const out: WaveDef[] = [];
+    if (!Array.isArray(list)) { err(`${label}: 배열 아님`); return out; }
+    for (const [i, w] of list.entries()) {
+      const n = numbered && isObj(w) && isInt(w.wave) ? w.wave : i + 1;
+      if (!isObj(w) || (numbered && !isInt(w.wave))) { err(`${label}[${i}]: wave 번호 없음`); continue; }
+      const where = `${label} ${n}`;
+      if (n !== i + 1) err(`${where}: 웨이브 번호는 1부터 연속이어야 함(위치 ${i + 1})`);
+      const groups: WaveGroup[] = [];
+      for (const g of Array.isArray(w.groups) ? w.groups : []) {
+        if (!Array.isArray(g) || typeof g[0] !== 'string' || !isInt(g[1]) || g[1] <= 0 || !isNum(g[2]) || g[2] < 0) { err(`${where}: 그룹 형식 [enemyId,count,interval] 오류`); continue; }
+        if (!enemies.has(g[0])) err(`${where}: 없는 적 ${g[0]} 참조`);
+        else if (!allowed.includes(g[0])) err(`${where}: 범위 밖 적 ${g[0]}`);
+        groups.push({ enemyId: g[0], count: g[1], interval: g[2], intervalTicks: toTicks(g[2], `${where}: 그룹 간격`) });
+      }
+      if (groups.length === 0) err(`${where}: 그룹 없음`);
+      const sum = groups.reduce((s, g) => s + g.count, 0);
+      if (isInt(w.count) && w.count !== sum) err(`${where}: count ${w.count} ≠ 그룹 합 ${sum}`);
+      let supply = supplyFormula ? supplyFormula(n) : 0;
+      if (numbered || w.supplyIncome !== undefined) {
+        if (!isInt(w.supplyIncome) || w.supplyIncome < 0) err(`${where}: supplyIncome`);
+        else if (supplyFormula && supplyFormula(n) !== w.supplyIncome) err(`${where}: supplyIncome ${w.supplyIncome} ≠ 공식 값 ${supplyFormula(n)} (R-03)`);
+        else supply = w.supplyIncome;
+      }
+      const groupGapSeconds = isNum(w.groupGapSeconds) ? w.groupGapSeconds : balance.combat.groupGapSeconds;
+      out.push({ wave: n, groups, supplyIncome: supply, groupGapSeconds, groupGapTicks: toTicks(groupGapSeconds, `${where}: groupGapSeconds`), count: sum });
     }
-    if (groups.length === 0) err(`${where}: 그룹 없음`);
-    const sum = groups.reduce((s, g) => s + g.count, 0);
-    if (isInt(w.count) && w.count !== sum) err(`${where}: count ${w.count} ≠ 그룹 합 ${sum}`);
-    if (!isInt(w.supplyIncome) || w.supplyIncome < 0) err(`${where}: supplyIncome`);
-    else if (supplyFormula && supplyFormula(w.wave) !== w.supplyIncome) err(`${where}: supplyIncome ${w.supplyIncome} ≠ 공식 값 ${supplyFormula(w.wave)} (R-03)`);
-    const groupGapSeconds = isNum(w.groupGapSeconds) ? w.groupGapSeconds : balance.combat.groupGapSeconds;
-    waves.push({
-      wave: w.wave, groups, supplyIncome: isInt(w.supplyIncome) ? w.supplyIncome : 0,
-      groupGapSeconds, groupGapTicks: toTicks(groupGapSeconds, `${where}: groupGapSeconds`), count: sum,
-    });
-  }
-  if (waves.length === 0) err('waves: 웨이브가 없음');
+    if (out.length === 0) err(`${label}: 웨이브가 없음`);
+    return out;
+  };
+  const waves = parseWaves(raw.waves, 'waves', balance.scope.P0EnemyIds, true);
 
   // ── scope 참조 ──
   for (const id of balance.scope.playtestCardIds) if (!cards.has(id)) err(`balance-config.scope.playtestCardIds: 없는 카드 ${id} 참조`);
-  const usableCardIds = new Set([...balance.scope.P0CardIds, ...balance.scope.playtestCardIds]);
+  const m1Cards = Array.isArray(get('scope.M1CardIds')) ? strArr('scope.M1CardIds') : [];
+  for (const id of m1Cards) if (!cards.has(id)) err(`balance-config.scope.M1CardIds: 없는 카드 ${id} 참조`);
+  const usableCardIds = new Set([...balance.scope.P0CardIds, ...balance.scope.playtestCardIds, ...m1Cards]);
   for (const id of balance.scope.P0CardIds) {
     const c = cards.get(id);
     if (!c) err(`balance-config.scope: 없는 카드 ${id} 참조`);
@@ -262,7 +319,7 @@ export function loadContent(raw: RawContent): Content {
   for (const id of balance.scope.P0EnemyIds) if (!enemies.has(id)) err(`balance-config.scope: 없는 적 ${id} 참조`);
 
   // ── starter decks ──
-  const starterDecks = new Map<string, { name: string; description: string; cards: DeckEntry[] }>();
+  const starterDecks = new Map<string, { name: string; description: string; cards: DeckEntry[]; deckRule: 'prototype' | 'story' }>();
   const parseDeck = (rawDeck: unknown, label: string): string | undefined => {
     const sd = isObj(rawDeck) ? rawDeck : (err(`${label}: 객체가 아님`), {} as Obj);
     const id = typeof sd.id === 'string' ? sd.id : (err(`${label}: id 없음`), undefined);
@@ -278,7 +335,8 @@ export function loadContent(raw: RawContent): Content {
     }
     if (id === undefined) return undefined;
     if (starterDecks.has(id)) err(`${label}: 덱 id ${id} 중복`);
-    starterDecks.set(id, { name: String(sd.name ?? id), description: typeof sd.description === 'string' ? sd.description : '', cards: cardsOut });
+    if (sd.deckRule !== undefined && sd.deckRule !== 'story' && sd.deckRule !== 'prototype') err(`${label}: deckRule은 story 또는 prototype`);
+    starterDecks.set(id, { name: String(sd.name ?? id), description: typeof sd.description === 'string' ? sd.description : '', cards: cardsOut, deckRule: sd.deckRule === 'story' ? 'story' : 'prototype' });
     return id;
   };
   const defaultDeckId = parseDeck(raw.starterDeck, 'starter-deck') ?? '';
@@ -286,16 +344,59 @@ export function loadContent(raw: RawContent): Content {
   const starterDeck = starterDecks.get(defaultDeckId)?.cards ?? [];
   const seenDeck = new Set([...starterDecks.values()].flatMap((d) => d.cards.map((e) => e.cardId)));
 
+  // ── stages ──
+  const stages = new Map<string, StageDef>();
+  const regions: RegionDef[] = [];
+  const stageEnemies = [...new Set([...balance.scope.P0EnemyIds, ...balance.scope.M1EnemyIds])];
+  const parseStage = (rs: unknown, label: string, regionId: string | null, idx: number): StageDef | null => {
+    if (!isObj(rs) || typeof rs.id !== 'string') { err(`${label}: id 없음`); return null; }
+    const where = `stages ${rs.id}`;
+    if (stages.has(rs.id)) { err(`${where}: 중복 id`); return null; }
+    const md = typeof rs.mapId === 'string' ? maps.get(rs.mapId) : undefined;
+    if (!md) { err(`${where}: 없는 맵 ${String(rs.mapId)}`); return null; }
+    const deckRule = rs.deckRule === 'prototype' ? 'prototype' : rs.deckRule === 'story' ? 'story' : (err(`${where}: deckRule`), 'story' as const);
+    const sw = rs.waves === 'default' ? waves : parseWaves(rs.waves, `${where} waves`, stageEnemies, false);
+    const rewardCards: DeckEntry[] = [];
+    const rr = isObj(rs.firstClearReward) ? rs.firstClearReward : {};
+    for (const e of Array.isArray(rr.cards) ? rr.cards : []) {
+      if (!isObj(e) || typeof e.cardId !== 'string' || !isInt(e.count) || e.count <= 0) { err(`${where}: 보상 카드 형식`); continue; }
+      if (!cards.has(e.cardId)) err(`${where}: 보상에 없는 카드 ${e.cardId}`);
+      rewardCards.push({ cardId: e.cardId, count: e.count });
+    }
+    const reward: StageDef['reward'] = { cards: rewardCards };
+    if (rr.deckSlots !== undefined) {
+      if (!isInt(rr.deckSlots) || rr.deckSlots <= 0) err(`${where}: deckSlots`);
+      else reward.deckSlots = rr.deckSlots;
+    }
+    const def: StageDef = { id: rs.id, name: typeof rs.name === 'string' ? rs.name : rs.id, regionId, order: idx, mapId: md.id, board: md.board, deckRule, waves: sw, reward, tutorial: rs.tutorial === true };
+    stages.set(def.id, def);
+    return def;
+  };
+  if (raw.stages !== undefined) {
+    const rst = isObj(raw.stages) ? raw.stages : (err('stages: 객체가 아님'), {} as Obj);
+    for (const [ri, rg] of (Array.isArray(rst.regions) ? rst.regions : []).entries()) {
+      if (!isObj(rg) || typeof rg.id !== 'string') { err(`stages.regions[${ri}]: id 없음`); continue; }
+      const ids: string[] = [];
+      for (const [si, rs] of (Array.isArray(rg.stages) ? rg.stages : []).entries()) {
+        const sd = parseStage(rs, `stages.regions[${ri}].stages[${si}]`, rg.id, si);
+        if (sd) ids.push(sd.id);
+      }
+      if (!ids.length) err(`stages ${rg.id}: 스테이지 없음`);
+      regions.push({ id: rg.id, name: typeof rg.name === 'string' ? rg.name : rg.id, stageIds: ids });
+    }
+    for (const [ti, rs] of (Array.isArray(rst.testStages) ? rst.testStages : []).entries()) parseStage(rs, `stages.testStages[${ti}]`, null, ti);
+  }
+
   // ── 미참조(정의만 있고 아무 데서도 쓰지 않음) → 경고 ──
-  const usedEnemies = new Set(waves.flatMap((w) => w.groups.map((g) => g.enemyId)));
+  const usedEnemies = new Set([...waves, ...[...stages.values()].flatMap((s) => s.waves)].flatMap((w) => w.groups.map((g) => g.enemyId)));
   for (const id of enemies.keys()) if (!usedEnemies.has(id)) warnings.push(`enemies ${id}: 어떤 웨이브에서도 쓰지 않음`);
   for (const [id, c] of cards) if (c.phase === 'P0' && !seenDeck.has(id)) warnings.push(`cards ${id}: P0 카드인데 시작 덱에 없음`);
 
   if (issues.length) throw new ContentError(issues);
-  const content: Content = { contentVersion, balance, board, encounterId, cards, enemies, waves, starterDeck, starterDecks, defaultDeckId, warnings, usableCardIds };
-  // 시작 덱은 출발 규칙(6장)을 통과해야 한다
+  const content: Content = { contentVersion, balance, board, encounterId, cards, enemies, waves, starterDeck, starterDecks, defaultDeckId, warnings, usableCardIds, maps, stages, regions };
+  // 시작 덱은 자기 규칙(prototype = 기획서 6장, story = M1 §2, 덱 칸 시작값)을 통과해야 한다
   for (const [id, d] of starterDecks) {
-    const r = checkDeck(content, d.cards);
+    const r = checkDeck(content, d.cards, { rule: d.deckRule });
     if (!r.canDepart) issues.push(`시작 덱 ${id}: ${r.issues.map((i) => i.message).join(', ')}`);
   }
   if (issues.length) throw new ContentError(issues);

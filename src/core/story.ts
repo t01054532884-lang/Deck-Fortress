@@ -1,0 +1,223 @@
+// M1 이야기 모드(1-C): 프로필 모델·검증·직렬화, 지역·스테이지 목록, 덱 편집, 스테이지 전투 시작.
+// 순수 TS. 저장소 읽기·쓰기는 플랫폼(2팀)이 하고, 여기서는 텍스트 ↔ 검증된 객체만 다룬다.
+import type { Cell, CollectionCard, DeckCardEntry, DeckCheckView, Game, ProfileData, RegionInfo, ResultSummary, StageCompletion, StageInfo, StoryService } from './api';
+import type { Content } from '../content/types';
+import { checkDeck } from '../content/deckRules';
+import { DeckFortressGame } from './game';
+import { contentForStage } from './stage';
+
+export const PROFILE_SCHEMA_VERSION = 1;
+export const TUTORIAL_DECK_ID = 'starter-tutorial';
+
+export type ProfileErrorCode = 'malformed' | 'schema_version' | 'checksum' | 'invalid';
+
+/** 프로필 손상·불일치. UI는 조용히 새 프로필로 덮지 말고 백업 복구를 제안한다. */
+export class ProfileError extends Error {
+  constructor(public readonly code: ProfileErrorCode, detail: string) {
+    super(`프로필 불러오기 실패(${code}): ${detail}`);
+    this.name = 'ProfileError';
+  }
+}
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+function fnv1a(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** 같은 카드 항목을 합치고 0장 항목을 뺀 정규형(카드 id 순서는 처음 나온 순) */
+export function normalizeDeck(cards: readonly DeckCardEntry[]): DeckCardEntry[] {
+  const m = new Map<string, number>();
+  for (const e of cards) m.set(e.cardId, (m.get(e.cardId) ?? 0) + e.count);
+  return [...m].filter(([, n]) => n > 0).map(([cardId, count]) => ({ cardId, count }));
+}
+
+export function createStoryService(content: Content): StoryService & {
+  validateProfile(p: ProfileData): string[];
+  stageUnlocked(p: ProfileData, stageId: string): boolean;
+} {
+  const story = content.balance.storyDeck;
+  const regionStages = content.regions.flatMap((r) => r.stageIds.map((id) => content.stages.get(id)!));
+
+  const stageUnlocked = (p: ProfileData, stageId: string): boolean => {
+    const st = content.stages.get(stageId);
+    if (!st || st.regionId === null) return false;
+    if (st.order === 0) return true;
+    const region = content.regions.find((r) => r.id === st.regionId)!;
+    const prev = region.stageIds[st.order - 1]!;
+    return (p.stages[prev]?.clears ?? 0) > 0;
+  };
+
+  const validateProfile = (p: ProfileData): string[] => {
+    const bad: string[] = [];
+    const isInt = (v: unknown, min = 0) => Number.isInteger(v) && (v as number) >= min;
+    if (typeof p !== 'object' || p === null) return ['객체가 아님'];
+    if (typeof p.collection !== 'object' || p.collection === null) bad.push('collection');
+    else for (const [id, n] of Object.entries(p.collection)) {
+      if (!content.cards.has(id)) bad.push(`collection: 없는 카드 ${id}`);
+      if (!isInt(n)) bad.push(`collection ${id}: 장수`);
+    }
+    if (!Array.isArray(p.decks) || p.decks.length !== story.savedDecks) bad.push(`decks: ${story.savedDecks}개여야 함`);
+    else p.decks.forEach((d, i) => {
+      if (typeof d?.name !== 'string' || !Array.isArray(d.cards)) { bad.push(`decks[${i}] 형식`); return; }
+      for (const e of d.cards) if (!content.cards.has(e?.cardId) || !isInt(e?.count, 1)) bad.push(`decks[${i}]: 카드 항목 ${JSON.stringify(e)}`);
+    });
+    if (!isInt(p.activeDeck) || p.activeDeck >= story.savedDecks) bad.push('activeDeck');
+    if (!isInt(p.deckSlots, 1)) bad.push('deckSlots');
+    if (typeof p.stages !== 'object' || p.stages === null) bad.push('stages');
+    else for (const [id, r] of Object.entries(p.stages)) {
+      if (!content.stages.has(id)) bad.push(`stages: 없는 스테이지 ${id}`);
+      if (!isInt(r?.clears) || !isInt(r?.bestStars) || r.bestStars > 3) bad.push(`stages ${id}: 기록 형식`);
+    }
+    if (typeof p.tutorialDone !== 'boolean') bad.push('tutorialDone');
+    return bad;
+  };
+
+  const checkProfileDeck = (p: ProfileData, cards: readonly DeckCardEntry[]): DeckCheckView => {
+    const r = checkDeck(content, normalizeDeck(cards), { rule: 'story', slots: p.deckSlots, owned: p.collection });
+    return { canStart: r.canDepart, total: r.summary.total, slots: p.deckSlots, issues: r.issues.map((i) => ({ ...i })) };
+  };
+
+  const withDeckIndex = (p: ProfileData, index: number): ProfileData => {
+    if (!Number.isInteger(index) || index < 0 || index >= p.decks.length) throw new Error(`없는 덱 번호 ${index}`);
+    return clone(p);
+  };
+
+  return {
+    stageUnlocked,
+    validateProfile,
+
+    newProfile(): ProfileData {
+      const tut = content.starterDecks.get(TUTORIAL_DECK_ID);
+      if (!tut) throw new Error('튜토리얼 덱 데이터 없음');
+      const decks = Array.from({ length: story.savedDecks }, (_, i) => ({ name: `덱 ${i + 1}`, cards: i === 0 ? clone(tut.cards) : [] }));
+      return {
+        schemaVersion: PROFILE_SCHEMA_VERSION,
+        collection: Object.fromEntries(tut.cards.map((e) => [e.cardId, e.count])),
+        decks, activeDeck: 0, deckSlots: story.slotsStart, stages: {}, tutorialDone: false,
+      };
+    },
+
+    serializeProfile(p: ProfileData): string {
+      const body = clone(p);
+      return JSON.stringify({ ...body, checksum: fnv1a(JSON.stringify(body)) });
+    },
+
+    parseProfile(raw: unknown): ProfileData {
+      let obj = raw;
+      if (typeof raw === 'string') {
+        try { obj = JSON.parse(raw); } catch { throw new ProfileError('malformed', 'JSON 파싱 실패'); }
+      }
+      if (typeof obj !== 'object' || obj === null) throw new ProfileError('malformed', '객체가 아님');
+      const { checksum, ...body } = obj as ProfileData & { checksum?: unknown };
+      if (body.schemaVersion !== PROFILE_SCHEMA_VERSION) throw new ProfileError('schema_version', `지원하지 않는 프로필 스키마 ${String(body.schemaVersion)}`);
+      if (checksum !== undefined && checksum !== fnv1a(JSON.stringify(body))) throw new ProfileError('checksum', '체크섬 불일치(파일 일부 손상)');
+      const p: ProfileData = {
+        schemaVersion: body.schemaVersion, collection: body.collection, decks: body.decks, activeDeck: body.activeDeck,
+        deckSlots: body.deckSlots, stages: body.stages, tutorialDone: body.tutorialDone,
+      };
+      const bad = validateProfile(p);
+      if (bad.length) throw new ProfileError('invalid', bad.join('; '));
+      return clone(p);
+    },
+
+    listRegions(p: ProfileData): RegionInfo[] {
+      const seen = new Set<string>();
+      return content.regions.map((r) => ({
+        id: r.id, name: r.name,
+        stages: r.stageIds.map((id): StageInfo => {
+          const st = content.stages.get(id)!;
+          const enemies = [...new Set(st.waves.flatMap((w) => w.groups.map((g) => g.enemyId)))];
+          const newEnemies = enemies.filter((e) => !seen.has(e));
+          for (const e of enemies) seen.add(e);
+          const rec = p.stages[id];
+          const info: StageInfo = {
+            id, name: st.name, regionId: r.id, order: st.order, waves: st.waves.length, enemies, newEnemies,
+            reward: { cards: st.reward.cards.map((e) => ({ cardId: e.cardId, name: content.cards.get(e.cardId)!.name, count: e.count })) },
+            unlocked: stageUnlocked(p, id), cleared: (rec?.clears ?? 0) > 0, bestStars: rec?.bestStars ?? 0, tutorial: st.tutorial,
+            boss: enemies.some((e) => content.enemies.get(e)?.boss === true),
+            board: { width: st.board.width, height: st.board.height, spawn: st.board.spawn, core: st.board.core, obstacles: st.board.obstacles.map((c) => [c[0], c[1]] as Cell) },
+            waveGroups: st.waves.map((w) => w.groups.map((g) => ({ enemyId: g.enemyId, count: g.count }))),
+          };
+          if (st.reward.deckSlots !== undefined) info.reward.deckSlots = st.reward.deckSlots;
+          return info;
+        }),
+      }));
+    },
+
+    listCollection(p: ProfileData): CollectionCard[] {
+      const tut = content.starterDecks.get(TUTORIAL_DECK_ID)?.cards ?? [];
+      const from = new Map<string, string | null>();
+      for (const e of tut) from.set(e.cardId, null);
+      for (const st of regionStages) for (const e of st.reward.cards) if (!from.has(e.cardId)) from.set(e.cardId, st.id);
+      for (const id of Object.keys(p.collection)) if (!from.has(id)) from.set(id, null);
+      return [...from].map(([cardId, rewardFrom]) => {
+        const c = content.cards.get(cardId)!;
+        return { cardId, name: c.name, cost: c.cost, kind: c.kind, rarity: c.rarity, effect: c.effect, owned: p.collection[cardId] ?? 0, rewardFrom: (p.collection[cardId] ?? 0) > 0 ? null : rewardFrom };
+      });
+    },
+
+    checkDeck: checkProfileDeck,
+
+    setDeck(p: ProfileData, index: number, cards: DeckCardEntry[]): ProfileData {
+      const q = withDeckIndex(p, index);
+      for (const e of cards) if (!content.cards.has(e.cardId)) throw new Error(`없는 카드 ${e.cardId}`);
+      q.decks[index]!.cards = normalizeDeck(cards);
+      return q;
+    },
+    renameDeck(p: ProfileData, index: number, name: string): ProfileData {
+      const q = withDeckIndex(p, index);
+      q.decks[index]!.name = name.trim().slice(0, 20) || `덱 ${index + 1}`;
+      return q;
+    },
+    setActiveDeck(p: ProfileData, index: number): ProfileData {
+      const q = withDeckIndex(p, index);
+      q.activeDeck = index;
+      return q;
+    },
+
+    completeStage(p: ProfileData, stageId: string, summary: ResultSummary): StageCompletion {
+      const st = content.stages.get(stageId);
+      if (!st || st.regionId === null) throw new Error(`없는 지역 스테이지 ${stageId}`);
+      if (summary.result === 'inProgress') throw new Error('전투가 끝나지 않았음');
+      const q = clone(p);
+      const won = summary.result === 'won';
+      const cfg = content.balance.stars;
+      const stars = won ? 1 + (summary.coreHp >= summary.coreMaxHp * cfg.hpRatioForTwo ? 1 : 0) + (summary.totalLeaks <= cfg.leaksForThree ? 1 : 0) : 0;
+      const before = q.stages[stageId] ?? { clears: 0, bestStars: 0 };
+      const firstClear = won && before.clears === 0;
+      const lockedBefore = new Set(content.regions.flatMap((r) => r.stageIds).filter((id) => !stageUnlocked(q, id)));
+      const slotsBefore = q.deckSlots;
+      const rewardCards: StageCompletion['rewardCards'] = [];
+      if (won) {
+        q.stages[stageId] = { clears: before.clears + 1, bestStars: Math.max(before.bestStars, stars) };
+        if (st.tutorial) q.tutorialDone = true;
+      }
+      if (firstClear) {
+        for (const e of st.reward.cards) {
+          q.collection[e.cardId] = (q.collection[e.cardId] ?? 0) + e.count;
+          rewardCards.push({ cardId: e.cardId, name: content.cards.get(e.cardId)!.name, count: e.count });
+        }
+        if (st.reward.deckSlots !== undefined) q.deckSlots = Math.max(q.deckSlots, st.reward.deckSlots);
+      }
+      const unlocked = [...lockedBefore].filter((id) => stageUnlocked(q, id));
+      return { profile: q, won, stars, bestStars: q.stages[stageId]?.bestStars ?? 0, firstClear, rewardCards, deckSlots: { before: slotsBefore, after: q.deckSlots }, unlocked };
+    },
+
+    newStageGame(seed: number, p: ProfileData, stageId: string): Game {
+      const st = content.stages.get(stageId);
+      if (!st || st.regionId === null) throw new Error(`없는 지역 스테이지 ${stageId}`);
+      if (!stageUnlocked(p, stageId)) throw new Error(`잠긴 스테이지 ${stageId}`);
+      const deck = p.decks[p.activeDeck]?.cards ?? [];
+      const chk = checkProfileDeck(p, deck);
+      if (!chk.canStart) throw new Error('출발할 수 없는 덱: ' + chk.issues.map((i) => i.message).join(', '));
+      // story 규칙은 위에서 검사했으므로 게임 생성 때 prototype 규칙 검사는 건너뛴다
+      return DeckFortressGame.create(contentForStage(content, stageId), seed, normalizeDeck(deck), { skipDeckRules: true, tutorial: st.tutorial && !p.tutorialDone }, `profile-deck-${p.activeDeck + 1}`);
+    },
+  };
+}
