@@ -376,6 +376,7 @@ export class BoardRenderer {
 
     // 효과
     for (const f of fx) {
+      if (f.t - now > 30) continue; // 일부러 늦게 시작하는 효과(지나친 덫 차례 번쩍)는 그때까지 안 그림
       const k = Math.min(1, Math.max(0, (now - f.t) / f.dur)); // 이번 프레임 시작보다 늦게 생긴 효과는 0부터(음수 반지름 → arc 예외 → 그리기 멈춤 방지)
       const a = 1 - k;
       c.globalAlpha = a;

@@ -833,7 +833,11 @@ export class GameApp {
         }
         case 'trapTriggered': {
           const c = this.towerCell(e.entityId);
-          if (c) this.fx.push({ kind: 'trap', a: c, t: now, dur: 180, color: 'rgba(255,220,150,0.55)' });
+          if (c && e.byLeap) {
+            // E07 균열 도약이 지나친 덫: 착지 틱에 길 순서(order)대로 하나씩 번쩍
+            const delay = ((e.order as number | undefined) ?? 0) * 120 / Math.max(1, this.speed);
+            this.fx.push({ kind: 'flash', a: c, t: now + delay, dur: 320, color: '#ffb347' });
+          } else if (c) this.fx.push({ kind: 'trap', a: c, t: now, dur: 180, color: 'rgba(255,220,150,0.55)' });
           break;
         }
         case 'enemyHit': {
