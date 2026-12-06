@@ -89,6 +89,13 @@ export class GameApp {
   /** 공성 망치 첫 경고 안내(판마다 한 번) */
   private bossTipShown = false;
   private oppTipShown = false;
+  /** 반대편 균열 소환 칸이 입구가 아닌 길 가운데 칸이면 그 칸(데이터 spawnAt midPath). 입구 칸이면 undefined → 입구 경고 */
+  private riftCellOf(e: DomainEvent): Cell | undefined {
+    const rc = e.cell as Cell | undefined;
+    if (!rc || !this.view) return undefined;
+    const sp = spawnsOf(this.view)[e.spawn as number];
+    return sp && sp[0] === rc[0] && sp[1] === rc[1] ? undefined : rc;
+  }
   private leapTipShown = false;
   private notice = '';
   private log: TelemetryRecorder | null = null;
@@ -846,7 +853,7 @@ export class GameApp {
           break;
         }
         case 'bossSummon': {
-          const rc = e.cell as Cell | undefined;
+          const rc = this.riftCellOf(e);
           if (rc) {
             // E07 반대편 균열(길 가운데 칸): 그 칸에 보라 고리
             this.fx.push({ kind: 'summon', a: [rc[0], rc[1]], t: now, dur: 700, color: '#b07bff' });
@@ -868,7 +875,7 @@ export class GameApp {
         }
         case 'bossSummonWarning': {
           const until = now + 2000 / Math.max(1, this.speed);
-          const rc = e.cell as Cell | undefined;
+          const rc = this.riftCellOf(e);
           if (rc) {
             // 반대편 균열이 길 가운데 칸에서 열림: 입구 대신 그 칸에 보라 테두리
             this.renderer.riftWarn.set(`${rc[0]},${rc[1]}`, { cell: rc, until });
