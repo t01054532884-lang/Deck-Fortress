@@ -84,6 +84,9 @@ export class BoardRenderer {
     return x >= 0 && y >= 0 && x < cols && y < rows ? [x, y] : null;
   }
 
+  /** 스테이지 장애물 칸(바위). GameView에 아직 없어 앱이 스테이지 콘텐츠에서 넣어 준다. */
+  obstacles: readonly Cell[] = [];
+
   /** 칸이 이 크기(CSS px)보다 작으면 고른 칸 주변을 확대해 보여 준다(기획서 13장 '선택 확대경'). */
   magnifyBelow = 46;
 
@@ -105,6 +108,15 @@ export class BoardRenderer {
     c.lineWidth = 1;
     for (let x = 0; x <= W; x++) { c.beginPath(); c.moveTo(x * s + 0.5, 0); c.lineTo(x * s + 0.5, H * s); c.stroke(); }
     for (let y = 0; y <= H; y++) { c.beginPath(); c.moveTo(0, y * s + 0.5); c.lineTo(W * s, y * s + 0.5); c.stroke(); }
+
+    // 장애물(바위): 지을 수 없고 적도 못 지나가는 칸
+    for (const [ox, oy] of this.obstacles) {
+      const x = ox * s, y = oy * s, m = Math.max(2, s * 0.08), rr = s * 0.22;
+      c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.roundRect(x + m + 2, y + m + 3, s - 2 * m, s - 2 * m, rr); c.fill();
+      c.fillStyle = '#5b616b'; c.beginPath(); c.roundRect(x + m, y + m, s - 2 * m, s - 2 * m, rr); c.fill();
+      c.fillStyle = '#737a85'; c.beginPath(); c.roundRect(x + m + s * 0.1, y + m + s * 0.08, s * 0.5, s * 0.3, rr * 0.7); c.fill();
+      c.strokeStyle = '#2f343b'; c.lineWidth = Math.max(1, s * 0.04); c.beginPath(); c.roundRect(x + m, y + m, s - 2 * m, s - 2 * m, rr); c.stroke();
+    }
 
     // 입구 / 기지
     if (art?.get('spawn_gate') && art.get('core_beacon')) {
