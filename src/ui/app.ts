@@ -5,6 +5,7 @@ import {
   type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
 import { PROFILE_KEY, type Platform } from '../platform';
+import { trimLogLines } from '../platform/logTrim';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -390,7 +391,8 @@ export class GameApp {
     this.pullLog();
     if (!this.logDirty) return;
     this.logDirty = false;
-    const lines = this.platform.kind === 'web' ? this.logLines.slice(-LOG_WEB_STORE_LINES) : this.logLines;
+    // 저장 키는 200KB 이하(오래된 판부터 지움, 관리자팀 12/7) — 내보내기는 메모리의 전체 줄 그대로
+    const lines = trimLogLines(this.platform.kind === 'web' ? this.logLines.slice(-LOG_WEB_STORE_LINES) : this.logLines);
     try { await this.platform.saveText(LOG_KEY, JSON.stringify(lines.join('\n'))); } catch { /* 로그 저장 실패는 게임 진행을 막지 않음 */ }
   }
   /** JSON Lines(한 줄 = 한 이벤트) 파일로 내보내기. */
@@ -886,7 +888,11 @@ export class GameApp {
         case 'defeat':
           void this.platform.store.clear(SAVE_KEY);
           void this.flushLog();
-          void this.endGame('패배', `웨이브 ${e.wave as number}에서 기지가 무너졌습니다. (처치 ${e.killed as number}, 누출 ${e.leaked as number})`);
+          { // killed·leaked는 이번 웨이브 값(코어 per-combat). 판 전체는 summary
+            const sm = this.game?.summary?.();
+            const all = sm ? ` · 전체 처치 ${sm.totalKills}, 누출 ${sm.totalLeaks}` : '';
+            void this.endGame('패배', `웨이브 ${e.wave as number}에서 기지가 무너졌습니다. (이번 웨이브 처치 ${e.killed as number}, 누출 ${e.leaked as number}${all})`);
+          }
           break;
         case 'encounterWon':
           void this.platform.store.clear(SAVE_KEY);
