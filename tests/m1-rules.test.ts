@@ -129,9 +129,10 @@ describe('1-G E05 보스 패턴', () => {
     const { s, cs } = arena([]);
     const boss = put(cs, 'E05', [5, 3], [6, 3]);
     boss.boss = { nextRamTick: 1e9, warnTick: 1e9, summoned: false, nextOppTick: 1e9, oppWarnTick: 1e9 };
-    boss.hp = 451;
+    const half = boss.maxHp / 2;
+    boss.hp = half + 1;
     step(s, cs);
-    boss.hp = 449; // 50% 아래
+    boss.hp = half - 1; // 50% 아래
     const ev: DomainEvent[] = [];
     ev.push(...step(s, cs));
     // 소환 예정: 보스 자리, 6틱(0.3초) 간격

@@ -3,9 +3,10 @@
 // 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ArtSet, CARD_ART, ENEMY_ART } from './art';
-import { cardInfo, dirStep, isDirectional } from './cardInfo';
+import { cardInfo, dirStep, enemyName, isDirectional } from './cardInfo';
 
-export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string }
+/** shield = 앞 방패에 막힌 타격(회색 숫자 text가 위로), warn = 공성 망치 경고, stun = 탑 멈춤 순간, summon = 그림자 부르기 */
+export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison' | 'shield' | 'stun' | 'summon'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string; text?: string }
 
 type Shape = 'square' | 'tri' | 'circle' | 'diamond' | 'hex' | 'hexs' | 'flat' | 'wall';
 /**
@@ -33,7 +34,15 @@ const POISON = '#7ddc4a';
 /** 1팀 api 선택 필드(병합 전후 모두 컴파일되게 교차 타입으로 읽는다) */
 type StructV = GameView['structures'][number] & { rotation?: number; passable?: boolean; buffs?: { name: string; stat: string; multiplier: number }[] };
 type EnemyV = GameView['enemies'][number] & { poisoned?: boolean };
-type PreviewV = PlacementPreview & { line?: Cell[]; buffTargets?: string[] };
+type PreviewV = PlacementPreview & { line?: Cell[]; buffTargets?: string[]; paths?: Cell[][] };
+/** M2 입구 2개(1팀 1-A2): 입구 2개 맵에서만 board.spawns·paths가 있다. 없으면 입구 1개 */
+type ViewSpawns = { board: { spawns?: Cell[] }; paths?: Cell[][] };
+/** 입구별 경로 색: 입구 1 노랑(기존), 입구 2 청록. 미리보기는 밝은 색 */
+export const SPAWN_COLORS = ['#f2c14e', '#5fd3c6'] as const;
+const SPAWN_PREVIEW = ['#ffe08a', '#b4f2ea'] as const;
+/** 입구 목록·입구별 경로(입구 1개 맵이면 [spawn]·[path]) */
+export function spawnsOf(v: GameView): Cell[] { return (v as unknown as ViewSpawns).board.spawns ?? [v.board.spawn]; }
+export function pathsOf(v: GameView): Cell[][] { return (v as unknown as ViewSpawns).paths ?? [v.path]; }
 /** 인접 효과 한 줄 문구: 피해 ×1.1 → "+10%", 간격 ×0.9 → "빠름 10%" */
 /** 코어 label이 없을 때(병합 전) 효과 이름 한국어 */
 export const BUFF_NAME: Record<string, string> = { power: '동력', reinforce: '보강', resonance: '공명', rapidLink: '연계' };
@@ -43,6 +52,8 @@ export const ENEMY_STYLE: Record<string, { color: string; r: number; glyph: stri
   E01: { color: '#c46bff', r: 0.26, glyph: '' },
   E02: { color: '#ff6b9a', r: 0.2, glyph: '≫' },
   E03: { color: '#a0a0a0', r: 0.34, glyph: '■' },
+  E04: { color: '#6f8fb0', r: 0.28, glyph: '' }, // 방패체: 앞 방패 반원은 따로 그린다
+  E05: { color: '#b0563a', r: 0.44, glyph: '◆' }, // 지역 1 보스
 };
 
 export class BoardRenderer {
@@ -84,9 +95,6 @@ export class BoardRenderer {
     return x >= 0 && y >= 0 && x < cols && y < rows ? [x, y] : null;
   }
 
-  /** 스테이지 장애물 칸(바위). GameView에 아직 없어 앱이 스테이지 콘텐츠에서 넣어 준다. */
-  obstacles: readonly Cell[] = [];
-
   /** 칸이 이 크기(CSS px)보다 작으면 고른 칸 주변을 확대해 보여 준다(기획서 13장 '선택 확대경'). */
   magnifyBelow = 46;
 
@@ -95,7 +103,7 @@ export class BoardRenderer {
     const s = this.cell;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    const { width: W, height: H, spawn, core } = v.board;
+    const { width: W, height: H, core } = v.board;
     const art = this.arts();
     const tiles = art?.tiles.filter((t) => t.complete && t.naturalWidth) ?? [];
     // 바닥: 그림 모드는 타일 a/b를 칸 좌표 해시로 섞음, 도형 모드는 체커
@@ -110,7 +118,7 @@ export class BoardRenderer {
     for (let y = 0; y <= H; y++) { c.beginPath(); c.moveTo(0, y * s + 0.5); c.lineTo(W * s, y * s + 0.5); c.stroke(); }
 
     // 장애물(바위): 지을 수 없고 적도 못 지나가는 칸
-    for (const [ox, oy] of this.obstacles) {
+    for (const [ox, oy] of v.board.obstacles ?? []) {
       const x = ox * s, y = oy * s, m = Math.max(2, s * 0.08), rr = s * 0.22;
       c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.roundRect(x + m + 2, y + m + 3, s - 2 * m, s - 2 * m, rr); c.fill();
       c.fillStyle = '#5b616b'; c.beginPath(); c.roundRect(x + m, y + m, s - 2 * m, s - 2 * m, rr); c.fill();
@@ -119,11 +127,14 @@ export class BoardRenderer {
     }
 
     // 입구 / 기지
+    const spawns = spawnsOf(v);
+    const multi = spawns.length > 1;
+    const paths = pathsOf(v);
     if (art?.get('spawn_gate') && art.get('core_beacon')) {
-      c.fillStyle = 'rgba(122,35,35,0.35)'; c.fillRect(spawn[0] * s, spawn[1] * s, s, s);
+      for (const sp of spawns) { c.fillStyle = 'rgba(122,35,35,0.35)'; c.fillRect(sp[0] * s, sp[1] * s, s, s); }
       c.fillStyle = coreSelected ? 'rgba(80,150,255,0.55)' : 'rgba(29,63,115,0.35)'; c.fillRect(core[0] * s, core[1] * s, s, s);
     } else {
-      this.label(spawn, '#7a2323', 'IN', '#ffb3b3');
+      spawns.forEach((sp, i) => this.label(sp, '#7a2323', multi ? `IN${i + 1}` : 'IN', '#ffb3b3'));
       this.label(core, coreSelected ? '#2b5ea8' : '#1d3f73', 'CORE', '#cfe3ff');
     }
 
@@ -134,7 +145,7 @@ export class BoardRenderer {
     const gv = ghost as PreviewV | null;
     // 관통탑 미리보기: 공격 4칸(경로 칸은 진하게)
     if (gv?.line?.length) {
-      const onPath = new Set(v.path.map((p) => `${p[0]},${p[1]}`));
+      const onPath = new Set(paths.flat().map((p) => `${p[0]},${p[1]}`));
       for (const q of gv.line) {
         c.fillStyle = onPath.has(`${q[0]},${q[1]}`) ? 'rgba(180,140,255,0.55)' : 'rgba(180,140,255,0.2)';
         c.fillRect(q[0] * s + 1, q[1] * s + 1, s - 2, s - 2);
@@ -142,15 +153,35 @@ export class BoardRenderer {
     }
 
     // 경로: 현재(금색 실선) + 미리보기(다르면 점선)
-    const previewPath = ghost && ghost.valid ? ghost.path : null;
-    const changed = previewPath && !samePath(previewPath, v.path);
-    this.path(v.path, changed ? 'rgba(242,193,78,0.35)' : '#f2c14e', false);
-    if (changed && previewPath) this.path(previewPath, '#ffe08a', true);
+    // 입구 2개: 입구별 색. 입구 2 경로는 입구 1 경로와 만나는 칸까지만 그리고 그 칸에 합류 표시
+    const prevPaths = ghost && ghost.valid ? (gv?.paths ?? [ghost.path]) : null;
+    const lines = paths.map((p, i) => {
+      const pv = prevPaths?.[i] ?? null;
+      return { cur: p, pv: pv && !samePath(pv, p) ? pv : null, i };
+    });
+    const clip = (p: Cell[], base: Cell[] | undefined): { p: Cell[]; join: Cell | null } => {
+      if (!base) return { p, join: null };
+      const on = new Set(base.map((q) => `${q[0]},${q[1]}`));
+      const k = p.findIndex((q) => on.has(`${q[0]},${q[1]}`));
+      return k < 0 ? { p, join: null } : { p: p.slice(0, k + 1), join: p[k]! };
+    };
+    const joins: Cell[] = [];
+    for (const { cur, pv, i } of [...lines].reverse()) { // 입구 1이 위에 오도록 입구 2부터
+      const col = SPAWN_COLORS[i] ?? SPAWN_COLORS[0];
+      const cc = i ? clip(cur, paths[0]) : { p: cur, join: null };
+      this.path(cc.p, pv ? col + '59' : col, false);
+      if (cc.join) joins.push(cc.join);
+      if (pv) {
+        const pc = i ? clip(pv, prevPaths?.[0] ?? paths[0]) : { p: pv, join: null };
+        this.path(pc.p, SPAWN_PREVIEW[i] ?? SPAWN_PREVIEW[0], true);
+      }
+    }
+    for (const j of joins) this.joinMark(j);
 
     // 건물(그림 모드: 아래 줄이 앞에 오도록 y 순서로, 입구·기지 포함)
     if (art?.get('core_beacon')) {
       // 그림이 없는 새 카드는 도형으로(방벽 계열은 방벽 블록 + 표시)
-      const items: { cell: Cell; name?: string; card?: string }[] = [{ cell: spawn, name: 'spawn_gate' }, { cell: core, name: 'core_beacon' }];
+      const items: { cell: Cell; name?: string; card?: string }[] = [...spawns.map((cell) => ({ cell, name: 'spawn_gate' })), { cell: core, name: 'core_beacon' }];
       for (const st of structs) {
         if (isTrap(st)) continue;
         for (const cell of st.cells) {
@@ -166,8 +197,9 @@ export class BoardRenderer {
         if (it.card && !it.name) this.shape(it.cell, sty?.color ?? '#888', sty?.shape ?? 'square', sty?.glyph ?? '?', 1, sty?.edge);
         else if (sty?.glyph && it.name?.startsWith('wall_block')) this.badge(it.cell, sty.glyph, sty.edge ?? '#fff');
       }
+      if (multi) spawns.forEach((sp, i) => this.spawnNo(sp, i));
       // 기지 체력(그림 위 글자)
-      const t = `${Math.ceil(v.coreHp)}/${v.coreMaxHp}`;
+      const t = `${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`;
       c.font = `bold ${Math.max(10, s * 0.26)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
       const tw = c.measureText(t).width + 8, tx = (core[0] + 0.5) * s, ty = (core[1] + 1) * s - Math.max(7, s * 0.16);
       c.fillStyle = 'rgba(10,14,22,0.75)'; c.fillRect(tx - tw / 2, ty - Math.max(7, s * 0.15), tw, Math.max(14, s * 0.3));
@@ -176,7 +208,7 @@ export class BoardRenderer {
       c.fillStyle = '#cfe3ff';
       c.font = `${Math.max(10, s * 0.24)}px system-ui`;
       c.textAlign = 'center';
-      c.fillText(`${Math.ceil(v.coreHp)}/${v.coreMaxHp}`, (core[0] + 0.5) * s, (core[1] + 0.9) * s);
+      c.fillText(`${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`, (core[0] + 0.5) * s, (core[1] + 0.9) * s);
       for (const st of structs) {
         if (isTrap(st)) continue;
         const style = STRUCT_STYLE[st.cardId] ?? { color: '#888', glyph: '?', shape: 'square' as const };
@@ -185,6 +217,11 @@ export class BoardRenderer {
     }
     // 관통탑 방향(두 모드 공통: 칸 가장자리 화살촉)
     for (const st of structs) if (st.rotation !== undefined && isDirectional(st.cardId)) this.dirArrow(st.cells[0]!, st.rotation, '#d9c4ff');
+    // 보스 공성 망치: 멈춘 탑은 회색 덮개 + "멈춤", 곧 맞을 탑은 빨간 점멸 테두리 + "!"
+    for (const st of structs) {
+      if (st.stunned) for (const cell of st.cells) this.stunnedCell(cell, now);
+      if (st.warned) this.warnCell(st.cells[0]!, now);
+    }
     // 준비 단계: 인접 효과 받는 탑에 작은 표시(효과 개수), 미리보기에서 효과가 바뀌는 탑은 청록 테두리 + 연결선
     if (v.phase === 'prep') {
       for (const st of structs) if (st.buffs?.length) this.buffDot(st.cells[0]!, st.buffs.length);
@@ -290,6 +327,8 @@ export class BoardRenderer {
         if (e.slowed) { c.strokeStyle = '#6fe3ff'; c.lineWidth = 3; c.stroke(); }
         if (st.glyph) { c.fillStyle = '#111'; c.font = `bold ${r}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(st.glyph, px, py); c.textBaseline = 'alphabetic'; }
       }
+      if (e.frontShield !== undefined && e.heading) this.frontShield(px, py, r, e.heading, now - (this.shieldHit.get(e.spawnId) ?? -1e9));
+      if (e.boss) { c.save(); c.strokeStyle = '#ffd25a'; c.lineWidth = 2; c.setLineDash([4, 3]); c.beginPath(); c.arc(px, py, r + s * 0.1, 0, Math.PI * 2); c.stroke(); c.restore(); continue; } // 보스 체력은 위 막대로
       const w = s * 0.6, hp = Math.max(0, e.hp / e.maxHp);
       if (hp >= 0.999) continue; // 다친 적만 체력바(밀집 시 가독성)
       c.fillStyle = '#000a'; c.fillRect(px - w / 2, top - 7, w, 4);
@@ -297,8 +336,9 @@ export class BoardRenderer {
       c.fillRect(px - w / 2, top - 7, w * hp, 4);
     }
     if (this.facing.size > seen.size) for (const id of this.facing.keys()) if (!seen.has(id)) this.facing.delete(id);
+    if (this.shieldHit.size > seen.size) for (const id of this.shieldHit.keys()) if (!seen.has(id)) this.shieldHit.delete(id);
     // 적이 경로를 덮어도 길이 보이도록 얇은 경로선을 적 위에 한 번 더(W8 가독성)
-    if (v.enemies.length) this.pathThin(v.path);
+    if (v.enemies.length) paths.forEach((p, i) => this.pathThin(i ? clip(p, paths[0]).p : p, i));
 
     // 효과
     for (const f of fx) {
@@ -326,10 +366,91 @@ export class BoardRenderer {
       } else if (f.kind === 'poison') { // 독 묻음: 초록 방울 퍼짐
         c.strokeStyle = f.color; c.lineWidth = 2;
         c.beginPath(); c.arc(ax, ay, s * (0.15 + 0.25 * k), 0, Math.PI * 2); c.stroke();
+      } else if (f.kind === 'shield' && f.text) { // 앞 방패에 막힌 피해: 회색 숫자가 위로
+        c.font = `bold ${Math.max(10, s * 0.26)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; c.strokeText(f.text, ax, ay - s * (0.35 + 0.35 * k));
+        c.fillStyle = f.color; c.fillText(f.text, ax, ay - s * (0.35 + 0.35 * k)); c.textBaseline = 'alphabetic';
+      } else if (f.kind === 'stun') { // 망치가 내려침: 회색 충격파
+        c.strokeStyle = f.color; c.lineWidth = 5;
+        c.beginPath(); c.arc(ax, ay, s * (0.3 + 0.7 * k), 0, Math.PI * 2); c.stroke();
+      } else if (f.kind === 'summon') { // 그림자 부르기: 보라 고리가 커짐
+        c.strokeStyle = f.color; c.lineWidth = 4;
+        c.beginPath(); c.arc(ax, ay, s * (0.4 + 1.4 * k), 0, Math.PI * 2); c.stroke();
       }
       c.globalAlpha = 1;
     }
-    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, v.board.spawn]);
+    const boss = v.enemies.find((e) => e.boss);
+    if (boss) this.bossBar(boss, W * s);
+    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns]);
+  }
+
+  /** 앞 방패에 막힌 타격 시각(spawnId → performance.now). 앱이 enemyHit.shielded 때 기록 → 반원이 잠깐 밝아짐 */
+  readonly shieldHit = new Map<number, number>();
+
+  /** 진행 방향 앞쪽 반원(방패). since = 마지막 막힘 뒤 지난 ms(짧으면 흰색으로 번쩍) */
+  private frontShield(px: number, py: number, r: number, h: [number, number], since: number): void {
+    const c = this.ctx, s = this.cell;
+    const ang = Math.atan2(h[1], h[0]);
+    const flash = since < 160;
+    const rr = r + s * 0.09;
+    c.save();
+    c.lineCap = 'round';
+    c.lineWidth = Math.max(3, s * 0.1);
+    c.strokeStyle = 'rgba(0,0,0,.55)';
+    c.beginPath(); c.arc(px, py, rr + 1, ang - Math.PI / 2, ang + Math.PI / 2); c.stroke();
+    c.lineWidth = Math.max(2, s * 0.07);
+    c.strokeStyle = flash ? '#ffffff' : '#9fd0ff';
+    c.beginPath(); c.arc(px, py, rr, ang - Math.PI / 2, ang + Math.PI / 2); c.stroke();
+    c.restore();
+  }
+
+  /** 멈춘 탑: 회색 덮개 + 멈춤 글자(색만으로 구분하지 않게) */
+  private stunnedCell(cell: Cell, now: number): void {
+    const c = this.ctx, s = this.cell;
+    c.save();
+    c.fillStyle = 'rgba(60,64,72,0.62)'; c.fillRect(cell[0] * s + 1, cell[1] * s + 1, s - 2, s - 2);
+    c.strokeStyle = '#9aa0aa'; c.lineWidth = 2; c.setLineDash([4, 3]); c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
+    c.setLineDash([]);
+    c.font = `bold ${Math.max(9, s * 0.24)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#e6e9ef'; c.fillText('멈춤', (cell[0] + 0.5) * s, (cell[1] + 0.5) * s);
+    // 머리 위 도는 별 두 개
+    for (let i = 0; i < 2; i++) {
+      const an = now / 260 + i * Math.PI;
+      c.fillStyle = '#ffd25a';
+      c.fillText('✦', (cell[0] + 0.5) * s + Math.cos(an) * s * 0.28, cell[1] * s + s * 0.12 + Math.sin(an) * s * 0.06);
+    }
+    c.restore();
+  }
+
+  /** 곧 공성 망치를 맞을 탑: 빨간 점멸 테두리 + 위쪽 "!" */
+  private warnCell(cell: Cell, now: number): void {
+    const c = this.ctx, s = this.cell;
+    const a = 0.45 + 0.55 * Math.abs(Math.sin(now / 90));
+    c.save();
+    c.strokeStyle = `rgba(255,70,70,${a})`; c.lineWidth = 4;
+    c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
+    const bx = (cell[0] + 0.5) * s, by = cell[1] * s - s * 0.05, br = Math.max(8, s * 0.2);
+    c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(bx, Math.max(br, by), br, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff'; c.font = `bold ${br * 1.4}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('!', bx, Math.max(br, by) + 1);
+    c.restore();
+  }
+
+  /** 보스 체력 막대(전장 위쪽 가운데). 50% 지점에 눈금(그림자 부르기) */
+  private bossBar(e: GameView['enemies'][number], width: number): void {
+    const c = this.ctx, s = this.cell;
+    const w = Math.min(width * 0.62, s * 9), h = Math.max(10, s * 0.22), x = (width - w) / 2, y = Math.max(16, s * 0.42);
+    const hp = Math.max(0, e.hp / e.maxHp);
+    c.save();
+    c.fillStyle = 'rgba(10,12,18,0.8)'; c.fillRect(x - 3, y - 3, w + 6, h + 6);
+    c.fillStyle = '#3a1d1d'; c.fillRect(x, y, w, h);
+    c.fillStyle = hp > 0.5 ? '#e0603a' : '#ff3b3b'; c.fillRect(x, y, w * hp, h);
+    c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + w * 0.5 + 0.5, y); c.lineTo(x + w * 0.5 + 0.5, y + h); c.stroke();
+    c.font = `bold ${Math.max(10, s * 0.24)}px system-ui`; c.textBaseline = 'bottom'; c.textAlign = 'left';
+    c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.8)';
+    const label = `${enemyName(e.enemyId)}  ${Math.ceil(e.hp)}/${e.maxHp}`;
+    c.strokeText(label, x, y - 4); c.fillStyle = '#ffd9c8'; c.fillText(label, x, y - 4);
+    c.restore();
   }
 
   /**
@@ -365,6 +486,23 @@ export class BoardRenderer {
     c.textBaseline = 'alphabetic';
   }
 
+
+  /** 입구 번호 배지(입구 2개 맵, 그림 모드): 문 왼쪽 위에 경로 색 동그라미 + 번호 */
+  private spawnNo(cell: Cell, i: number): void {
+    const c = this.ctx, s = this.cell, r = Math.max(8, s * 0.2);
+    const x = cell[0] * s + r + 1, y = cell[1] * s + r + 1;
+    c.fillStyle = SPAWN_COLORS[i] ?? SPAWN_COLORS[0]; c.strokeStyle = '#141820'; c.lineWidth = 2;
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#141820'; c.font = `bold ${r * 1.3}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(String(i + 1), x, y + 0.5); c.textBaseline = 'alphabetic';
+  }
+
+  /** 두 입구 길이 만나는 칸: 흰 고리 */
+  private joinMark(cell: Cell): void {
+    const c = this.ctx, s = this.cell;
+    c.save(); c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, s * 0.06); c.setLineDash([s * 0.12, s * 0.08]);
+    c.beginPath(); c.arc((cell[0] + 0.5) * s, (cell[1] + 0.5) * s, s * 0.32, 0, Math.PI * 2); c.stroke(); c.restore();
+  }
 
   private label(cell: Cell, bg: string, text: string, fg: string): void {
     const c = this.ctx, s = this.cell;
@@ -453,11 +591,11 @@ export class BoardRenderer {
     c.fillText(glyph, x, y + 0.5); c.textBaseline = 'alphabetic';
   }
 
-  private pathThin(p: Cell[]): void {
+  private pathThin(p: Cell[], spawnIdx = 0): void {
     if (p.length < 2) return;
     const c = this.ctx, s = this.cell;
     c.save();
-    c.strokeStyle = 'rgba(242,193,78,0.7)'; c.lineWidth = Math.max(1.5, s * 0.035); c.lineJoin = 'round'; c.setLineDash([s * 0.18, s * 0.14]);
+    c.strokeStyle = (SPAWN_COLORS[spawnIdx] ?? SPAWN_COLORS[0]) + 'b3'; c.lineWidth = Math.max(1.5, s * 0.035); c.lineJoin = 'round'; c.setLineDash([s * 0.18, s * 0.14]);
     c.beginPath();
     p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s)));
     c.stroke();

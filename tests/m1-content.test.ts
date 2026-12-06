@@ -18,8 +18,8 @@ describe('1-A 스테이지·맵', () => {
     const counts = content.regions[0]!.stageIds.map((id) => content.stages.get(id)!.waves.length);
     expect(counts).toEqual([4, 5, 5, 6, 6, 7, 7, 8, 8]);
     const s9 = content.stages.get('1-9')!;
-    // 마지막 웨이브: 보스 1마리가 먼저, 그 뒤 그림자(마릿수는 1-H 밸런스로 조정)
-    expect(s9.waves[7]!.groups.map((g) => g.enemyId)).toEqual(['E05', 'E01']);
+    // 마지막 웨이브: 보스 1마리가 먼저, 그 뒤 호위 중갑·그림자(마릿수는 밸런스로 조정 — m1-002 B+2c+28a)
+    expect(s9.waves[7]!.groups.map((g) => g.enemyId)).toEqual(['E05', 'E03', 'E01']);
     expect(s9.waves[7]!.groups[0]!.count).toBe(1);
     expect(s9.reward).toEqual({ cards: [{ cardId: 'R01', count: 1 }, { cardId: 'R03', count: 1 }], deckSlots: 12 });
     expect(content.stages.get('1-6')!.reward.cards).toEqual([{ cardId: 'N02', count: 1 }]);
