@@ -147,6 +147,31 @@
       "R03",
       "R04",
       "H02"
+    ],
+    "M1EnemyIds": [
+      "E01",
+      "E02",
+      "E03",
+      "E04",
+      "E05"
+    ],
+    "M1CardIds": [
+      "N02"
     ]
+  },
+  "storyDeck": {
+    "slotsStart": 10,
+    "maxCopies": 2,
+    "maxLegendary": 1,
+    "legendaryRarity": "전설",
+    "exactSize": true,
+    "minAttackCards": 4,
+    "minConstructionCards": 2,
+    "maxTactics": 4,
+    "savedDecks": 3
+  },
+  "stars": {
+    "hpRatioForTwo": 0.5,
+    "leaksForThree": 0
   }
 }

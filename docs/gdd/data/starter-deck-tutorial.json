@@ -1,0 +1,28 @@
+{
+  "id": "starter-tutorial",
+  "name": "튜토리얼 덱",
+  "description": "처음 받는 기본 5종 × 2장. 지역 1을 진행하며 보상 카드로 바꿔 끼운다.",
+  "deckRule": "story",
+  "cards": [
+    {
+      "cardId": "C01",
+      "count": 2
+    },
+    {
+      "cardId": "C02",
+      "count": 2
+    },
+    {
+      "cardId": "C03",
+      "count": 2
+    },
+    {
+      "cardId": "C04",
+      "count": 2
+    },
+    {
+      "cardId": "C06",
+      "count": 2
+    }
+  ]
+}

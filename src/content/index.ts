@@ -9,6 +9,9 @@ import starterTestMaze from '../../docs/gdd/data/starter-deck-test-maze.json';
 import starterTestSlow from '../../docs/gdd/data/starter-deck-test-slow.json';
 import starterTestLink from '../../docs/gdd/data/starter-deck-test-link.json';
 import map from '../../docs/gdd/data/map-prototype.json';
+import maps from '../../docs/gdd/data/maps.json';
+import stages from '../../docs/gdd/data/stages.json';
+import starterTutorial from '../../docs/gdd/data/starter-deck-tutorial.json';
 import { loadContent } from './load';
 import type { Content, RawContent } from './types';
 
@@ -18,7 +21,7 @@ export { checkDeck } from './deckRules';
 export { applyContentOverride, type ContentOverride } from './override';
 export type { DeckCheck, DeckIssue, DeckIssueCode, DeckSummary } from './deckRules';
 
-export const RAW_DEFAULT_CONTENT: RawContent = { cards, enemies, waves, balance, starterDeck, extraDecks: [starterDeckB, starterTestMaze, starterTestSlow, starterTestLink], map };
+export const RAW_DEFAULT_CONTENT: RawContent = { cards, enemies, waves, balance, starterDeck, extraDecks: [starterDeckB, starterTestMaze, starterTestSlow, starterTestLink, starterTutorial], map, maps, stages };
 
 let cached: Content | undefined;
 export function defaultContent(): Content {
