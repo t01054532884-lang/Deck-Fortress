@@ -1,12 +1,26 @@
-// M2 상점 코어(1-E1). 수치는 모두 economy.json(Content.economy.shop)에서 온다.
-// 확률 보기 화면은 이 계산값만 그린다(2팀 m2-화면-계획 §2.3·§2.8).
+// M2 상점 코어(1-E1·1-E3). 수치는 모두 economy.json(Content.economy.shop)에서 온다.
+// 확률 보기 화면은 packOdds 계산값만 그린다(2팀 m2-화면-계획 §2.3·§2.8).
 import type { Content, ShopConfig } from '../content/types';
-import type { PackOdds } from './api';
+import type { CardGrantOutcome, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
+import { rngFloat, rngInt, seedToState, type RngHolder } from './prng';
+
+export type ShopErrorCode = 'noShop' | 'noGold' | 'adLimit' | 'needToday' | 'notV2';
+/** 상점 동작 실패(골드 부족·광고 한도 등). 프로필은 바뀌지 않는다. */
+export class ShopError extends Error {
+  constructor(public readonly code: ShopErrorCode, detail = '') {
+    super(`상점: ${code}${detail ? ` (${detail})` : ''}`);
+    this.name = 'ShopError';
+  }
+}
+/** 2팀 계약 제안 이름(§2.8 PackError) */
+export { ShopError as PackError };
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 /** 상점 설정. 데이터에 없으면 오류(M1 데이터로 상점을 부르면 안 됨). */
 export function shopConfig(content: Content): ShopConfig {
   const s = content.economy?.shop;
-  if (!s) throw new Error('economy.json에 상점(pack) 설정이 없습니다');
+  if (!s) throw new ShopError('noShop', 'economy.json에 상점(pack) 설정이 없습니다');
   return s;
 }
 
@@ -40,4 +54,124 @@ export function packOdds(content: Content): PackOdds {
     }
   }
   return { slots, cards, pity: { hero: s.pack.pity.heroPacks, legend: s.pack.pity.legendPacks } };
+}
+
+/** 하루 횟수: 날짜(앱이 넘긴 'YYYY-MM-DD')가 바뀌면 0으로. p는 v2(직접 고침) */
+export function rollDaily(p: ProfileData, today: string): void {
+  if (p.daily!.date !== today) p.daily = { date: today, adGold: 0, adPack: 0, retryGold: 0, singles: [] };
+}
+
+/** 천장 등급: 마지막 = 전설, 그 앞 = 영웅(rarities 순서) */
+const pityRarities = (s: ShopConfig) => ({ legend: s.rarities[s.rarities.length - 1]!, hero: s.rarities[s.rarities.length - 2]! });
+
+/** 칸 확률표에서 등급 하나(% 누적). */
+function rollRarity(s: ShopConfig, table: Readonly<Record<string, number>>, h: RngHolder): string {
+  const x = rngFloat(h) * 100;
+  let acc = 0;
+  let last = '';
+  for (const r of s.rarities) {
+    const p = table[r];
+    if (p === undefined) continue;
+    acc += p;
+    last = r;
+    if (x < acc) return r;
+  }
+  return last; // 부동소수 합이 100에 살짝 못 미칠 때
+}
+
+/**
+ * 팩 3장의 등급·카드를 굴린다(프로필과 무관한 순수 계산, 10만 팩 비율 테스트용으로도 씀).
+ * pity = 지금까지 이어진 수(열기 전). 전설 천장(29개 뒤 30번째)이 영웅 천장보다 먼저.
+ * 천장 칸은 원래 굴린 등급이 모자랄 때만 바꾼다(전설이 나왔는데 영웅으로 낮추지 않음).
+ */
+export function rollPack(s: ShopConfig, h: RngHolder, pity: { hero: number; legend: number }): { cards: { cardId: string; rarity: string }[]; pityHit?: 'hero' | 'legend' } {
+  const { hero, legend } = pityRarities(s);
+  const rank = (r: string) => s.rarities.indexOf(r);
+  const legendDue = pity.legend >= s.pack.pity.legendPacks - 1;
+  const heroDue = pity.hero >= s.pack.pity.heroPacks - 1;
+  let pityHit: 'hero' | 'legend' | undefined;
+  const cards = s.pack.slots.map((table, i) => {
+    let r = rollRarity(s, table, h);
+    if (i === s.pack.slots.length - 1) {
+      if (legendDue && r !== legend) { r = legend; pityHit = 'legend'; }
+      else if (heroDue && rank(r) < rank(hero)) { r = hero; pityHit = 'hero'; }
+    }
+    const pool = s.pack.pool[r]!;
+    return { cardId: pool[rngInt(h, pool.length)]!, rarity: r };
+  });
+  return pityHit ? { cards, pityHit } : { cards };
+}
+
+/**
+ * 새 카드 1장 넣기(명세 §3, 팩·낱장·보상 공통). p는 v2(직접 고침).
+ * 가진 장수 < 덱 제한(전설 maxLegendary, 나머지 maxCopies) → +1 / 차 있고 강화 단계 < maxLevel → 강화 재료 +1 / 강화 끝 → 조각.
+ */
+export function grantCard(content: Content, p: ProfileData, cardId: string): { outcome: CardGrantOutcome; shards?: number } {
+  const s = shopConfig(content);
+  const card = content.cards.get(cardId);
+  if (!card) throw new Error(`없는 카드 ${cardId}`);
+  const story = content.balance.storyDeck;
+  const limit = card.rarity === story.legendaryRarity ? story.maxLegendary : story.maxCopies;
+  const owned = p.collection[cardId] ?? 0;
+  if (owned < limit) {
+    p.collection[cardId] = owned + 1;
+    return { outcome: owned === 0 ? 'new' : 'copy' };
+  }
+  const e = p.enhance![cardId] ?? { level: 0, material: 0 };
+  if (e.level < s.enhance.maxLevel) {
+    p.enhance![cardId] = { level: e.level, material: e.material + 1 };
+    return { outcome: 'material' };
+  }
+  const n = s.shards.fromDuplicate[shopRarity(content, cardId)!]!;
+  p.shards = (p.shards ?? 0) + n;
+  return { outcome: 'shards', shards: n };
+}
+
+/** 첫 팩 난수 시작값: 식별키·날짜·진행 기록에서(코어는 시계를 안 본다). 모든 사람이 같은 순서로 뽑지 않게. */
+function firstPackSeed(p: ProfileData, today: string | undefined): number {
+  const text = JSON.stringify([p.ownerKey ?? 'local', today ?? '', p.collection, p.stages, p.wallet?.gold]);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return seedToState(h >>> 0) || 1;
+}
+
+/**
+ * 팩 열기(명세 §2.5): 값 치르기 → 3장 계산 → 카드·천장·난수·pending을 프로필에 넣고 돌려준다.
+ * 앱은 돌려받은 profile을 연출 전에 바로 저장한다. 같은 프로필로 다시 부르면 같은 결과(다시 불러와 다시 뽑기 막기).
+ */
+export function openPack(content: Content, p: ProfileData, source: PackSource, today?: string): PackOpenResult {
+  const s = shopConfig(content);
+  if (!p.pack || !p.wallet || !p.daily || !p.enhance) throw new ShopError('notV2', '프로필 v2가 아님');
+  const q = clone(p);
+  const pack = q.pack!;
+  if (source === 'gold') {
+    if (q.wallet!.gold < s.pack.price) throw new ShopError('noGold', `골드 ${q.wallet!.gold} < ${s.pack.price}`);
+    q.wallet!.gold -= s.pack.price;
+  } else {
+    if (!today) throw new ShopError('needToday', '광고 팩은 오늘 날짜가 필요');
+    rollDaily(q, today);
+    if (q.daily!.adPack >= s.pack.adPackDailyLimit) throw new ShopError('adLimit', `오늘 ${q.daily!.adPack}/${s.pack.adPackDailyLimit}`);
+    q.daily!.adPack++;
+  }
+  if (pack.opened === 0 && pack.rng === 0) pack.rng = firstPackSeed(q, today);
+  const h: RngHolder = { rng: pack.rng };
+  const rolled = rollPack(s, h, { hero: pack.pityHero, legend: pack.pityLegend });
+  const { hero, legend } = pityRarities(s);
+  const rank = (r: string) => s.rarities.indexOf(r);
+  pack.pityLegend = rolled.cards.some((c) => c.rarity === legend) ? 0 : pack.pityLegend + 1;
+  pack.pityHero = rolled.cards.some((c) => rank(c.rarity) >= rank(hero)) ? 0 : pack.pityHero + 1;
+  pack.opened++;
+  pack.rng = h.rng;
+  const cards: PackCardResult[] = rolled.cards.map((c) => ({ cardId: c.cardId, rarity: c.rarity, ...grantCard(content, q, c.cardId) }));
+  pack.pending = rolled.pityHit ? { source, cards, pityHit: rolled.pityHit } : { source, cards };
+  const out: PackOpenResult = { profile: q, cards };
+  if (rolled.pityHit) out.pityHit = rolled.pityHit;
+  return out;
+}
+
+/** 연출을 다 봤음 → pending 지움 */
+export function ackPack(p: ProfileData): ProfileData {
+  const q = clone(p);
+  if (q.pack) delete q.pack.pending;
+  return q;
 }

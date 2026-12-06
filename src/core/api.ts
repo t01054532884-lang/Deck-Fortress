@@ -214,7 +214,7 @@ export interface ProfileData {
   /** 강화(1-E6에서 사용) */
   enhance?: Record<string, { level: number; material: number }>;
   /** 골드 팩 기록·천장·뽑기 난수 상태(1-E3에서 사용) */
-  pack?: { opened: number; pityHero: number; pityLegend: number; rng: number };
+  pack?: { opened: number; pityHero: number; pityLegend: number; rng: number; pending?: PackPending };
   /** 하루 횟수(date = 앱이 넘긴 'YYYY-MM-DD', 바뀌면 0으로) */
   daily?: { date: string; adGold: number; adPack: number; retryGold: number; singles: { cardId: string; bought: boolean }[] };
   /** 별 골드를 받은 스테이지(★2·★3 각 1번) */
@@ -301,6 +301,14 @@ export interface StoryService {
   choosePick?(p: ProfileData, stageId: string, cardIds: string[]): ProfileData;
   /** M2 팩 확률표(economy.json에서 계산). 상점 데이터가 없으면 없음 */
   packOdds?(): PackOdds;
+  /**
+   * M2 1-E3 팩 열기(명세 §2.5): 골드(또는 광고 한도)를 쓰고 3장을 계산해 프로필에 바로 넣는다.
+   * 돌려준 profile을 **연출 전에 바로 저장**하고, 연출이 끝나면 ackPack. source 'ad'는 today 필요(하루 한도).
+   * 실패: ShopError(code 'noGold' | 'adLimit' | 'needToday' | 'noShop')
+   */
+  openPack?(p: ProfileData, source: PackSource, today?: string): PackOpenResult;
+  /** 연출을 다 봤음: pack.pending을 지운 새 프로필 */
+  ackPack?(p: ProfileData): ProfileData;
 }
 
 export interface StageCompletion {
@@ -330,4 +338,25 @@ export interface PackOdds {
   cards: { cardId: string; name: string; rarity: string; pSlot12: number; pSlot3: number }[];
   /** 천장: 영웅 n팩째·전설 m팩째 */
   pity: { hero: number; legend: number };
+}
+
+export type PackSource = 'gold' | 'ad';
+/** 새 카드가 들어간 결과(명세 §3): 처음 가짐 / +1장 / 강화 재료 / 조각 */
+export type CardGrantOutcome = 'new' | 'copy' | 'material' | 'shards';
+export interface PackCardResult {
+  cardId: string;
+  /** 상점 등급(일반·희귀·영웅·전설) */
+  rarity: string;
+  outcome: CardGrantOutcome;
+  /** outcome이 shards일 때 받은 조각 */
+  shards?: number;
+}
+/** 열었지만 연출을 아직 안 본 팩(앱을 다시 켜면 한 번 보여 줌) */
+export interface PackPending { source: PackSource; cards: PackCardResult[]; pityHit?: 'hero' | 'legend' }
+export interface PackOpenResult {
+  /** 골드·카드·천장·난수·pending이 이미 바뀐 프로필 — 받는 즉시 저장 */
+  profile: ProfileData;
+  cards: PackCardResult[];
+  /** 천장 때문에 3번째 칸이 바뀐 경우 */
+  pityHit?: 'hero' | 'legend';
 }
