@@ -117,7 +117,7 @@ export interface EnemyDef {
       spawnAt: 'entrance' | 'midPath'; minDistToCore: number;
     };
     /** E07 균열 도약: HP가 처음 hpThresholds[i] 아래로 갈 때 각 1번, windupTicks 멈춘 뒤 길을 따라 cells칸 앞으로(기지 거리 minDistToCore 이상) */
-    riftLeap?: { hpThresholds: number[]; cells: number; windupTicks: number; minDistToCore: number };
+    riftLeap?: { hpThresholds: number[]; cells: number; windupTicks: number; minDistToCore: number; triggerSkippedTraps: boolean };
   };
   /** E06 분열: 죽으면(누출 제외) 그 자리에서 count마리를 interval 간격으로 */
   onDeathSpawn?: { enemyId: string; count: number; intervalTicks: number };

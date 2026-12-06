@@ -1,7 +1,7 @@
 // M2 상점 코어(1-E1·1-E3). 수치는 모두 economy.json(Content.economy.shop)에서 온다.
 // 확률 보기 화면은 packOdds 계산값만 그린다(2팀 m2-화면-계획 §2.3·§2.8).
 import type { Content, ShopConfig } from '../content/types';
-import type { BuySingleResult, CardGrantOutcome, CraftResult, DailySingle, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
+import type { BuySingleResult, CardGrantOutcome, CraftCheck, CraftResult, DailySingle, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
 import { rngFloat, rngInt, seedToState, type RngHolder } from './prng';
 
 export type ShopErrorCode = 'noShop' | 'noGold' | 'adLimit' | 'needToday' | 'notV2' | 'noShards' | 'notInPool' | 'cardMaxed' | 'alreadyBought' | 'badSlot';
@@ -188,16 +188,25 @@ export function craftCost(content: Content, cardId: string): number | null {
  * 카드 만들기(명세 §4.2): 조각을 제작값만큼 쓰고 §3 흐름으로 넣는다(가진 장수 < 제한 → +1, 차 있으면 강화 재료).
  * 강화 3단계 + 덱 제한까지 가진 카드는 조각으로 돌아오기만 하므로 거부(cardMaxed).
  */
-export function craftCard(content: Content, p: ProfileData, cardId: string): CraftResult {
+/** 카드 만들기 가능 여부(버튼 표시용). 순서: 풀 밖 → 강화 끝 → 조각 부족 */
+export function craftCheck(content: Content, p: ProfileData, cardId: string): CraftCheck {
   const s = shopConfig(content);
-  if (!p.enhance || p.shards === undefined) throw new ShopError('notV2', '프로필 v2가 아님');
   const cost = craftCost(content, cardId);
-  if (cost === null) throw new ShopError('notInPool', cardId);
+  if (cost === null) return { cost, ok: false, reason: 'notInPool' };
   const card = content.cards.get(cardId)!;
   const story = content.balance.storyDeck;
   const limit = card.rarity === story.legendaryRarity ? story.maxLegendary : story.maxCopies;
-  if ((p.collection[cardId] ?? 0) >= limit && (p.enhance[cardId]?.level ?? 0) >= s.enhance.maxLevel) throw new ShopError('cardMaxed', cardId);
-  if (p.shards < cost) throw new ShopError('noShards', `조각 ${p.shards} < ${cost}`);
+  if ((p.collection[cardId] ?? 0) >= limit && (p.enhance?.[cardId]?.level ?? 0) >= s.enhance.maxLevel) return { cost, ok: false, reason: 'cardMaxed' };
+  if ((p.shards ?? 0) < cost) return { cost, ok: false, reason: 'noShards' };
+  return { cost, ok: true };
+}
+
+export function craftCard(content: Content, p: ProfileData, cardId: string): CraftResult {
+  const s = shopConfig(content);
+  if (!p.enhance || p.shards === undefined) throw new ShopError('notV2', '프로필 v2가 아님');
+  const chk = craftCheck(content, p, cardId);
+  if (!chk.ok) throw new ShopError(chk.reason!, `${cardId} 조각 ${p.shards}/${chk.cost ?? '-'}`);
+  const cost = chk.cost!;
   const q = clone(p);
   q.shards! -= cost;
   const g = grantCard(content, q, cardId);

@@ -35,7 +35,7 @@ describe.skipIf(!RUN)('M1 스테이지 밸런스', () => {
       const r = runExperiment({ label: key, stage, deckCards: DECKS[key], seeds: SEEDS, bots: ['maze'], towersFirstUntilWave: OPENING, ...(Object.keys(STAGE_WAVES).length || EXTRA ? { override: { ...(EXTRA ?? {}), stageWaves: STAGE_WAVES } } : {}) });
       fs.writeFileSync(`${out}/${key}-${OPENING ? 'tower' : 'wall'}${TAG}.json`, JSON.stringify(r));
       const c = r.combos[0]!;
-      console.log(key + TAG, (c.winRate * 100).toFixed(1) + '%', 'HP' + (c.wonHpAvg ?? 0).toFixed(1), 'leaks[' + c.leaksPerWave.map((x) => x.toFixed(1)) + ']', 'loss[' + c.lossesPerWave + ']');
+      console.log(key + TAG, (c.winRate * 100).toFixed(1) + '%', 'HP' + (c.wonHpAvg ?? 0).toFixed(1), 'leaks[' + c.leaksPerWave.map((x) => x.toFixed(1)) + ']', 'loss[' + c.lossesPerWave + ']', ...(c.lastWaveDmgAvg !== null ? ['lastDmg' + c.lastWaveDmgAvg.toFixed(2) + '/' + c.lastWaveRuns] : []), ...(c.bossNear3 !== null ? ['near3 ' + (c.bossNear3 * 100).toFixed(1) + '%/' + c.bossRuns] : []));
       expect(c.runs).toBe(SEEDS);
     }
   }, 6 * 60 * 60 * 1000);
