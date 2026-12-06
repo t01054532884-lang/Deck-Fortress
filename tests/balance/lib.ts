@@ -1,6 +1,7 @@
 // 밸런스 실험 공용: 봇으로 여러 판을 돌려 지표를 모으고, 밸런스 조정안 001의 확인 기준으로 판정한다.
 import { applyContentOverride, defaultContent, loadContent, RAW_DEFAULT_CONTENT, type Content, type ContentOverride, type DeckEntry } from '../../src/content';
 import { createGameFactory } from '../../src/core/game';
+import { contentForStage } from '../../src/core/stage';
 import { instrumentGame, TelemetryRecorder, type TelemetryRecord } from '../../src/core/telemetry';
 import { botPrep, BOT_KINDS, type BotKind } from '../../src/sim/bots';
 
@@ -17,6 +18,10 @@ export interface ExperimentConfig {
   towersFirstUntilWave?: number;
   bots?: BotKind[];
   decks?: string[];
+  /** M1: 이 스테이지(맵·웨이브)에서 잰다 */
+  stage?: string;
+  /** M1: 시작 덱 대신 이 카드 목록(덱 id 자리에는 stage id) */
+  deckCards?: DeckEntry[];
 }
 
 export interface TowerMetric { towerWaves: number; dmgPerTowerWave: number; perSupply: number; share: number; overkillRatio: number; areaMax: number }
@@ -47,9 +52,9 @@ function transformDeck(deck: readonly DeckEntry[], cfg: ExperimentConfig): DeckE
 }
 
 function playRun(content: Content, cfg: ExperimentConfig, bot: BotKind, deckId: string, seed: number) {
-  const factory = createGameFactory(content, { skipDeckRules: !!(cfg.replace || cfg.exclude) });
+  const factory = createGameFactory(content, { skipDeckRules: !!(cfg.replace || cfg.exclude || cfg.deckCards) });
   const log = new TelemetryRecorder(content, { runId: `${bot}-${deckId}-${seed}`, build: 'balance-sim', platform: 'headless', now: () => '' });
-  const deck = transformDeck(content.starterDecks.get(deckId)!.cards, cfg);
+  const deck = transformDeck(cfg.deckCards ?? content.starterDecks.get(deckId)!.cards, cfg);
   const g = instrumentGame(factory.newGameWithDeck(seed, deck), log, { seed, deckId });
   let maxAlive = 0;
   for (let w = 0; w < 20 && g.view().phase === 'prep'; w++) {
@@ -67,13 +72,14 @@ function playRun(content: Content, cfg: ExperimentConfig, bot: BotKind, deckId: 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
 export function runExperiment(cfg: ExperimentConfig): ExperimentResult {
-  const content = buildContent(cfg.override);
+  const base = buildContent(cfg.override);
+  const content = cfg.stage ? contentForStage(base, cfg.stage) : base;
   const seeds = cfg.seeds ?? 50;
   const t0 = performance.now();
   const combos: ComboMetrics[] = [];
   const waves = content.waves.length;
   for (const bot of cfg.bots ?? BOT_KINDS) {
-    for (const deckId of cfg.decks ?? [...content.starterDecks.keys()]) {
+    for (const deckId of cfg.deckCards ? [cfg.stage ?? 'custom'] : cfg.decks ?? [...content.starterDecks.keys()]) {
       const runs: { records: TelemetryRecord[]; maxAlive: number }[] = [];
       for (let seed = 1; seed <= seeds; seed++) runs.push(playRun(content, cfg, bot, deckId, seed));
       const rs = runs.map((r) => r.records);

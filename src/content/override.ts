@@ -13,6 +13,8 @@ export interface ContentOverride {
   balance?: Record<string, unknown>;
   /** M-1: fromWave 이후 각 그룹 마릿수 × k (내림, 최소 1). 그룹 안 간격은 그대로. */
   waveCountMultiplier?: { k: number; fromWave: number; toWave?: number };
+  /** 지역 스테이지 웨이브 교체(키 = 스테이지 id, 값 = stages.json과 같은 waves 배열) */
+  stageWaves?: Record<string, unknown[]>;
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -58,5 +60,10 @@ export function applyContentOverride(raw: RawContent, o: ContentOverride): RawCo
     }
   }
   if (o.balance) deepMerge(out.balance as Obj, o.balance);
+  for (const [id, w] of Object.entries(o.stageWaves ?? {})) {
+    const st = ((out.stages as { regions?: { stages: Obj[] }[] } | undefined)?.regions ?? []).flatMap((r) => r.stages).find((s) => s.id === id);
+    if (!st) throw new Error(`override: 없는 스테이지 ${id}`);
+    st.waves = clone(w);
+  }
   return out;
 }

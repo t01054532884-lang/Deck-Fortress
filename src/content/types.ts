@@ -79,6 +79,13 @@ export interface EnemyDef {
   slowMultiplier: number;
   /** 보스(보스 HP 막대·패턴 대상) */
   boss: boolean;
+  /** E04 앞 방패: 진행 방향 앞쪽 탑에게 받는 피해 × damageMultiplier */
+  frontShield?: { damageMultiplier: number };
+  /** E05 보스 패턴(틱 정수) */
+  bossPatterns?: {
+    siegeRam?: { firstDelayTicks: number; intervalTicks: number; warnTicks: number; radius: number; stunTicks: number };
+    summon?: { belowHpRatio: number; enemyId: string; count: number; intervalTicks: number };
+  };
 }
 
 export interface WaveGroup {

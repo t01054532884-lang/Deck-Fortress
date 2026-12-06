@@ -41,7 +41,10 @@
     "armor": 1,
     "leak": 2,
     "slowMultiplier": 1,
-    "role": "앞 방패: 진행 방향 앞쪽 탑에게 받는 피해 ×0.5. 지역 1-5 첫 등장"
+    "role": "앞 방패: 진행 방향 앞쪽 탑에게 받는 피해 ×0.5. 지역 1-5 첫 등장",
+    "frontShield": {
+      "damageMultiplier": 0.5
+    }
   },
   {
     "id": "E05",
@@ -53,6 +56,21 @@
     "leak": 20,
     "slowMultiplier": 0.5,
     "role": "지역 1 보스. 공성 망치(탑 멈춤)·그림자 부르기",
-    "boss": true
+    "boss": true,
+    "bossPatterns": {
+      "siegeRam": {
+        "firstDelaySeconds": 4,
+        "intervalSeconds": 8,
+        "warnSeconds": 0.8,
+        "radius": 2,
+        "stunSeconds": 3
+      },
+      "summon": {
+        "belowHpRatio": 0.5,
+        "enemyId": "E01",
+        "count": 6,
+        "intervalSeconds": 0.3
+      }
+    }
   }
 ]

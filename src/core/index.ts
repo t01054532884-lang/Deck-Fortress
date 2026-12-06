@@ -16,7 +16,7 @@ export { summarize } from './summary';
 export { TelemetryRecorder, instrumentGame, TELEMETRY_SCHEMA_VERSION, type TelemetryContext, type InstrumentedGame, type TelemetryRecord } from './telemetry';
 export { defaultContent, checkDeck } from '../content';
 
-export { createStoryService, ProfileError, PROFILE_SCHEMA_VERSION, normalizeDeck, type ProfileErrorCode } from './story';
+export { createStoryService, ProfileError, PROFILE_SCHEMA_VERSION, normalizeDeck, type ProfileErrorCode, type DeckFortressStoryService } from './story';
 export { contentForStage } from './stage';
 import { createStoryService } from './story';
 

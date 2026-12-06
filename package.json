@@ -19,6 +19,7 @@
     "sim:balance": "node scripts/sim-balance.mjs",
     "art": "node scripts/art-process.mjs",
     "art:icon": "node scripts/art-process.mjs && node scripts/icon-preview.cjs",
+    "sim:m1": "vitest run tests/balance/m1.sim.test.ts --mode m1 --reporter=verbose",
     "build:ios": "npm run build && cap sync ios"
   },
   "devDependencies": {
