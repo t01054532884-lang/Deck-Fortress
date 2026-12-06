@@ -23,7 +23,7 @@ const TEXT_ONLY_DEFAULTS = { repairHeal: 4, redrawDraw: 2, mortarImpactDelay: 0.
 
 const KIND_BY_TYPE: Record<string, CardKind> = { 건설: 'construction', 타워: 'tower', 전술: 'tactic', 지원: 'support', 덫: 'trap' };
 const PHASES: ContentPhase[] = ['P0', 'P1', 'P2', 'M1', 'M2'];
-const DAMAGE_TYPES: DamageType[] = ['physical', 'fire', 'cold', 'poison'];
+const DAMAGE_TYPES: DamageType[] = ['physical', 'fire', 'cold', 'poison', 'lightning', 'burn'];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -73,6 +73,7 @@ export function loadContent(raw: RawContent): Content {
       playtestCardIds: Array.isArray(get('scope.playtestCardIds')) ? strArr('scope.playtestCardIds') : [],
       M1EnemyIds: Array.isArray(get('scope.M1EnemyIds')) ? strArr('scope.M1EnemyIds') : [],
       M2EnemyIds: Array.isArray(get('scope.M2EnemyIds')) ? strArr('scope.M2EnemyIds') : [],
+      M2CardIds: Array.isArray(get('scope.M2CardIds')) ? strArr('scope.M2CardIds') : [],
     },
     storyDeck: {
       slotsStart: num('storyDeck.slotsStart', true), maxCopies: num('storyDeck.maxCopies', true), maxLegendary: num('storyDeck.maxLegendary', true),
@@ -81,6 +82,7 @@ export function loadContent(raw: RawContent): Content {
       maxTactics: num('storyDeck.maxTactics', true), savedDecks: num('storyDeck.savedDecks', true),
     },
     stars: { hpRatioForTwo: num('stars.hpRatioForTwo'), leaksForThree: num('stars.leaksForThree', true) },
+    buffCaps: { damageMultiplierMax: num('buffCaps.damageMultiplierMax'), intervalMultiplierMin: num('buffCaps.intervalMultiplierMin'), rangeAddMax: num('buffCaps.rangeAddMax') },
   };
   if (balance.core.startHp > balance.core.maxHp) err('balance-config: core.startHp > maxHp');
   if (balance.combat.tickHz <= 0) err('balance-config: combat.tickHz ≤ 0');
@@ -181,12 +183,20 @@ export function loadContent(raw: RawContent): Content {
     const def: CardDef = {
       id: c.id, name: String(c.name ?? c.id), kind: kind ?? 'tactic', cost: isInt(c.cost) ? c.cost : 0, phase, footprint,
       rotatable: tags.includes('rotate'), directional: tags.includes('direction'), tags,
-      rarity: String(c.rarity ?? ''), effect: String(c.effect ?? ''),
+      rarity: String(c.rarity ?? ''), effect: String(c.effect ?? ''), selfAdjacentEffects: [],
     };
     const parseAdj = (raw: unknown, label: string): AdjacentEffect | undefined => {
       if (raw === undefined) return undefined;
-      if (!isObj(raw) || typeof raw.name !== 'string' || (raw.stat !== 'damage' && raw.stat !== 'interval')) { err(`${where}: ${label} 형식(name, stat=damage|interval)`); return undefined; }
+      if (!isObj(raw) || typeof raw.name !== 'string' || (raw.stat !== 'damage' && raw.stat !== 'interval' && raw.stat !== 'range')) { err(`${where}: ${label} 형식(name, stat=damage|interval|range)`); return undefined; }
       const eff: AdjacentEffect = { name: raw.name, stat: raw.stat };
+      if (isNum(raw.add)) eff.add = raw.add;
+      if (Array.isArray(raw.targetCardIds)) eff.targetCardIds = raw.targetCardIds.map(String);
+      if (isInt(raw.minCount)) eff.minCount = raw.minCount;
+      if (raw.burn !== undefined) {
+        const bn = raw.burn;
+        if (!isObj(bn) || !isNum(bn.damagePerTick) || !isNum(bn.tickSeconds) || !isNum(bn.durationSeconds)) err(`${where}: ${label}.burn 형식`);
+        else eff.burn = { damagePerTick: bn.damagePerTick, tickTicks: toTicks(bn.tickSeconds, `${where}: burn.tickSeconds`), durationTicks: toTicks(bn.durationSeconds, `${where}: burn.durationSeconds`), targetCardIds: Array.isArray(bn.targetCardIds) ? bn.targetCardIds.map(String) : [] };
+      }
       if (typeof raw.label === 'string') eff.label = raw.label;
       if (isNum(raw.multiplier) && raw.multiplier > 0) eff.multiplier = raw.multiplier;
       if (isObj(raw.byDistinctTowerKinds)) {
@@ -197,16 +207,24 @@ export function loadContent(raw: RawContent): Content {
         }
       }
       if (raw.condition !== undefined) {
-        if (raw.condition !== 'differentAttackTower') err(`${where}: ${label}.condition 알 수 없음`);
+        if (raw.condition !== 'differentAttackTower' && raw.condition !== 'adjacentWalls') err(`${where}: ${label}.condition 알 수 없음`);
         else eff.condition = raw.condition;
       }
-      if (eff.multiplier === undefined && eff.byDistinctTowerKinds === undefined) err(`${where}: ${label}에 multiplier 또는 byDistinctTowerKinds 필요`);
+      if (eff.stat === 'range' ? eff.add === undefined : eff.multiplier === undefined && eff.byDistinctTowerKinds === undefined) err(`${where}: ${label}에 ${eff.stat === 'range' ? 'add' : 'multiplier 또는 byDistinctTowerKinds'} 필요`);
       return eff;
     };
     const adj = parseAdj(c.adjacentEffect, 'adjacentEffect');
     if (adj) def.adjacentEffect = adj;
-    const selfAdj = parseAdj(c.selfAdjacentEffect, 'selfAdjacentEffect');
-    if (selfAdj) def.selfAdjacentEffect = selfAdj;
+    // 자기 조건 효과: 객체 하나 또는 배열(성벽 포대처럼 효과 여러 개)
+    for (const [i, raw] of (Array.isArray(c.selfAdjacentEffect) ? c.selfAdjacentEffect : c.selfAdjacentEffect === undefined ? [] : [c.selfAdjacentEffect]).entries()) {
+      const e = parseAdj(raw, `selfAdjacentEffect[${i}]`);
+      if (e) def.selfAdjacentEffects.push(e);
+    }
+    if (c.pulseEffect !== undefined) {
+      const pe = c.pulseEffect;
+      if (!isObj(pe) || typeof pe.name !== 'string' || !isNum(pe.radius) || !isNum(pe.periodSeconds) || !isNum(pe.onSeconds) || !isNum(pe.damageMultiplier) || !isNum(pe.offIntervalMultiplier)) err(`${where}: pulseEffect 형식`);
+      else def.pulseEffect = { name: pe.name, label: typeof pe.label === 'string' ? pe.label : pe.name, radius: pe.radius, periodTicks: toTicks(pe.periodSeconds, `${where}: pulseEffect.periodSeconds`), onTicks: toTicks(pe.onSeconds, `${where}: pulseEffect.onSeconds`), damageMultiplier: pe.damageMultiplier, offIntervalMultiplier: pe.offIntervalMultiplier };
+    }
     if (kind === 'trap') {
       const tr = c.trap;
       if (!isObj(tr) || !isNum(tr.damage) || !DAMAGE_TYPES.includes(tr.damageType as DamageType) || !isNum(tr.hitCooldownSeconds)) err(`${where}: trap(damage, damageType, hitCooldownSeconds) 필요`);
@@ -237,6 +255,11 @@ export function loadContent(raw: RawContent): Content {
           if (!isNum(p.damagePerTick) || !isNum(p.tickSeconds) || !isNum(p.durationSeconds)) err(`${where}: poison(damagePerTick, tickSeconds, durationSeconds) 필요`);
           else def.tower.poison = { damagePerTick: p.damagePerTick, tickTicks: toTicks(p.tickSeconds, `${where}: poison.tickSeconds`), durationTicks: toTicks(p.durationSeconds, `${where}: poison.durationSeconds`) };
         }
+        if (isObj(c.chain)) {
+          const ch = c.chain;
+          if (!isNum(ch.radius) || !isInt(ch.count) || !isNum(ch.damageRatio)) err(`${where}: chain(radius, count, damageRatio) 형식`);
+          else def.tower.chain = { radius: ch.radius, count: ch.count, damageRatio: ch.damageRatio };
+        }
         if (isNum(c.slow)) {
           def.tower.slow = c.slow;
           if (isNum(c.slowSeconds)) { def.tower.slowSeconds = c.slowSeconds; def.tower.slowTicks = toTicks(c.slowSeconds, `${where}: slowSeconds`); }
@@ -254,6 +277,18 @@ export function loadContent(raw: RawContent): Content {
         const draw = isInt(c.draw) ? c.draw : TEXT_ONLY_DEFAULTS.redrawDraw;
         if (!isInt(c.draw)) warnings.push(`${where}: draw 필드 없음 → 기획서 값 ${draw} 사용`);
         t = { kind: 'redraw', draw };
+      } else if (isObj(c.overload)) {
+        const o = c.overload;
+        if (!isNum(o.damageMultiplier) || !isNum(o.durationSeconds)) err(`${where}: overload 형식`);
+        else t = { kind: 'overload', damageMultiplier: o.damageMultiplier, durationTicks: toTicks(o.durationSeconds, `${where}: overload.durationSeconds`) };
+      } else if (isObj(c.coreModify)) {
+        const o = c.coreModify;
+        if (!isInt(o.maxHpAdd) || !isInt(o.hpAdd) || !isInt(o.perCombatLimit)) err(`${where}: coreModify 형식`);
+        else t = { kind: 'coreModify', maxHpAdd: o.maxHpAdd, hpAdd: o.hpAdd, perCombatLimit: o.perCombatLimit };
+      } else if (isObj(c.supplyGain)) {
+        const o = c.supplyGain;
+        if (!isInt(o.amount) || !isInt(o.perWave)) err(`${where}: supplyGain 형식`);
+        else t = { kind: 'supply', amount: o.amount, perWave: o.perWave };
       } else if (phase === 'P0') {
         err(`${where}: P0 전술인데 효과(heal/draw 태그)를 알 수 없음`);
       }
@@ -364,7 +399,8 @@ export function loadContent(raw: RawContent): Content {
   for (const id of balance.scope.playtestCardIds) if (!cards.has(id)) err(`balance-config.scope.playtestCardIds: 없는 카드 ${id} 참조`);
   const m1Cards = Array.isArray(get('scope.M1CardIds')) ? strArr('scope.M1CardIds') : [];
   for (const id of m1Cards) if (!cards.has(id)) err(`balance-config.scope.M1CardIds: 없는 카드 ${id} 참조`);
-  const usableCardIds = new Set([...balance.scope.P0CardIds, ...balance.scope.playtestCardIds, ...m1Cards]);
+  for (const id of balance.scope.M2CardIds) if (!cards.has(id)) err(`balance-config.scope.M2CardIds: 없는 카드 ${id} 참조`);
+  const usableCardIds = new Set([...balance.scope.P0CardIds, ...balance.scope.playtestCardIds, ...m1Cards, ...balance.scope.M2CardIds]);
   for (const id of balance.scope.P0CardIds) {
     const c = cards.get(id);
     if (!c) err(`balance-config.scope: 없는 카드 ${id} 참조`);

@@ -12,7 +12,8 @@ export type Phase = 'prep' | 'combat' | 'paused' | 'waveWon' | 'encounterWon' | 
 
 /** UI가 보내는 명령. commandId로 중복 적용을 막는다(기획서 8장). */
 export type Command =
-  | { kind: 'playCard'; commandId: string; cardInstanceId: string; cell?: Cell; rotation?: Rotation; targetCardInstanceId?: string }
+  /** targetEntityId: 대상 건물(C11 과부하 — 내 공격탑) */
+  | { kind: 'playCard'; commandId: string; cardInstanceId: string; cell?: Cell; rotation?: Rotation; targetCardInstanceId?: string; targetEntityId?: string }
   | { kind: 'demolish'; commandId: string; entityId: string }
   | { kind: 'undo'; commandId: string }
   | { kind: 'mulligan'; commandId: string; cardInstanceIds: string[] }
@@ -26,7 +27,7 @@ export type RejectReason =
   | 'OUT_OF_BOUNDS' | 'ON_SPAWN' | 'ON_CORE' | 'OCCUPIED' | 'BLOCKS_PATH' | 'TOWER_CAP' | 'CORE_FULL_HP'
   | 'REDRAW_USED' | 'REDRAW_NO_OTHER_CARD' | 'REDRAW_NOTHING_TO_DRAW' | 'MULLIGAN_KEEPS_LAST_ATTACK' | 'MULLIGAN_UNAVAILABLE'
   | 'USE_UNDO_INSTEAD' | 'NOTHING_TO_UNDO' | 'INVALID_TARGET' | 'NO_PATH_CORRUPT'
-  | 'TRAP_NEAR_SPAWN_CORE' | 'SUPPORT_CAP';
+  | 'TRAP_NEAR_SPAWN_CORE' | 'SUPPORT_CAP' | 'LIMIT_REACHED' | 'NO_TARGET_TOWER';
 
 /** 설치 미리보기(상태 변경 없음). */
 export interface PlacementPreview {
@@ -60,7 +61,7 @@ export interface GameView {
    * rotation: 관통탑 방향(0=오른쪽 90=아래 180=왼쪽 270=위)·ㄴ자 회전. passable: 덫(적이 지나감).
    * buffs: 인접 효과(공격탑만, 준비 단계에서도 계산). 같은 name은 하나만.
    */
-  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval'; multiplier: number; label?: string; text?: string }[]; stunned?: boolean; warned?: boolean }[];
+  structures: { entityId: string; cardId: string; cells: Cell[]; level: number; rotation?: Rotation; passable?: boolean; buffs?: { name: string; stat: 'damage' | 'interval' | 'range'; multiplier: number; add?: number; label?: string; text?: string }[]; stunned?: boolean; warned?: boolean }[];
   /**
    * boss: 보스(화면 위 HP 막대). heading: 지금 이동 방향 단위 벡터(앞 방패 반원 방향).
    * frontShield: 앞 방패 배율(E04) — 진행 방향 앞쪽 탑에게 받는 피해 ×값.

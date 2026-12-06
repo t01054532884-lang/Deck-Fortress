@@ -36,6 +36,13 @@ export function cardUsability(content: Content, s: DomainState, instanceId: stri
   if (!opts.ignoreTowerCap && def.kind === 'tower' && towerCount(content, s) >= content.balance.construction.attackTowerCap) return 'TOWER_CAP';
   if (!opts.ignoreTowerCap && def.kind === 'support' && kindCount(content, s, 'support') >= content.balance.construction.supportCap) return 'SUPPORT_CAP';
   if (def.tactic?.kind === 'repair' && s.coreHp >= s.coreMaxHp) return 'CORE_FULL_HP';
+  if (def.tactic?.kind === 'overload') {
+    // 이번 웨이브에 아직 과부하를 안 받은 내 공격탑이 있어야 함
+    const used = new Set((s.overloads ?? []).filter((o) => o.wave === s.wave).map((o) => o.entityId));
+    if (!s.structures.some((st) => content.cards.get(st.cardId)?.kind === 'tower' && !used.has(st.entityId))) return 'NO_TARGET_TOWER';
+  }
+  if (def.tactic?.kind === 'coreModify' && (s.coreModifications ?? 0) >= def.tactic.perCombatLimit) return 'LIMIT_REACHED';
+  if (def.tactic?.kind === 'supply' && (s.supplyGainUsedThisWave ?? 0) >= def.tactic.perWave) return 'LIMIT_REACHED';
   if (def.tactic?.kind === 'redraw') {
     if (s.redrawUsedThisWave >= content.balance.deck.redrawUsesPerWave) return 'REDRAW_USED';
     if (s.zones.hand.length < 2) return 'REDRAW_NO_OTHER_CARD';
@@ -76,6 +83,24 @@ export function playCard(content: Content, s: DomainState, cmd: Extract<Command,
     const before = s.coreHp;
     s.coreHp = Math.min(s.coreMaxHp, s.coreHp + def.tactic.heal);
     events.push({ type: 'coreRepaired', amount: s.coreHp - before, coreHp: s.coreHp });
+  } else if (def.tactic?.kind === 'overload') {
+    // C11: 내 공격탑, 같은 탑 웨이브당 1회. 효과는 이번 웨이브 전투 시작부터(combat.ts)
+    const st = s.structures.find((x) => x.entityId === cmd.targetEntityId);
+    if (!st || content.cards.get(st.cardId)?.kind !== 'tower' || (s.overloads ?? []).some((o) => o.entityId === st.entityId && o.wave === s.wave)) return fail('INVALID_TARGET');
+    consumeCard(s, cmd.cardInstanceId, def);
+    (s.overloads ??= []).push({ entityId: st.entityId, wave: s.wave, damageMultiplier: def.tactic.damageMultiplier, durationTicks: def.tactic.durationTicks });
+    events.push({ type: 'overloadSet', entityId: st.entityId, wave: s.wave });
+  } else if (def.tactic?.kind === 'coreModify') {
+    consumeCard(s, cmd.cardInstanceId, def);
+    s.coreMaxHp += def.tactic.maxHpAdd;
+    s.coreHp = Math.min(s.coreMaxHp, s.coreHp + def.tactic.hpAdd);
+    s.coreModifications = (s.coreModifications ?? 0) + 1;
+    events.push({ type: 'coreModified', coreHp: s.coreHp, coreMaxHp: s.coreMaxHp, count: s.coreModifications });
+  } else if (def.tactic?.kind === 'supply') {
+    consumeCard(s, cmd.cardInstanceId, def);
+    s.supply = Math.min(content.balance.economy.totalCap, s.supply + def.tactic.amount);
+    s.supplyGainUsedThisWave = (s.supplyGainUsedThisWave ?? 0) + 1;
+    events.push({ type: 'supplyGained', amount: def.tactic.amount, supply: s.supply });
   } else if (def.tactic?.kind === 'redraw') {
     const target = cmd.targetCardInstanceId;
     if (!target || target === cmd.cardInstanceId || !s.zones.hand.includes(target)) return fail('INVALID_TARGET');

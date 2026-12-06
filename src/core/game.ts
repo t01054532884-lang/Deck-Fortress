@@ -178,7 +178,7 @@ export class DeckFortressGame implements Game {
       if (def?.rotatable || def?.directional) v.rotation = st.rotation;
       if (def?.kind === 'trap') v.passable = true;
       const b = buffs.get(st.entityId);
-      if (b?.length) v.buffs = b.map(({ name, label, stat, multiplier }) => ({ name, stat, multiplier, label, text: buffText({ stat, multiplier }) }));
+      if (b?.length) v.buffs = b.map(({ name, label, stat, multiplier, add }) => ({ name, stat, multiplier, ...(add !== undefined ? { add } : {}), label, text: buffText({ stat, multiplier, add }) }));
       const rt = this.combat?.towers.find((t) => t.entityId === st.entityId);
       if (rt && rt.stunnedUntilTick > this.combat!.tick) v.stunned = true;
       if (this.combat?.enemies.some((e) => e.boss?.ramTarget === st.entityId)) v.warned = true;
