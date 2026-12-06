@@ -6,12 +6,13 @@ import {
 } from '../core';
 import { PROFILE_KEY, type Platform } from '../platform';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
-import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, needsCell, needsHandTarget } from './cardInfo';
+import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
 import { renderRegionMap } from './m1/regionMap';
 import { renderDeckEdit } from './m1/deckEdit';
 import { renderCollection } from './m1/collection';
 import { renderStageResult } from './m1/stageResult';
+import { renderPickReward } from './m2/pickReward';
 
 const SAVE_KEY = 'run';
 /** 진행 중인 판이 지역 스테이지면 그 id(없으면 G1 테스트 판). 체크포인트 복원 때 스테이지 콘텐츠로 되살린다. */
@@ -26,6 +27,12 @@ export const VERSION = `0.0.6-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.me
 let cmdSeq = 0;
 const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const R = (code: string | undefined) => (code ? reasonText(code) : '');
+/** C11 과부하 수치(데이터) — 표시용 */
+const OVERLOAD = cardInfo('C11').overload ?? { damageMultiplier: 1.5, durationSeconds: 10 };
+/** 기기 날짜 'YYYY-MM-DD'(재도전 골드 하루 한도·오늘의 낱장 기준, 기기 자정) */
+const today = (): string => { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+/** 입구 2개 맵에서 길이 끊기는 입구(1팀 blockedSpawn, 0부터) → ' — 입구 2 길이 끊겨요' */
+const blockedText = (b: readonly number[] | undefined) => (b?.length ? `입구 ${b.map((i) => i + 1).join('·')} 길이 막혀요` : '');
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -49,6 +56,14 @@ export class GameApp {
   private downAt: { x: number; y: number } | null = null;
   private rot: Rotation = 0;
   private handTarget: string | null = null;
+  /** C11 과부하 대상 탑 entityId */
+  private towerTarget: string | null = null;
+  /** 과부하 걸린 탑 → 웨이브(그 웨이브 준비~전투 첫 N초 표시) */
+  private overloaded = new Map<string, number>();
+  /** 이번 전투가 흐른 시뮬레이션 초(화면 근사 — L04 켜짐/냉각·과부하 시간 표시용) */
+  simSec = 0;
+  /** 탑별 마지막 사격 지점(번개 연쇄 선 시작점) */
+  private lastShot = new Map<string, [number, number]>();
   private ghost: PlacementPreview | null = null;
   private speed: 1 | 2 = 1;
   private userPaused = false;
@@ -61,10 +76,13 @@ export class GameApp {
   private m1: HTMLElement | null = null;
   /** 지금 판의 스테이지 id(G1 테스트 판이면 null) */
   private stageId: string | null = null;
+  /** 지역 지도에서 보고 있는 지역(탭). null = 열린 지역 중 마지막 */
+  private regionIdx: number | null = null;
   /** 결과를 프로필에 한 번만 반영하기 위한 표시 */
   private stageDone = false;
   /** 공성 망치 첫 경고 안내(판마다 한 번) */
   private bossTipShown = false;
+  private oppTipShown = false;
   private notice = '';
   private log: TelemetryRecorder | null = null;
   private logLines: string[] = [];
@@ -329,6 +347,7 @@ export class GameApp {
 
   private afterLoad(combatCheckpoint: boolean): void {
     this.bossTipShown = false;
+    this.oppTipShown = false;
     this.mulSel = null;
     this.hideOverlay();
     this.clearSel();
@@ -426,6 +445,13 @@ export class GameApp {
     const cell = this.renderer.cellAt(e.clientX, e.clientY, width, height);
     if (!cell || this.view.phase !== 'prep' || this.mulSel) return;
     if (!this.sel) { this.inspect(cell); return; }
+    if (needsTowerTarget(this.sel.cardId)) {
+      const st = this.view.structures.find((s) => s.cells.some((c) => c[0] === cell[0] && c[1] === cell[1]));
+      if (st && isAttackTower(st.cardId)) this.towerTarget = this.towerTarget === st.entityId ? null : st.entityId;
+      else this.toast('내 공격탑을 탭하세요(방벽·지원 건물은 안 돼요)');
+      this.hudKey = '';
+      return;
+    }
     if (!needsCell(this.sel.cardId)) {
       if (this.sel.cardId === 'C07' && cell[0] === core[0] && cell[1] === core[1]) this.cand = cell;
       this.hudKey = '';
@@ -457,6 +483,51 @@ export class GameApp {
     if (isDirectional(this.sel.cardId)) this.rot = this.bestDir(cell);
     this.updateGhost();
     if (this.ghost && !this.ghost.valid && this.log && this.game) this.log.previewRejected(this.game.inner, this.sel.inst, cell, this.ghost.reason);
+  }
+
+  /**
+   * 렌더러 표시 상태 채우기(매 프레임): L04 반경·켜짐/냉각, 과부하 탑, C11 대상 고르기.
+   * L04 켜짐/냉각은 sim 규칙((tick-1) % 주기 < 켜짐)을 화면 시계(simSec)로 근사한다(시야에 틱이 들어오면 교체).
+   */
+  private updateMarks(): void {
+    const v = this.view!, m = this.renderer.marks;
+    m.pulse.clear(); m.pulseRings = []; m.overload.clear(); m.targetable.clear(); m.target = null;
+    const fighting = v.phase === 'combat' || v.phase === 'paused';
+    // 1팀 필드(combatTick·structures[].pulse)가 있으면 그 값, 없으면 화면 시계 근사. pulse = 다음에 처리할 틱의 단계
+    type PulseV = { pulse?: { on: boolean; secondsLeft: number } };
+    const done = (v as { combatTick?: number }).combatTick ?? Math.floor(this.simSec * 20);
+    const official = v.structures.some((s) => (s as PulseV).pulse);
+    const towers = v.structures.filter((s) => isAttackTower(s.cardId));
+    const srcs = v.structures.filter((s) => cardInfo(s.cardId).pulseEffect).sort((a, b) => a.entityId.localeCompare(b.entityId));
+    for (const src of srcs) {
+      const pe = cardInfo(src.cardId).pulseEffect!;
+      const per = Math.round(pe.periodSeconds * 20), onT = Math.round(pe.onSeconds * 20), ph = done % per;
+      const sp = (src as PulseV).pulse;
+      const on = sp ? sp.on : ph < onT;
+      const left = sp ? sp.secondsLeft : (on ? onT - ph : per - ph) / 20;
+      const state = fighting ? (on ? 'on' : 'cool') : 'prep';
+      const c0 = src.cells[0]!;
+      m.pulseRings.push({ cell: c0, r: pe.radius, state, ...(fighting ? { left } : {}) });
+      if (!fighting) continue;
+      m.pulse.set(src.entityId, state as 'on' | 'cool'); // 본체는 점 대신 아래 글자(drawMarks에서 본체 점은 건너뜀)
+      for (const t of towers) {
+        if (m.pulse.has(t.entityId)) continue;
+        const tp = (t as PulseV).pulse;
+        if (official) { if (tp) m.pulse.set(t.entityId, tp.on ? 'on' : 'cool'); continue; }
+        const tc = t.cells[0]!;
+        if (Math.hypot(tc[0] - c0[0], tc[1] - c0[1]) <= pe.radius + 1e-9) m.pulse.set(t.entityId, state as 'on' | 'cool');
+      }
+    }
+    // L04 배치 미리보기: 반경 원
+    if (this.sel && this.cand && this.ghost && cardInfo(this.sel.cardId).pulseEffect) m.pulseRings.push({ cell: this.cand, r: cardInfo(this.sel.cardId).pulseEffect!.radius, state: 'prep' });
+    for (const [id, w] of this.overloaded) {
+      if (w !== v.wave) { if (w < v.wave) this.overloaded.delete(id); continue; }
+      if (v.phase === 'prep' || (fighting && done / 20 < OVERLOAD.durationSeconds)) m.overload.add(id);
+    }
+    if (this.sel && needsTowerTarget(this.sel.cardId) && v.phase === 'prep') {
+      for (const t of towers) m.targetable.add(t.entityId);
+      m.target = this.towerTarget;
+    }
   }
 
   private inspect(cell: Cell): void {
@@ -494,6 +565,7 @@ export class GameApp {
     this.cand = null;
     this.rot = 0;
     this.handTarget = null;
+    this.towerTarget = null;
     this.ghost = null;
     this.notice = '';
     this.hudKey = '';
@@ -508,7 +580,7 @@ export class GameApp {
 
   private clearSel(): void {
     if (this.sel) this.tut({ kind: 'cardDeselected' });
-    this.sel = null; this.cand = null; this.ghost = null; this.handTarget = null; this.rot = 0; this.hudKey = '';
+    this.sel = null; this.cand = null; this.ghost = null; this.handTarget = null; this.towerTarget = null; this.rot = 0; this.hudKey = '';
   }
 
   private rotate(): void {
@@ -546,6 +618,7 @@ export class GameApp {
     if (!hc?.playable) return false;
     if (needsCell(this.sel.cardId)) return !!this.ghost?.valid;
     if (needsHandTarget(this.sel.cardId)) return !!this.handTarget;
+    if (needsTowerTarget(this.sel.cardId)) return !!this.towerTarget;
     return true;
   }
 
@@ -560,8 +633,9 @@ export class GameApp {
       kind: 'playCard', commandId: newId(), cardInstanceId: this.sel.inst,
       ...(this.cand && needsCell(this.sel.cardId) ? { cell: this.cand, rotation: this.rot } : {}),
       ...(this.handTarget ? { targetCardInstanceId: this.handTarget } : {}),
+      ...(this.towerTarget && needsTowerTarget(this.sel.cardId) ? { targetEntityId: this.towerTarget } : {}),
     });
-    if (!res.ok) { this.toast(`사용 실패: ${R(res.reason)}`); this.updateGhost(); return; }
+    if (!res.ok) { this.toast(`사용 실패: ${blockedText(res.blockedSpawn) || R(res.reason)}`); this.updateGhost(); return; }
     this.mulOpen = false; // 다른 명령 뒤에는 교체 불가(R-04)
     // 성공 이벤트를 받은 뒤에만 설치 연출(이벤트 이름에 의존하지 않고 결과 view의 새 건물로 판단)
     const before = new Set(this.view?.structures.map((s) => s.entityId));
@@ -647,6 +721,7 @@ export class GameApp {
       this.enemyPos.clear();
       for (const e of this.view.enemies) this.enemyPos.set(e.spawnId, [e.x, e.y]);
       const ev = this.game.advance(dt, this.speed);
+      this.simSec += Math.min(dt, 0.25) * this.speed;
       this.refresh();
       if (ev.length) this.handleEvents(ev);
       this.pullLog();
@@ -658,6 +733,7 @@ export class GameApp {
       this.perf.maxEnemies = Math.max(this.perf.maxEnemies, this.view?.enemies.length ?? 0);
     }
     this.fx = this.fx.filter((f) => t - f.t < f.dur);
+    if (this.view) this.updateMarks();
     if (this.view) this.renderHud(); // 키 캐시로 바뀐 경우에만 다시 그림
     if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07', this.view.tutorial?.highlight.cells ?? [], this.sel && this.cand && needsCell(this.sel.cardId) ? this.cand : null, this.sel?.cardId ?? null);
     requestAnimationFrame((n) => this.frame(n));
@@ -708,6 +784,7 @@ export class GameApp {
           if (++shots > 40) break; // 연출 상한(가독성·성능)
           const from = this.towerCell(e.entityId);
           if (from) this.fx.push({ kind: 'shot', a: from, b: [e.x as number, e.y as number], t: now, dur: 120, color: STRUCT_STYLE[e.cardId as string]?.color ?? '#fff' });
+          this.lastShot.set(e.entityId as string, [e.x as number, e.y as number]);
           break;
         }
         case 'shellImpact':
@@ -724,6 +801,11 @@ export class GameApp {
           break;
         }
         case 'enemyHit': {
+          if (e.chain) { // 번개 연쇄: 첫 대상 → 옆 적 지그재그
+            const a = this.lastShot.get(e.entityId as string), b = this.enemyPos.get(e.spawnId as number);
+            if (a && b && this.fx.length < 120) this.fx.push({ kind: 'chain', a, b, t: now, dur: 220, color: '#ffe14d' });
+            break;
+          }
           if (!e.shielded) break;
           const sid = e.spawnId as number;
           this.renderer.shieldHit.set(sid, now);
@@ -740,9 +822,50 @@ export class GameApp {
           break;
         }
         case 'bossSummon': {
+          if (typeof e.spawn === 'number') {
+            // E07 반대편 균열: 다른 입구에서 나옴 → 그 입구에 고리
+            const sp = this.view ? spawnsOf(this.view)[e.spawn] : undefined;
+            if (sp) this.fx.push({ kind: 'summon', a: [sp[0], sp[1]], t: now, dur: 700, color: '#b07bff' });
+            this.toast(`반대편 균열! 입구 ${e.spawn + 1}에서 ${enemyName(e.enemyId as string)} ${e.count as number}마리`);
+            break;
+          }
           const p = this.enemyPos.get(e.spawnId as number);
           if (p) this.fx.push({ kind: 'summon', a: p, t: now, dur: 700, color: '#b07bff' });
           this.toast(`그림자 부르기! ${enemyName(e.enemyId as string)} ${e.count as number}마리`);
+          break;
+        }
+        case 'bossSummonWarning': {
+          // 소환 2초 전: 그 입구 깜빡(경고 시간은 데이터 warnSeconds = 이벤트 atTick까지)
+          const i = e.spawn as number;
+          this.renderer.spawnWarn.set(i, now + 2000 / Math.max(1, this.speed));
+          if (!this.oppTipShown) { this.oppTipShown = true; this.toast(`반대편 균열! 곧 입구 ${i + 1}에서 적이 나와요 — 두 입구 모두 지키세요`); }
+          break;
+        }
+        case 'combatStarted':
+          this.simSec = 0;
+          this.lastShot.clear();
+          break;
+        case 'overloadSet': {
+          const id = e.entityId as string;
+          this.overloaded.set(id, e.wave as number);
+          const p = this.towerCell(id);
+          if (p) this.fx.push({ kind: 'place', a: p, t: now, dur: 600, color: '#ff8c1a' });
+          const st = this.view?.structures.find((s) => s.entityId === id);
+          this.toast(`과부하: ${st ? cardInfo(st.cardId).name : '탑'} — 다음 전투 첫 ${OVERLOAD.durationSeconds}초 피해 ×${OVERLOAD.damageMultiplier}`);
+          break;
+        }
+        case 'coreModified': {
+          const core = this.view?.board.core;
+          if (core) this.fx.push({ kind: 'place', a: [core[0], core[1]], t: now, dur: 600, color: '#7fe08a' });
+          this.toast(`기지 최대 체력 ${e.coreMaxHp as number} (이번 전투 ${e.count as number}/3회)`);
+          break;
+        }
+        case 'supplyGained':
+          this.toast(`보급 +${e.amount as number} → ${e.supply as number}`);
+          break;
+        case 'enemySplit': {
+          const p = this.enemyPos.get(e.spawnId as number);
+          if (p) this.fx.push({ kind: 'split', a: p, t: now, dur: 380, color: '#7fe6d8' });
           break;
         }
         case 'poisonApplied': {
@@ -894,9 +1017,8 @@ export class GameApp {
     const nSpawns = spawnsOf(v).length;
     if (prep && nSpawns > 1) {
       // 입구 2개: 입구별 한 줄(판 위 경로 색과 같은 점 + 번호)
-      const waveV = v.nextWave as { enemyId: string; count: number; spawn?: number }[];
       for (let i = 0; i < nSpawns; i++) {
-        const items = waveV.filter((n) => (n.spawn ?? 0) === i);
+        const items = v.nextWave.filter((n) => (n.spawn ?? 0) === i);
         const dot = h('span', { cls: 'spdot', textContent: String(i + 1) });
         dot.style.background = SPAWN_COLORS[i] ?? SPAWN_COLORS[0];
         const row = h('div', { cls: 'sprow' + (items.length ? '' : ' none') }, dot,
@@ -921,7 +1043,7 @@ export class GameApp {
       let why: [string, boolean] | null = null;
       if (needsCell(this.sel.cardId)) {
         if (!this.cand) why = ['② 전장 칸을 탭하세요', true];
-        else if (this.ghost) why = this.ghost.valid ? ['✓ 설치 가능 — ③ 확정', true] : [`⊘ ${R(this.ghost.reason) || '설치 불가'}`, false];
+        else if (this.ghost) why = this.ghost.valid ? ['✓ 설치 가능 — ③ 확정', true] : [`⊘ ${blockedText(this.ghost.blockedSpawn) || R(this.ghost.reason) || '설치 불가'}`, false];
         if (this.cand && this.ghost && isDirectional(this.sel.cardId)) {
           const line = (this.ghost as { line?: Cell[] }).line ?? [];
           const onPath = line.filter((q) => v.path.some((p) => p[0] === q[0] && p[1] === q[1])).length;
@@ -931,6 +1053,14 @@ export class GameApp {
         if (bt?.length) selBox.append(h('div', { cls: 'hint', textContent: `인접 효과: 탑 ${bt.length}기(청록 테두리)` }));
       } else if (needsHandTarget(this.sel.cardId)) {
         why = this.handTarget ? [`✓ 보낼 카드: ${cardInfo(v.hand.find((c) => c.instanceId === this.handTarget)?.cardId ?? '').name} — 확정`, true] : ['② 보류로 보낼 손패 카드를 탭하세요', true];
+      } else if (needsTowerTarget(this.sel.cardId)) {
+        const tt = this.towerTarget ? v.structures.find((s) => s.entityId === this.towerTarget) : undefined;
+        const done = tt && this.overloaded.get(tt.entityId) === v.wave;
+        why = !tt ? ['② 과부하를 걸 내 공격탑을 탭하세요(흰 점선)', true]
+          : done ? [`⊘ ${cardInfo(tt.cardId).name}: 이번 웨이브에 이미 과부하`, false]
+          : [`✓ 대상: ${cardInfo(tt.cardId).name} — 확정`, true];
+        const ov = cardInfo(this.sel.cardId).overload;
+        if (ov) selBox.append(h('div', { cls: 'hint', textContent: `다음 전투 첫 ${ov.durationSeconds}초 피해 ×${ov.damageMultiplier} · 탑당 웨이브 1회` }));
       } else why = ['대상: 기지 — 확정', true];
       const hc = v.hand.find((c) => c.instanceId === this.sel!.inst);
       if (hc && !hc.playable) why = [`⊘ ${R(hc.reason) || '사용 불가'}`, false];
@@ -962,6 +1092,7 @@ export class GameApp {
         if (this.handTarget === c.instanceId) cls.push('target-card');
         if (this.mulSel?.includes(c.instanceId)) cls.push('mul-card');
         if (!c.playable) cls.push('unplayable');
+        if (isLegend(c.cardId)) cls.push('legend');
         if (hl?.cardInstanceIds.includes(c.instanceId)) cls.push('tut-hl');
         const art = this.renderer.artMode ? cardArtUrl(c.cardId) : undefined;
         if (art) cls.push('art');
@@ -1015,7 +1146,17 @@ export class GameApp {
       return p;
     }
     if (r.status === 'ok') {
-      try { return storyService.parseProfile(r.text); } catch (e) {
+      try {
+        const p = storyService.parseProfile(r.text);
+        // 옛 형식(v1)은 코어가 v2로 바꾸며 M1 골드를 1번 소급 → 바로 다시 저장(소급은 flags로 1번만)
+        const rawVer = (JSON.parse(r.text) as { schemaVersion?: unknown }).schemaVersion;
+        if (rawVer !== p.schemaVersion) {
+          await this.saveProfile(p);
+          const g = p.wallet?.gold ?? 0;
+          if (g > 0) this.toast(`지난 클리어 보상으로 골드 ${g.toLocaleString()}을 받았어요`);
+        }
+        return p;
+      } catch (e) {
         if (/"mock"\s*:\s*true/.test(r.text)) {
           const p = storyService.newProfile();
           await this.saveProfile(p);
@@ -1052,7 +1193,13 @@ export class GameApp {
   private async showRegion(focus?: string): Promise<void> {
     const p = await this.loadProfile();
     if (!p) return;
-    const region = storyService.listRegions(p)[0];
+    const regions = storyService.listRegions(p);
+    // 보여 줄 지역: focus 스테이지가 있는 지역 → 고른 탭 → 열린 지역 중 마지막
+    const byFocus = focus ? regions.findIndex((r) => r.stages.some((s) => s.id === focus)) : -1;
+    const lastOpen = Math.max(0, regions.map((r) => r.stages[0]?.unlocked ?? false).lastIndexOf(true));
+    const ri = byFocus >= 0 ? byFocus : this.regionIdx !== null && regions[this.regionIdx] ? this.regionIdx : lastOpen;
+    this.regionIdx = ri;
+    const region = regions[ri];
     if (!region) { this.toast('지역 데이터가 없습니다'); return; }
     const idx = focus ? region.stages.findIndex((s) => s.id === focus) : -1;
     const el = renderRegionMap(region, p.deckSlots, {
@@ -1066,6 +1213,7 @@ export class GameApp {
       onDeck: () => void this.showDeckEdit(),
       onCollection: () => void this.showCollection(),
       onBack: () => { this.closeM1(); void this.showTitle(); },
+      onPick: (s) => { if (s.reward.pick) this.showPick({ stageId: s.id, stageName: s.name, ...s.reward.pick }, (ids) => void this.showDeckEdit(ids), () => void this.showRegion(s.id)); },
       dev: [
         { label: '개발: 다음 스테이지 ★3 클리어', run: () => {
           const s = region.stages.find((x) => x.unlocked && !x.cleared);
@@ -1073,14 +1221,24 @@ export class GameApp {
           const fake = { result: 'won', coreHp: 20, coreMaxHp: 20, totalLeaks: 0 } as unknown as ResultSummary;
           const c = storyService.completeStage(p, s.id, fake);
           // 전투 없이 결과만 반영하고 2-E 결과 화면을 띄운다(실제 기록이 바뀐다 — 개발 확인용)
-          void this.saveProfile(c.profile).then(() => this.mountM1(renderStageResult(c, { stageId: s.id, stageName: s.name, line: '개발 버튼으로 클리어(전투 없음)', detail: null }, {
+          void this.saveProfile(c.profile).then(() => this.showCompletion(c, s.id, s.name, '개발 버튼으로 클리어(전투 없음)', null, {
             onMap: () => void this.showRegion(c.unlocked[0] ?? s.id), onRetry: () => void this.startStage(s.id), onDeck: () => void this.showDeckEdit(),
             onAddToDeck: (ids) => void this.showDeckEdit(ids), onExportLog: () => this.toast('전투가 없어 로그가 없습니다'),
-          })));
+          }));
         } },
         { label: '개발: 진행 초기화', run: () => this.confirm('진행 기록(카드·별·덱)을 처음 상태로 되돌립니다.', '초기화', () => void this.saveProfile(storyService.newProfile()).then(() => this.showRegion())) },
       ],
-    }, idx >= 0 ? idx : undefined);
+    }, idx >= 0 ? idx : undefined, {
+      regions: regions.map((r) => ({ id: r.id, name: r.name, locked: !(r.stages[0]?.unlocked ?? false) })),
+      current: ri,
+      onSwitch: (i) => {
+        const r = regions[i];
+        if (!r || i === ri) return;
+        if (!(r.stages[0]?.unlocked ?? false)) { const prev = regions[i - 1]?.stages.at(-1); this.toast(prev ? `${prev.id} ${prev.name}을(를) 깨면 열려요` : '아직 잠겨 있어요'); return; }
+        this.regionIdx = i;
+        void this.showRegion();
+      },
+    });
     this.mountM1(el);
   }
 
@@ -1137,7 +1295,7 @@ export class GameApp {
       const sum = this.game!.summary();
       const p = await this.loadProfile();
       if (p) {
-        done = storyService.completeStage(p, sid, sum);
+        done = storyService.completeStage(p, sid, sum, today());
         await this.saveProfile(done.profile);
       }
     } catch (e) {
@@ -1147,12 +1305,42 @@ export class GameApp {
     document.querySelectorAll('.toast').forEach((t) => t.remove());
     const st = storyService.listRegions(done.profile).flatMap((r) => r.stages).find((x) => x.id === sid);
     const leave = () => { this.game = null; this.view = null; };
-    this.mountM1(renderStageResult(done, { stageId: sid, stageName: st?.name ?? '', line: msg, detail: this.resultDetail() }, {
+    this.showCompletion(done, sid, st?.name ?? '', msg, this.resultDetail(), {
       onMap: () => { leave(); void this.showRegion(done.unlocked[0] ?? sid); },
       onRetry: () => void this.startStage(sid),
       onDeck: () => { leave(); void this.showDeckEdit(); },
       onAddToDeck: (ids) => { leave(); void this.showDeckEdit(ids); },
       onExportLog: () => this.exportLog(),
+    });
+  }
+
+  /** 결과 화면. 첫 클리어 고르기 보상(2-9)이 있으면 먼저 고르기 화면 → 고른 카드를 보상에 넣어 결과 화면 */
+  private showCompletion(c: StageCompletion, sid: string, name: string, line: string, detail: HTMLElement | null, act: Parameters<typeof renderStageResult>[2]): void {
+    const result = (cc: StageCompletion) => this.mountM1(renderStageResult(cc, { stageId: sid, stageName: name, line, detail }, act));
+    if (!c.pick) { result(c); return; }
+    const pick = c.pick;
+    this.showPick({ stageId: sid, stageName: name, count: pick.count, cards: pick.cards }, (ids) => {
+      const got = pick.cards.filter((x) => ids.includes(x.cardId)).map((x) => ({ cardId: x.cardId, name: x.name, count: 1 }));
+      result({ ...c, rewardCards: [...c.rewardCards, ...got] });
+    }, () => result(c));
+  }
+
+  /** 2-C2 고르기 화면: 고르면 choosePick → 프로필 저장 → after(ids). 나중에 → later(고르기 대기로 남음) */
+  private showPick(info: { stageId: string; stageName: string; count: number; cards: { cardId: string; name: string }[] }, after: (ids: string[]) => void, later: () => void): void {
+    this.mountM1(renderPickReward(info, {
+      onChosen: (ids) => void (async () => {
+        const p = await this.loadProfile();
+        if (!p) return;
+        try {
+          const np = storyService.choosePick!(p, info.stageId, ids);
+          await this.saveProfile(np);
+          after(ids);
+        } catch (e) {
+          this.toast(`고르지 못했어요: ${(e as Error).message}`);
+          later();
+        }
+      })(),
+      onLater: () => { this.toast('지도에서 이 스테이지를 누르면 다시 고를 수 있어요'); later(); },
     }));
   }
 
