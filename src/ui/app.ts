@@ -1297,7 +1297,7 @@ export class GameApp {
       onBuyPack: () => soon('팩 열기'),
       onBuySingle: () => soon('낱장 사기'),
       onCraft: () => soon('카드 만들기'),
-    }));
+    }, storyService.packOdds?.()));
   }
 
   /** 2-D 컬렉션 */

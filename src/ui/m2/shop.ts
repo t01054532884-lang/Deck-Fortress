@@ -1,7 +1,7 @@
 // 2-E1 상점 화면(가로 844×390 기준). 탭 = 카드팩 · 오늘의 낱장 · 조각 (결제·보석 탭 없음, 명세 §8).
 // 광고 버튼은 §6.4대로 숨긴다(2-E6·E7 광고 래퍼가 생기기 전까지 자리째 없음).
 // 수치는 모두 economy.json(shopConfig)·프로필에서 읽는다. 사기·만들기는 1팀 1-E3~E5가 오면 앱이 연결한다.
-import type { ProfileData } from '../../core/api';
+import type { PackOdds, ProfileData } from '../../core/api';
 import type { ShopConfig } from '../../content/types';
 import { cardArtUrl } from '../art';
 import { cardInfo } from '../cardInfo';
@@ -23,8 +23,6 @@ export const SHOP_TABS: { id: ShopTab; name: string }[] = [
 export interface ShopActions {
   onBack(): void;
   onTab(tab: ShopTab): void;
-  /** 확률 보기(사기 전에 열 수 있어야 함, §2.4). 없으면 버튼을 그리지 않는다 */
-  onOdds?(): void;
   onBuyPack(): void;
   onBuySingle(slot: number): void;
   onCraft(cardId: string): void;
@@ -50,7 +48,8 @@ export function pityText(p: ProfileData, cfg: ShopConfig): string {
 /** 칸 확률표의 등급 이름(한 등급이면 그 이름, 여럿이면 "영웅 또는 전설") */
 const slotRarity = (t: Readonly<Record<string, number>>, order: readonly string[]): string[] => order.filter((r) => (t[r] ?? 0) > 0);
 
-export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: ShopTab, act: ShopActions): HTMLElement {
+/** odds = 코어 packOdds(). 있으면 카드팩 탭에 "확률 보기"(사기 전에 열 수 있음, §2.4) */
+export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: ShopTab, act: ShopActions, odds?: PackOdds): HTMLElement {
   const gold = p.wallet?.gold ?? 0;
   const shards = p.shards ?? 0;
   const root = h('div', { cls: 'm1screen shop' });
@@ -68,14 +67,15 @@ export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: 
     h('b', { cls: 'm1title', textContent: '상점' }), tabs, h('span', { cls: 'm1grow' }), wallet));
 
   const body = h('div', { cls: 'sbody' });
-  if (tab === 'pack') body.append(packTab(p, cfg, gold, act));
+  const openOdds = odds ? (): void => { root.append(renderOddsSheet(odds, pityLeft(p, cfg))); } : undefined;
+  if (tab === 'pack') body.append(packTab(p, cfg, gold, act, openOdds));
   else if (tab === 'singles') body.append(singlesTab(p, cfg, today, gold, act));
   else body.append(shardsTab(p, cfg, shards, act));
   root.append(body);
   return root;
 }
 
-function packTab(p: ProfileData, cfg: ShopConfig, gold: number, act: ShopActions): HTMLElement {
+function packTab(p: ProfileData, cfg: ShopConfig, gold: number, act: ShopActions, openOdds?: () => void): HTMLElement {
   const price = cfg.pack.price;
   const n = cfg.pack.slots.length;
   const last = cfg.pack.slots[n - 1] ?? {};
@@ -91,7 +91,7 @@ function packTab(p: ProfileData, cfg: ShopConfig, gold: number, act: ShopActions
       h('span', { textContent: `카드 ${n}장 · ${n}번째 칸은 ${guard} 이상` }),
       h('span', { cls: 'spity', textContent: pityText(p, cfg) }),
       h('div', { cls: 'srow' },
-        ...(act.onOdds ? [h('button', { cls: 'sodds', textContent: '확률 보기', onclick: () => act.onOdds!() })] : []),
+        ...(openOdds ? [h('button', { cls: 'sodds', textContent: '확률 보기', onclick: openOdds })] : []),
         buy)));
   // 광고 무료 팩(AD-2) 자리: §6.4 숨김 — 2-E7에서 adsAvailable()일 때만 이 아래 줄에 붙인다
   return box;
@@ -160,4 +160,41 @@ function shardsTab(p: ProfileData, cfg: ShopConfig, shards: number, act: ShopAct
   };
   paint();
   return h('div', { cls: 'scol' }, bar, grid);
+}
+
+/** 확률 % 표시(소수 둘째 자리). 값은 packOdds 그대로 — 화면에 숫자를 따로 적지 않는다(§2.4) */
+export const pct = (p: number): string => `${p.toFixed(2)}%`;
+
+/** 2-E2 확률 보기 시트: 칸별 등급 확률 · 카드별 확률(칸 1·2 / 칸 3) · 천장 규칙과 내 천장 수 · 골드 안내 */
+export function renderOddsSheet(odds: PackOdds, left: { hero: number; legend: number }, onClose?: () => void): HTMLElement {
+  const ov = h('div', { cls: 'overlay soddsov' });
+  const close = (): void => { ov.remove(); onClose?.(); };
+  ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+  const rar = [...new Set(odds.slots.flat().map((x) => x.rarity))];
+  const order = [...new Set(odds.cards.map((c) => c.rarity))];
+  const allRar = [...order, ...rar.filter((r) => !order.includes(r))];
+  const cell = (slot: number, r: string): string => { const x = odds.slots[slot]?.find((y) => y.rarity === r); return x ? pct(x.p) : '—'; };
+  const slotTable = h('table', { cls: 'sotab' },
+    h('thead', {}, h('tr', {}, h('th', { textContent: '등급' }), ...odds.slots.map((_, i) => h('th', { textContent: `${i + 1}번째 칸` })))),
+    h('tbody', {}, ...allRar.map((r) => h('tr', { cls: r === '전설' ? 'legend' : '' }, h('td', { textContent: r }), ...odds.slots.map((_, i) => h('td', { textContent: cell(i, r) }))))));
+  const n = odds.slots.length;
+  const early = n > 1 ? `1~${n - 1}번째 칸` : '1번째 칸';
+  const cardTable = h('table', { cls: 'sotab socards' },
+    h('thead', {}, h('tr', {}, h('th', { textContent: '카드' }), h('th', { textContent: '등급' }), h('th', { textContent: early }), h('th', { textContent: `${n}번째 칸` }))),
+    h('tbody', {}, ...odds.cards.map((c) => h('tr', { cls: c.rarity === '전설' ? 'legend' : '' },
+      h('td', { textContent: c.name }), h('td', { textContent: c.rarity }), h('td', { textContent: pct(c.pSlot12) }), h('td', { textContent: pct(c.pSlot3) })))));
+  const pity = h('ul', { cls: 'sopity' },
+    h('li', { textContent: `영웅·전설 없이 ${odds.pity.hero - 1}팩을 연 뒤 ${odds.pity.hero}번째 팩은 ${n}번째 칸이 영웅이 돼요. 영웅이나 전설이 나오면 다시 셉니다.` }),
+    h('li', { textContent: `전설 없이 ${odds.pity.legend - 1}팩을 연 뒤 ${odds.pity.legend}번째 팩은 ${n}번째 칸이 전설이 돼요(영웅 보장보다 먼저). 전설이 나오면 다시 셉니다.` }),
+    h('li', { cls: 'spity', textContent: `지금: 영웅 보장까지 ${left.hero}팩 · 전설 보장까지 ${left.legend}팩` }));
+  const sheet = h('div', { cls: 'soddssheet', role: 'dialog' },
+    h('header', { cls: 'sohead' }, h('b', { textContent: '골드 카드팩 확률' }), h('span', { cls: 'm1grow' }),
+      h('button', { cls: 'soclose', textContent: '닫기', onclick: close })),
+    h('div', { cls: 'sobody' },
+      h('p', { cls: 'sogold', textContent: '이 팩은 플레이로 얻은 골드로만 열 수 있어요.' }),
+      h('h4', { textContent: '칸별 등급 확률' }), slotTable,
+      h('h4', { textContent: '보장(천장)' }), pity,
+      h('h4', { textContent: `카드별 확률 (${odds.cards.length}장)` }), cardTable));
+  ov.append(sheet);
+  return ov;
 }
