@@ -13,7 +13,8 @@ import { cardArtUrl, iconUrl } from './art';
 import { renderRegionMap } from './m1/regionMap';
 import { renderDeckEdit } from './m1/deckEdit';
 import { renderCollection } from './m1/collection';
-import { renderShop, type ShopTab } from './m2/shop';
+import { pityText, renderShop, type ShopTab } from './m2/shop';
+import { fakePackResult, renderPackOpen } from './m2/packOpen';
 import { renderStageResult } from './m1/stageResult';
 import { renderPickReward } from './m2/pickReward';
 
@@ -1294,10 +1295,21 @@ export class GameApp {
     this.mountM1(renderShop(p, cfg, today(), tab, {
       onBack: () => void this.showRegion(),
       onTab: (t) => void this.showShop(t),
-      onBuyPack: () => soon('팩 열기'),
+      onBuyPack: () => this.showPackPreview(),
       onBuySingle: () => soon('낱장 사기'),
       onCraft: () => soon('카드 만들기'),
     }, storyService.packOdds?.()));
+  }
+
+  /** 2-E3 팩 열기 연출 미리보기(1-E3 openPack 전): 가짜 결과, 골드·저장 변화 없음 */
+  private async showPackPreview(): Promise<void> {
+    const odds = storyService.packOdds?.();
+    const cfg = shopCfg();
+    const p = await this.loadProfile();
+    if (!odds || !cfg || !p) return;
+    this.mountM1(renderPackOpen({
+      cards: fakePackResult(odds, p), pityLine: pityText(p, cfg), preview: true, againLabel: '한 번 더 보기',
+    }, { onDone: () => void this.showShop('pack'), onAgain: () => void this.showPackPreview() }));
   }
 
   /** 2-D 컬렉션 */
