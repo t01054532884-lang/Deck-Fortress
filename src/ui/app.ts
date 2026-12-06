@@ -1,22 +1,27 @@
 // 준비/전투 화면(기획서 13장). 상태는 Game.view()/이벤트로만 그리고, 변경은 Game.execute로만 한다.
-import type { Cell, DomainEvent, GameView, PlacementPreview, ResultSummary, Rotation, SaveData, StarterDeckInfo, TutorialInput } from '../core/api';
+import type { Cell, DomainEvent, GameView, PlacementPreview, ProfileData, ResultSummary, Rotation, SaveData, StageCompletion, StarterDeckInfo, TutorialInput } from '../core/api';
 import {
-  SaveError, TelemetryRecorder, defaultContent, instrumentGame, reasonText,
+  ProfileError, SaveError, TelemetryRecorder, contentForStage, defaultContent, instrumentGame, reasonText, storyService,
   type DeckFortressFactory, type InstrumentedGame,
 } from '../core';
-import type { Platform } from '../platform';
+import { PROFILE_KEY, type Platform } from '../platform';
 import { BoardRenderer, BUFF_NAME, buffText, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, needsCell, needsHandTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
+import { renderRegionMap } from './m1/regionMap';
+import { renderDeckEdit } from './m1/deckEdit';
+import { renderCollection } from './m1/collection';
 
 const SAVE_KEY = 'run';
+/** 진행 중인 판이 지역 스테이지면 그 id(없으면 G1 테스트 판). 체크포인트 복원 때 스테이지 콘텐츠로 되살린다. */
+const STAGE_KEY = 'runStage';
 const LOG_KEY = 'telemetry';
 const PREFS_KEY = 'prefs';
 const MUL_LIMIT = defaultContent().balance.deck.openingMulliganLimit;
 const LOG_MAX_LINES = 20000;
 /** 웹(Safari localStorage 약 5MB, 저장 백업 사본 포함)에는 마지막 이만큼만 저장해 게임 저장 공간을 지킨다. */
 const LOG_WEB_STORE_LINES = 2500;
-export const VERSION = `0.0.5-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
+export const VERSION = `0.0.6-p0${import.meta.env.VITE_MAX_WAVE ? `-w${import.meta.env.VITE_MAX_WAVE}` : ''}`;
 let cmdSeq = 0;
 const newId = () => `${Date.now().toString(36)}-${(cmdSeq++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const R = (code: string | undefined) => (code ? reasonText(code) : '');
@@ -51,6 +56,12 @@ export class GameApp {
   private savedAt = '';
   private hudKey = '';
   private overlay: HTMLElement | null = null;
+  /** M1 전체 화면(지도·덱 편집·컬렉션·결과). 전투 화면 위에 덮는다. */
+  private m1: HTMLElement | null = null;
+  /** 지금 판의 스테이지 id(G1 테스트 판이면 null) */
+  private stageId: string | null = null;
+  /** 결과를 프로필에 한 번만 반영하기 위한 표시 */
+  private stageDone = false;
   private notice = '';
   private log: TelemetryRecorder | null = null;
   private logLines: string[] = [];
@@ -123,6 +134,7 @@ export class GameApp {
       h('p', { textContent: '덱 구성 × 공간 설계 × 자동 전투 — P0 시제품' }),
       cont, fresh,
       h('button', { textContent: '첫 플레이 안내로 새 게임', onclick: () => has ? this.confirm('안내를 켜고 새 게임을 시작합니다. 현재 진행이 사라집니다.', '새 게임 시작', () => this.newGame(true)) : this.newGame(true) }),
+      h('button', { textContent: '지역 1 지도 (M1 미리보기)', onclick: () => void this.showRegion() }),
       h('div', { cls: 'btnrow2' },
         h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
         h('button', { textContent: '설정', onclick: () => this.showSettings() })),
@@ -180,10 +192,22 @@ export class GameApp {
   }
 
   private continueFrom(text: string, fromBackup = false): void {
+    void this.platform.loadText(STAGE_KEY).then((t) => {
+      let sid: string | null = null;
+      try { sid = t ? ((JSON.parse(t) as { stageId?: string }).stageId ?? null) : null; } catch { sid = null; }
+      this.continueWith(text, fromBackup, sid);
+    }, () => this.continueWith(text, fromBackup, null));
+  }
+
+  private continueWith(text: string, fromBackup: boolean, stageId: string | null): void {
     let save: SaveData;
     try {
       save = JSON.parse(text) as SaveData;
-      const inner = this.factory.restore(save);
+      const inner = this.factory.restore(save); // 코어가 저장의 encounterId로 스테이지 보드·웨이브를 고른다
+      // 남은 runStage 표시가 이 저장과 다른 판 것이면(중간에 꺼진 경우 등) 무시: 엉뚱한 스테이지에 결과를 기록하지 않게
+      if (stageId && (save as { state?: { encounterId?: unknown } }).state?.encounterId !== stageId) stageId = null;
+      this.stageId = stageId;
+      this.stageDone = false;
       this.log = this.newLog();
       this.game = instrumentGame(inner, this.log, { seed: 0, resumedFrom: save });
     } catch (e) {
@@ -230,12 +254,15 @@ export class GameApp {
     this.log = this.newLog();
     const deckId = tutorial ? undefined : this.prefs.deckId;
     this.game = instrumentGame((tutorial ? this.tutorialFactory : this.factory).newGame(seed, deckId), this.log, { seed });
+    this.stageId = null;
+    void this.platform.store.clear(STAGE_KEY);
     this.mulOpen = true;
     void this.save();
     this.afterLoad(false);
   }
 
   private afterLoad(combatCheckpoint: boolean): void {
+    this.renderer.obstacles = (this.stageId ? contentForStage(defaultContent(), this.stageId) : defaultContent()).board.obstacles;
     this.mulSel = null;
     this.hideOverlay();
     this.clearSel();
@@ -647,12 +674,12 @@ export class GameApp {
         case 'defeat':
           void this.platform.store.clear(SAVE_KEY);
           void this.flushLog();
-          this.showEnd('패배', `웨이브 ${e.wave as number}에서 기지가 무너졌습니다. (처치 ${e.killed as number}, 누출 ${e.leaked as number})`);
+          void this.endGame('패배', `웨이브 ${e.wave as number}에서 기지가 무너졌습니다. (처치 ${e.killed as number}, 누출 ${e.leaked as number})`);
           break;
         case 'encounterWon':
           void this.platform.store.clear(SAVE_KEY);
           void this.flushLog();
-          this.showEnd('승리', `모든 웨이브를 막아냈습니다. 기지 체력 ${Math.ceil(e.coreHp as number)}`);
+          void this.endGame('승리', `모든 웨이브를 막아냈습니다. 기지 체력 ${Math.ceil(e.coreHp as number)}`);
           break;
       }
     }
@@ -683,7 +710,7 @@ export class GameApp {
   }
 
   /** 결과 화면(기획서 13장): 성공/실패, 도달 웨이브, 누출, 카드·타워별 유효 피해, 감속 기여, 덱, seed. */
-  private showEnd(title: string, msg: string): void {
+  private showEnd(title: string, msg: string, stage?: StageCompletion): void {
     document.querySelectorAll('.toast').forEach((t) => t.remove()); // 마지막 웨이브 토스트가 결과 제목을 가리지 않게
     let detail: HTMLElement | null = null;
     let sum: ResultSummary | null = null;
@@ -708,11 +735,23 @@ export class GameApp {
           `덱 ${sum.deck.cards.reduce((a, c) => a + c.count, 0)}장 · seed ${sum.seed}`,
         ].filter(Boolean).join(' · ') }));
     }
-    this.showOverlay(h('div', { cls: 'dialog wide' }, h('h2', { textContent: title }), h('p', { textContent: msg }), ...(detail ? [detail] : []),
-      h('div', { cls: 'endrow' },
+    const sid = this.stageId;
+    const leave = () => { this.game = null; this.view = null; };
+    const buttons = sid
+      ? [
+        h('button', { cls: 'primary', textContent: '지도', onclick: () => { leave(); void this.showRegion(sid); } }),
+        h('button', { textContent: '다시 하기', onclick: () => void this.startStage(sid) }),
+        h('button', { textContent: '덱 편집', onclick: () => { leave(); void this.showDeckEdit(); } }),
+        h('button', { textContent: '로그 내보내기', onclick: () => this.exportLog() }),
+      ]
+      : [
         h('button', { cls: 'primary', textContent: '재도전(같은 덱·새 seed)', onclick: () => this.newGame(false) }),
         h('button', { textContent: '로그 내보내기', onclick: () => this.exportLog() }),
-        h('button', { textContent: '타이틀', onclick: () => { this.game = null; this.view = null; void this.showTitle(); } }))));
+        h('button', { textContent: '타이틀', onclick: () => { leave(); void this.showTitle(); } }),
+      ];
+    this.showOverlay(h('div', { cls: 'dialog wide' }, h('h2', { textContent: sid ? `${sid} ${title}` : title }), h('p', { textContent: msg }),
+      ...(stage ? [this.stageResult(stage)] : []), ...(detail ? [detail] : []),
+      h('div', { cls: 'endrow' }, ...buttons)));
   }
 
   private refresh(): void {
@@ -843,6 +882,173 @@ export class GameApp {
     requestAnimationFrame(() => this.layout());
   }
 
+  // ───────── M1 화면 (데이터 = 코어 storyService, 프로필 = Platform.loadProfile/saveProfile) ─────────
+  private closeM1(): void {
+    this.m1?.remove();
+    this.m1 = null;
+  }
+
+  private mountM1(el: HTMLElement): void {
+    this.hideOverlay();
+    this.closeM1();
+    this.m1 = el;
+    document.body.append(el);
+  }
+
+  /**
+   * 프로필 읽기. 없으면 새 프로필(튜토리얼 덱). 손상이면 조용히 새로 만들지 않고 복구/새로 시작을 묻는다(null 반환).
+   * 예외: 목업 시절(0.0.6 이전 개발판) 프로필은 형식이 달라 새 프로필로 바꾸고 알린다.
+   */
+  private async loadProfile(): Promise<ProfileData | null> {
+    const r = await this.platform.loadProfile();
+    if (r.status === 'empty') {
+      const p = storyService.newProfile();
+      await this.saveProfile(p);
+      return p;
+    }
+    if (r.status === 'ok') {
+      try { return storyService.parseProfile(r.text); } catch (e) {
+        if (/"mock"\s*:\s*true/.test(r.text)) {
+          const p = storyService.newProfile();
+          await this.saveProfile(p);
+          this.toast('미리보기용 진행 기록을 새 진행 기록으로 바꿨어요');
+          return p;
+        }
+        const b = await this.platform.store.load(`${PROFILE_KEY}.bak`);
+        this.showProfileBroken(e instanceof ProfileError ? `E_PROFILE_${e.code}` : `E_PROFILE ${(e as Error).message}`, b.status === 'ok' ? b.text : null);
+        return null;
+      }
+    }
+    this.showProfileBroken(`E_PROFILE_${r.error}`, r.backup);
+    return null;
+  }
+
+  private async saveProfile(p: ProfileData): Promise<void> {
+    try { await this.platform.saveProfile(storyService.serializeProfile(p)); } catch { this.toast('진행 기록을 저장하지 못했습니다.'); }
+  }
+
+  private showProfileBroken(code: string, backup: string | null): void {
+    let restored: ProfileData | null = null;
+    if (backup) { try { restored = storyService.parseProfile(backup); } catch { restored = null; } }
+    this.closeM1();
+    this.showOverlay(h('div', { cls: 'dialog' },
+      h('h2', { textContent: '진행 기록을 읽을 수 없어요' }),
+      h('p', { textContent: restored ? '직전 백업은 멀쩡합니다. 백업으로 복구할 수 있어요(마지막 변경 하나가 빠질 수 있음).' : '백업도 읽을 수 없습니다. 처음부터 시작하면 모은 카드·별 기록이 사라집니다.' }),
+      ...(restored ? [h('button', { cls: 'primary', textContent: '백업으로 복구', onclick: () => void this.saveProfile(restored!).then(() => { this.toast('백업에서 복구했습니다'); return this.showRegion(); }) })] : []),
+      h('button', { textContent: '처음부터 시작', onclick: () => this.confirm('진행 기록을 지우고 처음부터 시작합니다.', '처음부터', () => void this.saveProfile(storyService.newProfile()).then(() => this.showRegion())) }),
+      h('button', { textContent: '타이틀', onclick: () => void this.showTitle() }),
+      h('div', { cls: 'meta', textContent: code })));
+  }
+
+  /** 2-B 지역 지도. focus = 처음 고를 스테이지 id(없으면 다음 할 스테이지). */
+  private async showRegion(focus?: string): Promise<void> {
+    const p = await this.loadProfile();
+    if (!p) return;
+    const region = storyService.listRegions(p)[0];
+    if (!region) { this.toast('지역 데이터가 없습니다'); return; }
+    const idx = focus ? region.stages.findIndex((s) => s.id === focus) : -1;
+    const el = renderRegionMap(region, p.deckSlots, {
+      onStart: (s) => {
+        // 출전 덱이 규칙에 안 맞으면 출전하지 않고 이유와 함께 덱 편집으로
+        const chk = storyService.checkDeck(p, p.decks[p.activeDeck]?.cards ?? []);
+        if (!chk.canStart) { this.toast(`출전 불가: ${chk.issues[0]?.message ?? '덱을 확인하세요'}`); void this.showDeckEdit(); return; }
+        void this.startStage(s.id);
+      },
+      onDeck: () => void this.showDeckEdit(),
+      onCollection: () => void this.showCollection(),
+      onBack: () => { this.closeM1(); void this.showTitle(); },
+      dev: [
+        { label: '개발: 다음 스테이지 ★3 클리어', run: () => {
+          const s = region.stages.find((x) => x.unlocked && !x.cleared);
+          if (!s) return this.toast('모두 클리어했어요');
+          const fake = { result: 'won', coreHp: 20, coreMaxHp: 20, totalLeaks: 0 } as unknown as ResultSummary;
+          const c = storyService.completeStage(p, s.id, fake);
+          void this.saveProfile(c.profile).then(() => {
+            this.toast(`${s.id} ★${c.stars}${c.rewardCards.length ? ` · 보상 ${c.rewardCards.map((x) => `${x.name}×${x.count}`).join(', ')}` : ''}`);
+            return this.showRegion(c.unlocked[0] ?? s.id);
+          });
+        } },
+        { label: '개발: 진행 초기화', run: () => this.confirm('진행 기록(카드·별·덱)을 처음 상태로 되돌립니다.', '초기화', () => void this.saveProfile(storyService.newProfile()).then(() => this.showRegion())) },
+      ],
+    }, idx >= 0 ? idx : undefined);
+    this.mountM1(el);
+  }
+
+  /** 2-C 덱 편집. 바뀔 때마다 프로필에 바로 저장. */
+  private async showDeckEdit(): Promise<void> {
+    const p = await this.loadProfile();
+    if (!p) return;
+    this.mountM1(renderDeckEdit(p, storyService, {
+      onChange: (np) => void this.saveProfile(np),
+      onBack: () => void this.showRegion(),
+      notify: (m) => this.toast(m),
+    }));
+  }
+
+  /** 2-D 컬렉션 */
+  private async showCollection(): Promise<void> {
+    const p = await this.loadProfile();
+    if (!p) return;
+    this.mountM1(renderCollection(storyService.listCollection(p), {
+      onBack: () => void this.showRegion(),
+      onDeck: () => void this.showDeckEdit(),
+    }));
+  }
+
+  /** 지역 스테이지 전투 시작(사용 중인 덱). 1-1은 튜토리얼 미완료면 안내가 켜진다(코어가 판단). */
+  private async startStage(stageId: string): Promise<void> {
+    const p = await this.loadProfile();
+    if (!p) return;
+    const seed = (Date.now() & 0x7fffffff) >>> 0;
+    let game;
+    try { game = storyService.newStageGame(seed, p, stageId); } catch (e) {
+      this.toast(`출전할 수 없어요: ${(e as Error).message}`);
+      return;
+    }
+    this.closeM1();
+    this.log = this.newLog();
+    // newStageGame은 Game 계약으로 돌려주지만 실제는 DeckFortressGame(코어 story.ts) — 계측 래퍼가 그 타입을 받는다
+    this.game = instrumentGame(game as Parameters<typeof instrumentGame>[0], this.log, { seed });
+    this.stageId = stageId;
+    this.stageDone = false;
+    await this.platform.saveText(STAGE_KEY, JSON.stringify({ stageId })).catch(() => undefined); // 저장소는 JSON만 받는다
+    this.mulOpen = true;
+    void this.save();
+    this.afterLoad(false);
+  }
+
+  /** 판이 끝났을 때: 스테이지 판이면 프로필에 결과(별·보상·열림)를 한 번 반영한 뒤 결과 화면. */
+  private async endGame(title: string, msg: string): Promise<void> {
+    const sid = this.stageId;
+    if (!sid || this.stageDone) { this.showEnd(title, msg); return; }
+    this.stageDone = true;
+    void this.platform.store.clear(STAGE_KEY);
+    let done: StageCompletion | undefined;
+    try {
+      const sum = this.game!.summary();
+      const p = await this.loadProfile();
+      if (p) {
+        done = storyService.completeStage(p, sid, sum);
+        await this.saveProfile(done.profile);
+      }
+    } catch (e) {
+      this.toast(`결과를 기록하지 못했습니다: ${(e as Error).message}`);
+    }
+    this.showEnd(title, msg, done);
+  }
+
+  /** 결과 화면의 스테이지 줄: 별·첫 클리어 보상·덱 칸·새로 열린 스테이지 (2-E에서 연출 강화) */
+  private stageResult(c: StageCompletion): HTMLElement {
+    const star = (n: number) => '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n));
+    const lines: string[] = [];
+    if (c.won) lines.push(`이번 ${star(c.stars)}${c.bestStars > c.stars ? ` · 최고 ${star(c.bestStars)}` : ''}`);
+    if (c.rewardCards.length) lines.push(`첫 클리어 보상: ${c.rewardCards.map((x) => `${x.name}×${x.count}`).join(', ')}`);
+    if (c.deckSlots.after !== c.deckSlots.before) lines.push(`덱 칸 ${c.deckSlots.before} → ${c.deckSlots.after}`);
+    if (c.unlocked.length) lines.push(`새로 열림: ${c.unlocked.join(', ')}`);
+    if (!c.won) lines.push('별은 클리어해야 얻어요. 덱을 바꿔 다시 도전해 보세요.');
+    return h('div', { cls: 'stageres' + (c.won ? ' won' : '') }, ...lines.map((t) => h('div', { textContent: t })));
+  }
+
   // ───────── 오버레이·토스트 ─────────
   private showOverlay(content: HTMLElement): void {
     this.hideOverlay();
@@ -854,6 +1060,7 @@ export class GameApp {
     this.overlay = null;
   }
   private toast(msg: string): void {
+    document.querySelectorAll('.toast').forEach((o) => o.remove()); // 겹치지 않게 최신 것만
     const t = h('div', { cls: 'toast', textContent: msg });
     document.body.append(t);
     setTimeout(() => t.remove(), 1800);

@@ -41,7 +41,17 @@ export interface Platform extends IPlatformServices {
   onBack(cb: () => void): void;
   /** 사용자가 꺼낼 수 있는 곳에 텍스트 파일을 쓴다. 반환: 저장 위치 설명. */
   exportFile(name: string, text: string): Promise<string>;
+  /**
+   * M1 프로필(컬렉션·저장 덱·덱 칸·스테이지 기록) 저장 — 키 `df.profile`, 전투 체크포인트(SAVE_KEY)와 따로.
+   * 내용(JSON 문자열)의 형식·검증은 1팀 parseProfile/makeProfile. 여기는 원자적 저장(tmp → 검증 → bak → 교체)만.
+   * 저장소는 RawStorage(비동기 문자열 키-값) 하나로 갈아 끼운다: 웹 localStorage / Electron 파일 / Capacitor Preferences
+   * (앱인토스 Storage는 M2에서 RawStorage 구현 하나만 더하면 된다).
+   */
+  loadProfile(): Promise<LoadResult>;
+  saveProfile(text: string): Promise<void>;
 }
+
+export const PROFILE_KEY = 'df.profile';
 
 export function createPlatform(): Platform {
   const native = window.dfNative;
@@ -65,14 +75,14 @@ export function createPlatform(): Platform {
     document.addEventListener('visibilitychange', () => {
       (document.hidden ? pauseCbs : resumeCbs).forEach((f) => f());
     });
-    if (kind === 'web') {
-      // 아이폰 Safari는 user-scalable=no를 무시하므로 핀치 확대를 직접 막는다(더블탭 확대는 CSS touch-action: manipulation)
-      for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
-      document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-      document.addEventListener('contextmenu', (e) => e.preventDefault()); // 길게 누르기 메뉴
-      // 앱인토스 게임 내비게이션 바 자리 확인용: 주소에 ?toss=1 (SDK 연동 전 임시)
-      if (new URLSearchParams(location.search).has('toss')) document.documentElement.classList.add('tossnav');
-    }
+    // 앱인토스 게임 내비게이션 바 자리 확인용: 주소에 ?toss=1 (SDK 연동 전 임시)
+    if (kind === 'web' && new URLSearchParams(location.search).has('toss')) document.documentElement.classList.add('tossnav');
+  }
+  if (kind === 'web' || kind === 'ios') {
+    // 아이폰 Safari·iOS 앱(WKWebView)은 user-scalable=no를 무시하므로 핀치 확대를 직접 막는다(더블탭 확대는 CSS touch-action: manipulation)
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    document.addEventListener('contextmenu', (e) => e.preventDefault()); // 길게 누르기 메뉴
   }
 
   return {
@@ -84,6 +94,8 @@ export function createPlatform(): Platform {
       return r.status === 'ok' ? r.text : null;
     },
     loadChecked: (k) => store.load(k),
+    loadProfile: () => store.load(PROFILE_KEY),
+    saveProfile: (t) => store.save(PROFILE_KEY, t),
     onPause: (cb) => pauseCbs.push(cb),
     onResume: (cb) => resumeCbs.push(cb),
     onBack: (cb) => backCbs.push(cb),
