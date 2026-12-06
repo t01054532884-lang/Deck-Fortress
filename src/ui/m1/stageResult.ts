@@ -15,6 +15,23 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEle
   return el;
 }
 
+/** 뒷면 → 탭하면 앞면으로 뒤집히는 카드(결과 화면·팩 열기 공용). onOpen은 처음 뒤집힐 때 1번 */
+export function flipCard(cardId: string, title: string, ariaBack: string, onOpen?: () => void): { el: HTMLButtonElement; flip: () => void } {
+  const ci = cardInfo(cardId);
+  const art = cardArtUrl(cardId);
+  const front = h('div', { cls: 'srcard-front' },
+    h('span', { cls: 'dcost', textContent: String(ci.cost) }),
+    h('div', { cls: 'srcard-art' }, ...(art ? [h('img', { src: art, alt: '' })] : [h('span', { textContent: ci.name.slice(0, 1) })])),
+    h('b', { textContent: title }),
+    h('span', { cls: 'srcard-type', textContent: ci.type }),
+    h('span', { cls: 'srcard-eff', textContent: ci.effect }));
+  const card = h('button', { cls: 'srcard', title: '탭해서 뒤집기' }, h('div', { cls: 'srcard-in' }, h('div', { cls: 'srcard-back' }, h('span', { textContent: '?' })), front));
+  card.setAttribute('aria-label', ariaBack);
+  const flip = (): void => { if (card.classList.contains('open')) return; card.classList.add('open'); card.setAttribute('aria-label', ci.name); onOpen?.(); };
+  card.onclick = flip;
+  return { el: card, flip };
+}
+
 export interface StageResultInfo {
   stageId: string;
   stageName: string;
@@ -64,20 +81,9 @@ export function renderStageResult(c: StageCompletion, info: StageResultInfo, act
     const row = h('div', { cls: 'srcards' });
     const flips: (() => void)[] = [];
     for (const [i, r] of reward.entries()) {
-      const ci = cardInfo(r.cardId);
-      const art = cardArtUrl(r.cardId);
-      const front = h('div', { cls: 'srcard-front' },
-        h('span', { cls: 'dcost', textContent: String(ci.cost) }),
-        h('div', { cls: 'srcard-art' }, ...(art ? [h('img', { src: art, alt: '' })] : [h('span', { textContent: ci.name.slice(0, 1) })])),
-        h('b', { textContent: r.count > 1 ? `${r.name} ×${r.count}` : r.name }),
-        h('span', { cls: 'srcard-type', textContent: ci.type }),
-        h('span', { cls: 'srcard-eff', textContent: ci.effect }));
-      const card = h('button', { cls: 'srcard', title: '탭해서 뒤집기' }, h('div', { cls: 'srcard-in' }, h('div', { cls: 'srcard-back' }, h('span', { textContent: '?' })), front));
-      card.setAttribute('aria-label', `보상 카드 ${i + 1}`);
-      const flip = () => { if (card.classList.contains('open')) return; card.classList.add('open'); card.setAttribute('aria-label', r.name); };
-      card.onclick = flip;
-      flips.push(flip);
-      row.append(card);
+      const fc = flipCard(r.cardId, r.count > 1 ? `${r.name} ×${r.count}` : r.name, `보상 카드 ${i + 1}`);
+      flips.push(fc.flip);
+      row.append(fc.el);
     }
     right.append(row);
     // 별이 다 켜진 뒤 차례로 앞면(탭하면 바로)
