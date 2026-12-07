@@ -1,11 +1,11 @@
 // M2 상점 코어(1-E1·1-E3). 수치는 모두 economy.json(Content.economy.shop)에서 온다.
 // 확률 보기 화면은 packOdds 계산값만 그린다(2팀 m2-화면-계획 §2.3·§2.8).
 import type { Content, ShopConfig } from '../content/types';
-import type { BuySingleResult, CardGrantOutcome, CraftCheck, CraftResult, DailySingle, EnhanceInfo, EnhanceResult, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
+import type { AdRewardKind, AdRewardResult, AdRewardStatus, BuySingleResult, CardGrantOutcome, CraftCheck, CraftResult, DailySingle, EnhanceInfo, EnhanceResult, PackCardResult, PackOdds, PackOpenResult, PackSource, ProfileData } from './api';
 import { rngFloat, rngInt, seedToState, type RngHolder } from './prng';
 import { enhanceEffect } from './enhance';
 
-export type ShopErrorCode = 'noShop' | 'noGold' | 'adLimit' | 'needToday' | 'notV2' | 'noShards' | 'notInPool' | 'cardMaxed' | 'alreadyBought' | 'badSlot' | 'maxLevel' | 'notOwned' | 'noMaterial';
+export type ShopErrorCode = 'noShop' | 'noGold' | 'adLimit' | 'needToday' | 'notV2' | 'noShards' | 'notInPool' | 'cardMaxed' | 'alreadyBought' | 'badSlot' | 'maxLevel' | 'notOwned' | 'noMaterial' | 'badKind';
 /** 상점 동작 실패(골드 부족·광고 한도 등). 프로필은 바뀌지 않는다. */
 export class ShopError extends Error {
   constructor(public readonly code: ShopErrorCode, detail = '') {
@@ -292,4 +292,43 @@ export function enhance(content: Content, p: ProfileData, cardId: string): Enhan
   q.shards! -= info.shardsNeeded;
   q.wallet!.gold -= info.gold;
   return { profile: q, cardId, level: info.level + 1, usedMaterial, usedShards: info.shardsNeeded, gold: info.gold };
+}
+
+// ── M2 1-E7 광고 보상(명세 §6.1). 광고 SDK는 모른다: 2팀이 userEarnedReward 뒤에만 부른다 ──
+
+function goldConfig(content: Content) {
+  const g = content.economy?.gold;
+  if (!g) throw new ShopError('noShop', 'economy.json이 없습니다');
+  return g;
+}
+
+/** 오늘 광고 보상 횟수(버튼 "오늘 n/한도"). 날짜가 바뀌었으면 0. 프로필은 안 바꿈 */
+export function adRewardStatus(content: Content, p: ProfileData, today: string): AdRewardStatus {
+  const g = goldConfig(content);
+  const s = shopConfig(content);
+  const same = p.daily?.date === today;
+  const ga = same ? p.daily!.adGold : 0;
+  const pa = same ? p.daily!.adPack : 0;
+  return {
+    gold: { used: ga, limit: g.adGoldDailyLimit, ok: ga < g.adGoldDailyLimit, amount: g.adGold },
+    pack: { used: pa, limit: s.pack.adPackDailyLimit, ok: pa < s.pack.adPackDailyLimit },
+  };
+}
+
+/** 광고 보상 주기: 'gold' = 골드 +adGold, 'pack' = 골드 팩 1개(openPack 'ad'). 한도 넘으면 adLimit, 프로필 그대로 */
+export function grantAdReward(content: Content, p: ProfileData, kind: AdRewardKind, today: string): AdRewardResult {
+  if (kind !== 'gold' && kind !== 'pack') throw new ShopError('badKind', String(kind));
+  if (!today) throw new ShopError('needToday', '광고 보상은 오늘 날짜가 필요');
+  if (!p.wallet || !p.daily || !p.pack || !p.enhance) throw new ShopError('notV2', '프로필 v2가 아님');
+  if (kind === 'pack') {
+    const pack = openPack(content, p, 'ad', today);
+    return { kind, profile: pack.profile, pack, used: pack.profile.daily!.adPack, limit: shopConfig(content).pack.adPackDailyLimit };
+  }
+  const g = goldConfig(content);
+  const q = clone(p);
+  rollDaily(q, today);
+  if (q.daily!.adGold >= g.adGoldDailyLimit) throw new ShopError('adLimit', `오늘 ${q.daily!.adGold}/${g.adGoldDailyLimit}`);
+  q.daily!.adGold++;
+  q.wallet!.gold += g.adGold;
+  return { kind, profile: q, gold: g.adGold, used: q.daily!.adGold, limit: g.adGoldDailyLimit };
 }

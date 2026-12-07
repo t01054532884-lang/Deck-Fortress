@@ -1,12 +1,12 @@
 // M1 이야기 모드(1-C): 프로필 모델·검증·직렬화, 지역·스테이지 목록, 덱 편집, 스테이지 전투 시작.
 // 순수 TS. 저장소 읽기·쓰기는 플랫폼(2팀)이 하고, 여기서는 텍스트 ↔ 검증된 객체만 다룬다.
-import type { PackOpenResult, PackSource } from './api';
+import type { AdRewardKind, PackOpenResult, PackSource } from './api';
 import type { Cell, CollectionCard, DeckCardEntry, DeckCheckView, ProfileData, RegionInfo, ResultSummary, StageCompletion, StageInfo, StoryService } from './api';
 import type { Content } from '../content/types';
 import { checkDeck } from '../content/deckRules';
 import { DeckFortressGame } from './game';
 import { contentForStage } from './stage';
-import { ackPack, buySingle, craftCard, craftCheck, craftCost, dailySingles, enhance, enhanceInfo, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
+import { ackPack, adRewardStatus, buySingle, grantAdReward, craftCard, craftCheck, craftCost, dailySingles, enhance, enhanceInfo, grantCard, openPack, packOdds, rollDaily as rollDailyShop } from './shop';
 
 export const PROFILE_SCHEMA_VERSION = 2;
 export const TUTORIAL_DECK_ID = 'starter-tutorial';
@@ -337,6 +337,12 @@ export function createStoryService(content: Content): DeckFortressStoryService {
     },
     buySingle(p: ProfileData, slot: number, today: string, ownerKey?: string) {
       return buySingle(content, p, slot, today, ownerKey);
+    },
+    adRewardStatus(p: ProfileData, today: string) {
+      return adRewardStatus(content, p, today);
+    },
+    grantAdReward(p: ProfileData, kind: AdRewardKind, today: string) {
+      return grantAdReward(content, p, kind, today);
     },
     enhanceInfo(p: ProfileData, cardId: string) {
       return enhanceInfo(content, p, cardId);
