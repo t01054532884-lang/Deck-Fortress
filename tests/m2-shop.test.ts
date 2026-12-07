@@ -36,7 +36,7 @@ describe('economy.json 상점 로드 (1-E1)', () => {
     expect(shop.shards.craft).toEqual({ 일반: 40, 희귀: 100, 영웅: 400, 전설: 1600 });
     expect(shop.enhance.materials['전설']).toEqual([1, 1, 2]);
     expect(shop.enhance.goldStep).toEqual([1, 2, 3]);
-    expect(shop.enhance.effectPerLevel).toEqual([0.05, 0.1, 0.15]);
+    expect(shop.enhance.effectPerLevel).toEqual([0.03, 0.06, 0.09]);
   });
 
   it('칸 확률 합이 100이 아니면 거부', () => {

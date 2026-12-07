@@ -25,6 +25,29 @@ export interface ExperimentConfig {
   deckCards?: DeckEntry[];
   /** M2 1-E9: 덱 카드 모두 이 강화 단계(0 = 강화 없음) */
   enhance?: number;
+  /** M2 1-E9 확정안(명세 §5.4 ⓐ) 현실 강화량: r1 = 공격탑 4장 강화 1, r2 = 12장 중 2장 강화 2 + 8장 강화 1(공격탑 먼저). enhance보다 우선 */
+  enhancePlan?: 'r1' | 'r2';
+}
+
+/**
+ * 현실 강화량 배정(장수로 셈). 우선순위: 공격탑(덱 순서) → 지원·덫·전설 효과 카드 → 나머지(방벽·전술, 효과 없음).
+ * 같은 카드는 단계가 하나라, 남은 장수에 통째로 들어가는 카드만 고른다.
+ */
+export function enhancePlanLevels(content: Content, deck: readonly DeckEntry[], plan: 'r1' | 'r2'): Record<string, number> {
+  const def = (id: string) => content.cards.get(id)!;
+  const tier = (id: string) => (def(id).kind === 'tower' && def(id).tower ? 0 : def(id).kind === 'trap' || def(id).kind === 'support' || def(id).pulseEffect ? 1 : 2);
+  const order = deck.map((e, i) => ({ ...e, i })).sort((a, b) => tier(a.cardId) - tier(b.cardId) || a.i - b.i);
+  const out: Record<string, number> = {};
+  const fill = (lv: number, budget: number, only?: (id: string) => boolean) => {
+    for (const e of order) {
+      if (out[e.cardId] || (only && !only(e.cardId)) || e.count > budget) continue;
+      out[e.cardId] = lv;
+      budget -= e.count;
+    }
+  };
+  if (plan === 'r1') fill(1, 4, (id) => tier(id) === 0);
+  else { fill(2, 2); fill(1, 8); }
+  return out;
 }
 
 export interface TowerMetric { towerWaves: number; dmgPerTowerWave: number; perSupply: number; share: number; overkillRatio: number; areaMax: number }
@@ -60,7 +83,7 @@ function transformDeck(deck: readonly DeckEntry[], cfg: ExperimentConfig): DeckE
 
 function playRun(content: Content, cfg: ExperimentConfig, bot: BotKind, deckId: string, seed: number) {
   const deck = transformDeck(cfg.deckCards ?? content.starterDecks.get(deckId)!.cards, cfg);
-  const enhance = cfg.enhance ? Object.fromEntries(deck.map((e) => [e.cardId, cfg.enhance!])) : undefined;
+  const enhance = cfg.enhancePlan ? enhancePlanLevels(content, deck, cfg.enhancePlan) : cfg.enhance ? Object.fromEntries(deck.map((e) => [e.cardId, cfg.enhance!])) : undefined;
   const factory = createGameFactory(content, { skipDeckRules: !!(cfg.replace || cfg.exclude || cfg.deckCards), ...(enhance ? { enhance } : {}) });
   const log = new TelemetryRecorder(content, { runId: `${bot}-${deckId}-${seed}`, build: 'balance-sim', platform: 'headless', now: () => '' });
   const g = instrumentGame(factory.newGameWithDeck(seed, deck), log, { seed, deckId });
