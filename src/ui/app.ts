@@ -183,9 +183,12 @@ export class GameApp {
       h('h1', { textContent: 'DECK FORTRESS' }),
       h('p', { textContent: '덱 구성 × 공간 설계 × 자동 전투' }),
       ...(has ? [cont] : []), map,
-      h('div', { cls: 'btnrow2' },
-        h('button', { textContent: '설정', onclick: () => this.showSettings() }),
-        h('button', { textContent: '테스트 메뉴', onclick: () => this.showTestMenu(has) })),
+      // 테스트 메뉴는 개발 서버·TestFlight(VITE_DEV_MENU=1)만. 제출 빌드는 설정 버튼 하나
+      ...(DEV_MENU
+        ? [h('div', { cls: 'btnrow2' },
+          h('button', { textContent: '설정', onclick: () => this.showSettings() }),
+          h('button', { textContent: '테스트 메뉴', onclick: () => this.showTestMenu(has) }))]
+        : [h('button', { textContent: '설정', onclick: () => this.showSettings() })]),
       h('div', { cls: 'meta', textContent: `버전 ${VERSION} · 콘텐츠 ${defaultContent().contentVersion} · ${this.platform.kind} · 저장: ${where}` }),
     ));
   }
