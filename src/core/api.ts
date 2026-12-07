@@ -333,6 +333,14 @@ export interface StoryService {
   dailySingles?(p: ProfileData, today: string, ownerKey?: string): DailySingle[];
   /** 낱장 사기(칸마다 하루 1장). 실패 ShopError(noGold | alreadyBought | badSlot) */
   buySingle?(p: ProfileData, slot: number, today: string, ownerKey?: string): BuySingleResult;
+  /** M2 1-E7 광고 보상 오늘 횟수(버튼 "오늘 n/5" 표시용). 프로필은 안 바꿈 */
+  adRewardStatus?(p: ProfileData, today: string): AdRewardStatus;
+  /**
+   * M2 1-E7 광고 보상 지급(명세 §6.1). 광고 SDK는 모름 — 2팀이 `userEarnedReward`를 받은 뒤에만 부른다.
+   * 'gold' = 골드 +adGold(하루 adGoldDailyLimit번), 'pack' = 골드 팩 1개(천장 포함, 하루 adPackDailyLimit번, openPack(p,'ad')와 같음).
+   * 돌려준 profile을 바로 저장. 실패 ShopError(adLimit | needToday | badKind | noShop | notV2) — 프로필 그대로
+   */
+  grantAdReward?(p: ProfileData, kind: AdRewardKind, today: string): AdRewardResult;
 }
 
 export interface StageCompletion {
@@ -395,6 +403,16 @@ export interface CraftResult { profile: ProfileData; cardId: string; rarity: str
 /** 오늘의 낱장 한 칸 */
 export interface DailySingle { slot: number; cardId: string; name: string; rarity: string; price: number; bought: boolean }
 /** 낱장을 산 결과. profile은 골드·카드·daily.singles가 이미 바뀐 것 — 받는 즉시 저장 */
+/** M2 1-E7 광고 보상 종류: AD-1 결과 화면 골드 / AD-2 상점 무료 팩 */
+export type AdRewardKind = 'gold' | 'pack';
+/** 광고 보상 하나의 오늘 상태. ok = 한도가 남음 */
+export interface AdRewardSlot { used: number; limit: number; ok: boolean }
+export interface AdRewardStatus { gold: AdRewardSlot & { amount: number }; pack: AdRewardSlot }
+/** 광고 보상 결과. used = 이번 것을 포함한 오늘 횟수 */
+export type AdRewardResult =
+  | { kind: 'gold'; profile: ProfileData; gold: number; used: number; limit: number }
+  | { kind: 'pack'; profile: ProfileData; pack: PackOpenResult; used: number; limit: number };
+
 export interface BuySingleResult { profile: ProfileData; slot: number; cardId: string; rarity: string; price: number; outcome: CardGrantOutcome; amount?: number }
 
 /** 카드 만들기 가능 여부. cost는 풀 밖이면 null */
