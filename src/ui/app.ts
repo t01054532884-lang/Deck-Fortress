@@ -8,6 +8,7 @@ import type { ShopConfig } from '../content/types';
 import { PROFILE_KEY, type Platform } from '../platform';
 import { trimLogLines } from '../platform/logTrim';
 import { setFakeAds } from '../platform/ads';
+import { DEV_MENU } from '../platform/buildFlags';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -1305,7 +1306,8 @@ export class GameApp {
       ...(shopCfg() ? { onShop: () => void this.showShop() } : {}),
       onBack: () => { this.closeM1(); void this.showTitle(); },
       onPick: (s) => { if (s.reward.pick) this.showPick({ stageId: s.id, stageName: s.name, ...s.reward.pick }, (ids) => void this.showDeckEdit(ids), () => void this.showRegion(s.id)); },
-      dev: [
+      // 스토어·앱인토스 제출 빌드(VITE_DEV_MENU 없음)에서는 목록째 없음
+      dev: !DEV_MENU ? [] : [
         { label: '개발: 다음 스테이지 ★3 클리어', run: () => {
           const s = region.stages.find((x) => x.unlocked && !x.cleared);
           if (!s) return this.toast('모두 클리어했어요');
