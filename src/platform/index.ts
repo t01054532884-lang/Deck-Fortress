@@ -6,6 +6,7 @@ import { Preferences } from '@capacitor/preferences';
 import { App } from '@capacitor/app';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 
+import { createFakeAds, type AdService } from './ads';
 export type PlatformKind = 'electron' | 'android' | 'ios' | 'web';
 
 interface NativeBridge {
@@ -35,6 +36,8 @@ const capRaw: RawStorage = {
 
 export interface Platform extends IPlatformServices {
   kind: PlatformKind;
+  /** 보상형 광고(2-E5). 지금은 가짜 구현만 — 개발 플래그 없으면 available() = false */
+  ads: AdService;
   store: SaveStore;
   loadChecked(key: string): Promise<LoadResult>;
   describeStorage(): Promise<string>;
@@ -88,6 +91,7 @@ export function createPlatform(): Platform {
   return {
     kind,
     store,
+    ads: createFakeAds(),
     saveText: (k, t) => store.save(k, t),
     loadText: async (k) => {
       const r = await store.load(k);

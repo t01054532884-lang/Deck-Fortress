@@ -7,6 +7,7 @@ import {
 import type { ShopConfig } from '../content/types';
 import { PROFILE_KEY, type Platform } from '../platform';
 import { trimLogLines } from '../platform/logTrim';
+import { setFakeAds } from '../platform/ads';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -1316,6 +1317,7 @@ export class GameApp {
             onAddToDeck: (ids) => void this.showDeckEdit(ids), onExportLog: () => this.toast('전투가 없어 로그가 없습니다'),
           }));
         } },
+        { label: this.platform.ads.available() ? '개발: 가짜 광고 끄기' : '개발: 가짜 광고 켜기', run: () => { setFakeAds(!this.platform.ads.available()); this.toast(this.platform.ads.available() ? '가짜 광고를 켰어요(상점에 광고 버튼)' : '가짜 광고를 껐어요'); void this.showRegion(); } },
         { label: '개발: 진행 초기화', run: () => this.confirm('진행 기록(카드·별·덱)을 처음 상태로 되돌립니다.', '초기화', () => void this.saveProfile(storyService.newProfile()).then(() => this.showRegion())) },
       ],
     }, idx >= 0 ? idx : undefined, {
@@ -1360,7 +1362,48 @@ export class GameApp {
       onBuyPack: () => void this.buyPack(),
       onBuySingle: (slot) => void this.buySingle(slot),
       onCraft: (id) => void this.craft(id),
-    }, { odds: storyService.packOdds?.(), isMaxed: (id) => craftMaxed(p, id), ...(pick ? { pick } : {}), ...(storyService.dailySingles ? { singles: storyService.dailySingles(p, today()) } : {}) }));
+      onAd: (kind) => void this.watchAd(kind),
+    }, {
+      odds: storyService.packOdds?.(), isMaxed: (id) => craftMaxed(p, id), ...(pick ? { pick } : {}),
+      ...(storyService.dailySingles ? { singles: storyService.dailySingles(p, today()) } : {}),
+      // §6.4: 광고를 못 보여 주는 빌드(adsAvailable false)면 광고 버튼 자리째 없음
+      ...(this.platform.ads.available() && storyService.adRewardStatus ? { ad: { status: storyService.adRewardStatus(p, today()), fake: this.platform.ads.fake } } : {}),
+    }));
+  }
+
+  /** 2-E5 보상형 광고: 광고 끝(earned) 뒤에만 grantAdReward → 바로 저장 → 골드는 토스트, 팩은 기존 팩 열기(연출 → ackPack) */
+  private adBusy = false;
+  private async watchAd(kind: 'gold' | 'pack'): Promise<void> {
+    if (this.adBusy || !storyService.grantAdReward) return;
+    const before = await this.loadProfile();
+    if (!before) return;
+    const st = storyService.adRewardStatus?.(before, today());
+    if (st && !st[kind].ok) { this.toast('오늘 광고 보상을 다 받았어요. 내일 다시 볼 수 있어요'); void this.showShop('pack'); return; }
+    this.adBusy = true;
+    this.showOverlay(h('div', { cls: 'dialog adwait' }, h('h2', { textContent: '광고 보는 중' }), h('p', { textContent: '끝까지 보면 보상을 받아요' })));
+    let out: 'earned' | 'dismissed' | 'failed';
+    try { out = await this.platform.ads.show(kind); } catch { out = 'failed'; }
+    this.hideOverlay();
+    this.adBusy = false;
+    if (out !== 'earned') {
+      this.toast(out === 'dismissed' ? '광고를 끝까지 보면 보상을 받아요' : '광고를 불러오지 못했어요. 잠시 뒤 다시 해 주세요');
+      void this.showShop('pack');
+      return;
+    }
+    // 광고를 보는 사이 프로필이 바뀌었을 수 있으니 다시 읽고 보상
+    const p = (await this.loadProfile()) ?? before;
+    let r;
+    try { r = storyService.grantAdReward(p, kind, today()); } catch (e) {
+      const code = e instanceof ShopError ? e.code : '';
+      this.toast(code === 'adLimit' ? '오늘 광고 보상을 다 받았어요. 내일 다시 볼 수 있어요' : `보상을 받지 못했어요: ${(e as Error).message}`);
+      void this.showShop('pack');
+      return;
+    }
+    await this.saveProfile(r.profile);
+    if (r.kind === 'gold') {
+      this.toast(`골드 +${r.gold} (오늘 ${r.used}/${r.limit})`);
+      void this.showShop('pack');
+    } else this.showPackOpen(r.profile, false);
   }
 
   /** 2-E 오늘의 낱장 사기(확인 창 없음, 관리자팀 승인): buySingle → 바로 저장 → 1장 뒤집기 */
@@ -1439,6 +1482,7 @@ export class GameApp {
     const price = cfg.pack.price;
     this.mountM1(renderPackOpen({
       cards: pend.cards, pityLine: pityText(p, cfg), replay, ...(pend.pityHit ? { pityHit: pend.pityHit } : {}),
+      ...(pend.source === 'ad' ? { title: '광고 카드팩' } : {}),
       ...(pend.source === 'gold' && gold >= price ? { againLabel: `한 팩 더 (골드 ${price})` } : {}),
     }, {
       onDone: () => void ack().then(() => (after ? after() : void this.showShop('pack'))),

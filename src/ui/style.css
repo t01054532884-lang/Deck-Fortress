@@ -608,3 +608,13 @@ button.on { outline: 2px solid var(--gold); }
   .cdetail.hasen { max-height: 50%; }
   .cdetail.hasen .cart { display: none; }
 }
+
+/* 2-E5 보상형 광고 줄(광고 래퍼가 available일 때만 있음) */
+.sadrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sad { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-color: #5fd3c6; }
+.sad .sadicon { font-style: normal; font-size: .8em; color: #5fd3c6; }
+.sad small { color: var(--muted); font-size: .78em; }
+.sad:disabled { opacity: .5; border-color: var(--line); }
+.sad:disabled .sadicon { color: var(--muted); }
+.sadfake { font-size: .72em; color: #ffb347; border: 1px dashed #ffb347; border-radius: 6px; padding: 2px 6px; }
+@media (orientation: portrait) and (max-width: 520px) { .sad { flex: 1 1 100%; justify-content: center; } }

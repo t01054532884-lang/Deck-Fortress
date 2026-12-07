@@ -1,7 +1,7 @@
 // 2-E1 상점 화면(가로 844×390 기준). 탭 = 카드팩 · 오늘의 낱장 · 조각 (결제·보석 탭 없음, 명세 §8).
-// 광고 버튼은 §6.4대로 숨긴다(2-E6·E7 광고 래퍼가 생기기 전까지 자리째 없음).
+// 광고 버튼은 §6.4대로 광고 래퍼(platform/ads)가 available일 때만 그린다(아니면 자리째 없음).
 // 수치는 모두 economy.json(shopConfig)·프로필에서 읽는다. 사기·만들기는 1팀 1-E3~E5가 오면 앱이 연결한다.
-import type { DailySingle, PackOdds, ProfileData } from '../../core/api';
+import type { AdRewardKind, AdRewardStatus, DailySingle, PackOdds, ProfileData } from '../../core/api';
 import type { ShopConfig } from '../../content/types';
 import { cardArtUrl } from '../art';
 import { cardInfo } from '../cardInfo';
@@ -26,6 +26,8 @@ export interface ShopActions {
   onBuyPack(): void;
   onBuySingle(slot: number): void;
   onCraft(cardId: string): void;
+  /** 보상형 광고 보기(골드·팩). 보상은 앱이 광고 끝(earned) 뒤에만 준다 */
+  onAd?(kind: AdRewardKind): void;
 }
 
 /** 화면 숫자(골드는 99,999까지 보임, §1) */
@@ -58,6 +60,8 @@ export interface ShopOptions {
   singles?: DailySingle[];
   /** 조각 탭에서 처음 골라 둘 카드 */
   pick?: string;
+  /** 광고 보상(코어 adRewardStatus). 광고를 못 보여 주는 빌드면 아예 없음 → 버튼 자리째 없음(§6.4) */
+  ad?: { status: AdRewardStatus; fake: boolean };
 }
 
 export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: ShopTab, act: ShopActions, opt: ShopOptions = {}): HTMLElement {
@@ -80,7 +84,11 @@ export function renderShop(p: ProfileData, cfg: ShopConfig, today: string, tab: 
 
   const body = h('div', { cls: 'sbody' });
   const openOdds = odds ? (): void => { root.append(renderOddsSheet(odds, pityLeft(p, cfg))); } : undefined;
-  if (tab === 'pack') body.append(packTab(p, cfg, gold, act, openOdds));
+  if (tab === 'pack') {
+    const col = h('div', { cls: 'scol' }, packTab(p, cfg, gold, act, openOdds));
+    if (opt.ad && act.onAd) col.append(adRow(opt.ad.status, opt.ad.fake, act));
+    body.append(col);
+  }
   else if (tab === 'singles') body.append(singlesTab(p, cfg, gold, act, opt));
   else body.append(shardsTab(p, cfg, shards, act, opt));
   root.append(body);
@@ -105,8 +113,23 @@ function packTab(p: ProfileData, cfg: ShopConfig, gold: number, act: ShopActions
       h('div', { cls: 'srow' },
         ...(openOdds ? [h('button', { cls: 'sodds', textContent: '확률 보기', onclick: openOdds })] : []),
         buy)));
-  // 광고 무료 팩(AD-2) 자리: §6.4 숨김 — 2-E7에서 adsAvailable()일 때만 이 아래 줄에 붙인다
   return box;
+}
+
+/** 광고 보상 줄(AD-1 골드 · AD-2 무료 팩). 오늘 다 받으면 "내일 다시" 회색 */
+function adRow(st: AdRewardStatus, fake: boolean, act: ShopActions): HTMLElement {
+  const btn = (kind: AdRewardKind, label: string, slot: { used: number; limit: number; ok: boolean }) => {
+    const b = h('button', { cls: 'sad', disabled: !slot.ok, onclick: () => act.onAd?.(kind) },
+      h('i', { cls: 'sadicon', textContent: '▶' }),
+      h('span', { textContent: slot.ok ? label : '내일 다시' }),
+      h('small', { textContent: `오늘 ${slot.used}/${slot.limit}` }));
+    b.dataset.ad = kind;
+    return b;
+  };
+  return h('section', { cls: 'sadrow' },
+    btn('gold', `광고 보고 골드 +${num(st.gold.amount)}`, st.gold),
+    btn('pack', '광고 보고 카드팩 1개', st.pack),
+    ...(fake ? [h('span', { cls: 'sadfake', textContent: '개발용 가짜 광고' })] : []));
 }
 
 function singlesTab(p: ProfileData, cfg: ShopConfig, gold: number, act: ShopActions, opt: ShopOptions): HTMLElement {
