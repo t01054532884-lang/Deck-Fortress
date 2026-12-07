@@ -23,6 +23,8 @@ export interface ExperimentConfig {
   stage?: string;
   /** M1: 시작 덱 대신 이 카드 목록(덱 id 자리에는 stage id) */
   deckCards?: DeckEntry[];
+  /** M2 1-E9: 덱 카드 모두 이 강화 단계(0 = 강화 없음) */
+  enhance?: number;
 }
 
 export interface TowerMetric { towerWaves: number; dmgPerTowerWave: number; perSupply: number; share: number; overkillRatio: number; areaMax: number }
@@ -57,9 +59,10 @@ function transformDeck(deck: readonly DeckEntry[], cfg: ExperimentConfig): DeckE
 }
 
 function playRun(content: Content, cfg: ExperimentConfig, bot: BotKind, deckId: string, seed: number) {
-  const factory = createGameFactory(content, { skipDeckRules: !!(cfg.replace || cfg.exclude || cfg.deckCards) });
-  const log = new TelemetryRecorder(content, { runId: `${bot}-${deckId}-${seed}`, build: 'balance-sim', platform: 'headless', now: () => '' });
   const deck = transformDeck(cfg.deckCards ?? content.starterDecks.get(deckId)!.cards, cfg);
+  const enhance = cfg.enhance ? Object.fromEntries(deck.map((e) => [e.cardId, cfg.enhance!])) : undefined;
+  const factory = createGameFactory(content, { skipDeckRules: !!(cfg.replace || cfg.exclude || cfg.deckCards), ...(enhance ? { enhance } : {}) });
+  const log = new TelemetryRecorder(content, { runId: `${bot}-${deckId}-${seed}`, build: 'balance-sim', platform: 'headless', now: () => '' });
   const g = instrumentGame(factory.newGameWithDeck(seed, deck), log, { seed, deckId });
   let maxAlive = 0;
   let lastWaveDmg: number | null = null;

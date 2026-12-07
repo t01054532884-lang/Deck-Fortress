@@ -20,6 +20,8 @@ const notation = (s: string, m2: boolean) => s.split('/').map((w) => ({ groups: 
 }) }));
 const STAGE_WAVES: Record<string, unknown[]> = env.M1_WAVES ? Object.fromEntries(Object.entries(JSON.parse(env.M1_WAVES) as Record<string, string>).map(([k, v]) => [k, notation(v, k.startsWith('2-'))])) : {};
 const TAG = env.M1_TAG ?? '';
+/** M2 1-E9: 덱 카드 모두 이 강화 단계 */
+const ENHANCE = Number(env.M1_ENHANCE ?? 0);
 /** 추가 콘텐츠 덮어쓰기(예: '{"enemies":{"E05":{"hp":1400}}}') */
 const EXTRA = env.M1_OVERRIDE ? (JSON.parse(env.M1_OVERRIDE) as Record<string, unknown>) : undefined;
 
@@ -32,7 +34,7 @@ describe.skipIf(!RUN)('M1 스테이지 밸런스', () => {
     for (const key of STAGES) {
       const stage = key.replace(/[ABC]$/, '');
       if (!DECKS[key]) throw new Error(`기준 덱 없음 ${key}`);
-      const r = runExperiment({ label: key, stage, deckCards: DECKS[key], seeds: SEEDS, bots: ['maze'], towersFirstUntilWave: OPENING, ...(Object.keys(STAGE_WAVES).length || EXTRA ? { override: { ...(EXTRA ?? {}), stageWaves: STAGE_WAVES } } : {}) });
+      const r = runExperiment({ label: key, stage, deckCards: DECKS[key], seeds: SEEDS, bots: ['maze'], towersFirstUntilWave: OPENING, ...(ENHANCE ? { enhance: ENHANCE } : {}), ...(Object.keys(STAGE_WAVES).length || EXTRA ? { override: { ...(EXTRA ?? {}), stageWaves: STAGE_WAVES } } : {}) });
       fs.writeFileSync(`${out}/${key}-${OPENING ? 'tower' : 'wall'}${TAG}.json`, JSON.stringify(r));
       const c = r.combos[0]!;
       console.log(key + TAG, (c.winRate * 100).toFixed(1) + '%', 'HP' + (c.wonHpAvg ?? 0).toFixed(1), 'leaks[' + c.leaksPerWave.map((x) => x.toFixed(1)) + ']', 'loss[' + c.lossesPerWave + ']', ...(c.lastWaveDmgAvg !== null ? ['lastDmg' + c.lastWaveDmgAvg.toFixed(2) + '/' + c.lastWaveRuns] : []), ...(c.bossNear3 !== null ? ['near3 ' + (c.bossNear3 * 100).toFixed(1) + '%/' + c.bossRuns] : []));
