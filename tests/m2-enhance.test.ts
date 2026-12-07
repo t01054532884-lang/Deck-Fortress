@@ -10,6 +10,8 @@ import { content, newGame } from './helpers';
 import { makeSave, parseSave, SaveError } from '../src/core/save';
 const err2 = (f: () => unknown) => { try { f(); } catch (e) { return e instanceof SaveError ? e.code : String(e); } return null; };
 
+const EP = content.economy!.shop!.enhance.effectPerLevel;
+const [K1, K2, K3] = EP.map((e) => 1 + e) as [number, number, number];
 const err = (f: () => unknown) => { try { f(); } catch (e) { return e instanceof ShopError ? e.code : String(e); } return null; };
 const owner = (over: (p: ProfileData) => void = () => {}): ProfileData => { const p = S.newProfile(); p.wallet!.gold = 10_000; p.shards = 0; over(p); return p; };
 
@@ -26,7 +28,7 @@ describe('강화 필요량 (§5.1)', () => {
     expect(seen).toEqual([[0, 1, 100], [1, 2, 200], [2, 3, 300]]);
     expect(q.enhance!.C09).toEqual({ level: 3, material: 0 });
     expect(q.wallet!.gold).toBe(10_000 - 600);
-    expect(S.enhanceInfo!(q, 'C09')).toMatchObject({ level: 3, canEnhance: false, reason: 'maxLevel', effect: 0.15, nextEffect: null });
+    expect(S.enhanceInfo!(q, 'C09')).toMatchObject({ level: 3, canEnhance: false, reason: 'maxLevel', effect: EP[2], nextEffect: null });
     expect(err(() => S.enhance!(q, 'C09'))).toBe('maxLevel');
   });
   it('전설 재료 1·1·2, 골드 400·800·1200, 일반(기본) 골드 50', () => {
@@ -60,27 +62,27 @@ describe('강화 필요량 (§5.1)', () => {
 describe('강화 효과 (§5.2)', () => {
   const c3 = contentWithEnhance(content, { C03: 3, R04: 2, C09: 1, C10: 3, H02: 3, H03: 1, L04: 3, C01: 3, C11: 3 });
   const card = (c: Content, id: string) => c.cards.get(id)!;
-  it('공격탑 피해 +15%, 덫 +10%, 방벽·전술은 그대로', () => {
-    expect(card(c3, 'C03').tower!.damage).toBeCloseTo(card(content, 'C03').tower!.damage * 1.15, 9);
+  it('공격탑 피해 +단계3·덫 +단계2(데이터 effectPerLevel), 방벽·전술은 그대로', () => {
+    expect(card(c3, 'C03').tower!.damage).toBeCloseTo(card(content, 'C03').tower!.damage * K3, 9);
     expect(card(c3, 'C03').tower!.interval).toBe(card(content, 'C03').tower!.interval);
-    expect(card(c3, 'R04').trap!.damage).toBeCloseTo(card(content, 'R04').trap!.damage * 1.1, 9);
+    expect(card(c3, 'R04').trap!.damage).toBeCloseTo(card(content, 'R04').trap!.damage * K2, 9);
     expect(card(c3, 'C01')).toEqual(card(content, 'C01'));
     expect(card(c3, 'C11')).toEqual(card(content, 'C11'));
   });
   it('지원은 효과 크기 상대값: 동력 간격 0.85 → 1−0.15×1.05, 증폭 +0.5 → ×1.15, 공명 1.3 → 1+0.3×1.15, 용광로 피해·화상', () => {
-    expect(card(c3, 'C09').adjacentEffect!.multiplier).toBeCloseTo(1 - 0.15 * 1.05, 9);
-    expect(card(c3, 'C10').adjacentEffect!.add).toBeCloseTo(0.5 * 1.15, 9);
-    expect(card(c3, 'H02').adjacentEffect!.byDistinctTowerKinds![4]).toBeCloseTo(1 + 0.3 * 1.15, 9);
-    expect(card(c3, 'H03').adjacentEffect!.multiplier).toBeCloseTo(1 + 0.25 * 1.05, 9);
-    expect(card(c3, 'H03').adjacentEffect!.burn!.damagePerTick).toBeCloseTo(card(content, 'H03').adjacentEffect!.burn!.damagePerTick * 1.05, 9);
+    expect(card(c3, 'C09').adjacentEffect!.multiplier).toBeCloseTo(1 - 0.15 * K1, 9);
+    expect(card(c3, 'C10').adjacentEffect!.add).toBeCloseTo(0.5 * K3, 9);
+    expect(card(c3, 'H02').adjacentEffect!.byDistinctTowerKinds![4]).toBeCloseTo(1 + 0.3 * K3, 9);
+    expect(card(c3, 'H03').adjacentEffect!.multiplier).toBeCloseTo(1 + 0.25 * K1, 9);
+    expect(card(c3, 'H03').adjacentEffect!.burn!.damagePerTick).toBeCloseTo(card(content, 'H03').adjacentEffect!.burn!.damagePerTick * K1, 9);
   });
-  it('전설 L04: 켜짐 피해만 +15%(상대값), 대가(냉각 간격)는 그대로', () => {
+  it('전설 L04: 켜짐 피해만 +단계3(상대값), 대가(냉각 간격)는 그대로', () => {
     const b = card(content, 'L04').pulseEffect!;
     const e = card(c3, 'L04').pulseEffect!;
-    expect(e.damageMultiplier).toBeCloseTo(1 + (b.damageMultiplier - 1) * 1.15, 9);
+    expect(e.damageMultiplier).toBeCloseTo(1 + (b.damageMultiplier - 1) * K3, 9);
     expect(e.offIntervalMultiplier).toBe(b.offIntervalMultiplier);
   });
-  it('시뮬레이션: 강화 3 화살탑의 한 방 피해 = 기본 × 1.15 (방어 0 적)', () => {
+  it('시뮬레이션: 강화 3 화살탑의 한 방 피해 = 기본 × (1+단계3) (방어 0 적)', () => {
     const hitOnce = (c: Content) => {
       const s = newGame(1).debugState();
       const t: StructureState = { entityId: 'tower-001', cardId: 'C03', anchor: [5, 2], rotation: 0, cells: [[5, 2]], level: 1, originalBuildCost: 2, placedWave: 1 };
@@ -96,7 +98,7 @@ describe('강화 효과 (§5.2)', () => {
     };
     const base = hitOnce(content);
     expect(base).toBeGreaterThan(0);
-    expect(hitOnce(c3)).toBeCloseTo(base * 1.15, 9);
+    expect(hitOnce(c3)).toBeCloseTo(base * K3, 9);
   });
 });
 
@@ -115,7 +117,7 @@ describe('강화 단계는 게임 상태·체크포인트에 저장', () => {
     const r = gameFactory.restore(save);
     expect(r.debugState().enhance).toEqual({ [inDeck]: 2 });
     const cOf = (x: unknown) => (x as { content: Content }).content;
-    expect(cOf(r).cards.get(inDeck)!.tower!.damage).toBeCloseTo(content.cards.get(inDeck)!.tower!.damage * 1.1, 9);
+    expect(cOf(r).cards.get(inDeck)!.tower!.damage).toBeCloseTo(content.cards.get(inDeck)!.tower!.damage * K2, 9);
     expect(cOf(r).cards.get('H01')).toEqual(content.cards.get('H01'));
   });
   it('잘못된 강화 단계 저장은 invalid_state', () => {
