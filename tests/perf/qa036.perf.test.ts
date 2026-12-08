@@ -3,11 +3,9 @@
 // 옵션: PERF_SECONDS(실시간 초, 기본 600 = 10분), PERF_FPS(기본 60), PERF_OUT(결과 JSON 경로)
 // 적은 삭제하지 않는다. 기지에 도달해 빠진 수만큼 즉시 다시 넣어 항상 60마리를 유지한다(체력·기지 HP는 충분히 크게).
 import { describe, expect, it } from 'vitest';
-import { DeckFortressGame } from '../../src/core/game';
-import { makeSave } from '../../src/core/save';
-import type { Cell } from '../../src/core/api';
-import type { CombatState, EnemyRt } from '../../src/sim/combat';
-import { nextStep } from '../../src/core/grid';
+import type { CombatState } from '../../src/sim/combat';
+import { openLoadScene, type LoadSceneFile } from '../../src/core/loadScene';
+import qa036 from '../../src/content/scenes/qa036.json';
 import { content } from '../helpers';
 
 // @types/node 없이 쓰기 위한 최소 타입
@@ -30,49 +28,14 @@ function stats(xs: number[]) {
   return { avgMs: +avg.toFixed(4), p50Ms: +pct(s, 50).toFixed(4), p95Ms: +pct(s, 95).toFixed(4), p99Ms: +pct(s, 99).toFixed(4), maxMs: +s.at(-1)!.toFixed(4) };
 }
 
-function buildScene(): DeckFortressGame {
-  const base = DeckFortressGame.create(content, 36).debugState();
-  // 경로(3행) 양옆 2·4행 x=1..10에 타워 20기 — 길은 막지 않는다
-  const cells: Cell[] = [];
-  for (let x = 1; x <= 10; x++) cells.push([x, 2], [x, 4]);
-  base.structures = cells.map((cell, i) => ({
-    entityId: `tower-${String(i + 1).padStart(3, '0')}`, cardId: TOWER_CARDS[i % 4]!, anchor: cell, rotation: 0, cells: [cell],
-    level: 1, originalBuildCost: content.cards.get(TOWER_CARDS[i % 4]!)!.cost, placedWave: 1,
-  }));
-  base.entitySeq = 20;
-  base.coreHp = 1e9;
-  base.coreMaxHp = 1e9;
-  const g = DeckFortressGame.restore(content, makeSave(content, 'PrepCheckpoint', base, [], []));
-  expect(g.execute({ kind: 'startCombat', commandId: 'perf-start' }).ok).toBe(true);
-  return g;
-}
-
-function topUp(cs: CombatState, ids: string[]) {
-  const b = content.board;
-  let i = 0;
-  while (cs.enemies.length < ENEMIES) {
-    const enemyId = ids[i++ % ids.length]!;
-    const d = content.enemies.get(enemyId)!;
-    const spawn: Cell = [b.spawn[0], b.spawn[1]];
-    const e: EnemyRt = {
-      spawnId: cs.nextSpawnId++, enemyId, hp: 1e9, maxHp: 1e9, speed: d.speed, armor: d.armor, leak: d.leak, slowMultiplier: d.slowMultiplier,
-      cell: spawn, next: nextStep(b, cs.dist, spawn) ?? spawn, progress: (cs.nextSpawnId * 0.37) % 0.99, slowAmount: 0, slowUntilTick: 0,
-    };
-    cs.enemies.push(e);
-  }
-}
-
 const BENCH = import.meta.env.MODE === 'bench' || !!process.env.PERF;
 
 describe.skipIf(!BENCH)('QA-036 부하 측정', () => {
   it(`적 ${ENEMIES}·타워 20·2배속 ${SECONDS}초`, async () => {
-    const g = buildScene();
+    // VIS-09: 장면은 src/content/scenes/qa036.json(개발 메뉴와 같은 파일). 열 때 60마리를 넣고 400틱 워밍업한다
+    const run = openLoadScene(content, qa036 as unknown as LoadSceneFile);
+    const g = run.game;
     const cs = g.debugCombat() as CombatState;
-    cs.schedule = [{ tick: Number.MAX_SAFE_INTEGER, enemyId: 'E01' }]; // 웨이브가 끝나지 않게
-    const ids = content.balance.scope.P0EnemyIds;
-    // 처음 60마리를 넣고 워밍업 동안 경로 위로 퍼지게 한다
-    topUp(cs, ids);
-    for (let warm = 0; warm < 400; warm++) { g.advanceTicks(1); topUp(cs, ids); }
 
     const frames = Math.round(SECONDS * FPS);
     const advanceMs: number[] = [];
@@ -92,7 +55,7 @@ describe.skipIf(!BENCH)('QA-036 부하 측정', () => {
       advanceMs.push(t1 - t0);
       viewMs.push(t2 - t1);
       maxAlive = Math.max(maxAlive, cs.enemies.length);
-      topUp(cs, ids);
+      run.afterAdvance();
       if (f % 600 === 0) heapPeak = Math.max(heapPeak, process.memoryUsage().heapUsed);
     }
     const wall = performance.now() - wall0;
@@ -105,7 +68,7 @@ describe.skipIf(!BENCH)('QA-036 부하 측정', () => {
       const t0 = performance.now();
       g.advanceTicks(1);
       tickMs.push(performance.now() - t0);
-      topUp(cs, ids);
+      run.afterAdvance();
       if (i % 1200 === 0) heapPeak = Math.max(heapPeak, process.memoryUsage().heapUsed);
     }
     const result = {
