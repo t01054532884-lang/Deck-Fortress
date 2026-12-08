@@ -11,6 +11,7 @@ import { setFakeAds } from '../platform/ads';
 import { DEV_MENU } from '../platform/buildFlags';
 import { buildInfo, buildLine } from '../platform/buildInfo';
 import { visScene, VIS_SEED } from './devCapture';
+import { openLoadScene, type LoadSceneFile, type LoadSceneRun } from '../core';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -211,6 +212,8 @@ export class GameApp {
       h('button', { textContent: 'G1 첫 플레이 안내로 새 게임', onclick: () => guard('안내를 켜고 새 게임을 시작합니다. 진행 중인 판이 사라집니다.', () => this.newGame(true)) }),
       h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
       h('button', { textContent: 'VIS 대표 장면 (1-3 · seed 7 · 배치 덮어쓰기, 저장 안 함)', onclick: () => guard('진행 중인 판은 그대로 두고 캡처용 판을 띄웁니다(저장 안 함).', () => this.visScene()) }),
+      h('button', { textContent: '부하 장면: QA-036 (탑 20 · 적 60 · 2배속 60초)', onclick: () => void this.openLoad('qa036') }),
+      h('button', { textContent: '부하 장면: 2-9 W8 보스 (2배속 60초)', onclick: () => void this.openLoad('boss29') }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
   }
 
@@ -404,6 +407,8 @@ export class GameApp {
   }
 
   private afterLoad(combatCheckpoint: boolean): void {
+    this.load?.badge.remove();
+    this.load = null; // 다른 판을 열면 부하 측정은 끝(openLoad는 이 뒤에 다시 켠다)
     this.bossTipShown = false;
     this.oppTipShown = false;
     this.leapTipShown = false;
@@ -798,6 +803,7 @@ export class GameApp {
       this.enemyPos.clear();
       for (const e of this.view.enemies) this.enemyPos.set(e.spawnId, [e.x, e.y]);
       const ev = this.game.advance(dt, this.speed);
+      this.load?.run.afterAdvance();
       this.simSec += Math.min(dt, 0.25) * this.speed;
       this.refresh();
       if (ev.length) this.handleEvents(ev);
@@ -808,6 +814,7 @@ export class GameApp {
       this.perf.frames++;
       if (this.perf.frames > 5) this.perf.worstMs = Math.max(this.perf.worstMs, dt * 1000);
       this.perf.maxEnemies = Math.max(this.perf.maxEnemies, this.view?.enemies.length ?? 0);
+      if (this.load) this.loadTick(t, dt * 1000);
     }
     this.fx = this.fx.filter((f) => t - f.t < f.dur);
     if (this.view) this.updateMarks();
@@ -846,6 +853,60 @@ export class GameApp {
     return { wave: v.wave, phase: v.phase };
   }
   resetPerf(): void { this.frameTimes = []; this.perf.maxEnemies = 0; this.perf.frames = 0; this.perf.worstMs = 0; }
+
+  // ───────── VIS-09 부하 장면(개발 메뉴 전용, 1팀 openLoadScene) ─────────
+  /** 진행 중인 부하 측정. 프레임 간격을 전부 모아 끝에 p95를 낸다(목표 20ms) */
+  private load: { run: LoadSceneRun; title: string; start: number; secs: number; times: number[]; maxEnemies: number; badge: HTMLElement; hidden: boolean } | null = null;
+
+  private async openLoad(which: 'qa036' | 'boss29'): Promise<void> {
+    if (!__DEV_MENU_BUILD__) return; // 제출 빌드: 빌드 상수 false라 아래 동적 import(장면 JSON)가 번들에서 빠진다
+    let run: LoadSceneRun, scene: LoadSceneFile;
+    try {
+      const mod = which === 'qa036' ? await import('../content/scenes/qa036.json') : await import('../content/scenes/m2-boss-2-9.json');
+      scene = mod.default as unknown as LoadSceneFile;
+      run = openLoadScene(defaultContent(), scene);
+    } catch (e) { this.toast(`부하 장면 열기 실패: ${(e as Error).message}`); return; }
+    this.closeM1();
+    this.log = this.newLog();
+    this.game = instrumentGame(run.game, this.log, { seed: 0 });
+    this.stageId = null;
+    this.captureMode = true; // 저장하지 않음
+    this.mulOpen = false;
+    this.afterLoad(false);
+    this.speed = scene.speed;
+    this.load?.badge.remove();
+    const badge = h('div', { cls: 'loadbadge', textContent: `${scene.title} · 측정 준비` });
+    this.boardWrap.append(badge);
+    this.load = { run, title: scene.title, start: -1, secs: scene.measureSeconds, times: [], maxEnemies: 0, badge, hidden: document.hidden };
+  }
+
+  private loadTick(t: number, ms: number): void {
+    const L = this.load!;
+    if (L.start < 0) { L.start = t; return; } // 첫 프레임 간격은 장면 여는 시간이라 뺀다
+    L.times.push(ms);
+    if (document.hidden) L.hidden = true; // 백그라운드면 브라우저가 프레임을 늦춰 측정이 무효
+    L.maxEnemies = Math.max(L.maxEnemies, this.view?.enemies.length ?? 0);
+    const el = (t - L.start) / 1000;
+    if (L.times.length % 30 === 0) L.badge.textContent = `${L.title} · ${el.toFixed(0)}/${L.secs}초 · 적 ${this.view?.enemies.length ?? 0} · ${this.speed}x`;
+    if (el < L.secs) return;
+    const a = [...L.times].sort((x, y) => x - y);
+    const pick = (q: number) => +(a[Math.min(a.length - 1, Math.floor(a.length * q))] ?? 0).toFixed(1);
+    const avg = a.reduce((s, x) => s + x, 0) / Math.max(1, a.length);
+    const r = { scene: L.title, seconds: L.secs, frames: a.length, fps: Math.round(1000 / Math.max(avg, 0.001)), p50ms: pick(0.5), p95ms: pick(0.95), p99ms: pick(0.99), worstMs: pick(1), maxEnemies: L.maxEnemies, pass: pick(0.95) <= 20, valid: !L.hidden };
+    L.badge.remove();
+    this.load = null;
+    this.game!.setPaused(true);
+    this.userPaused = true;
+    const line = `${this.boardWrap.querySelector(".buildtag")?.textContent ?? ""} · ${navigator.userAgent.match(/iPhone OS [\d_]+|Android [\d.]+|Windows NT [\d.]+|Mac OS X [\d_]+/)?.[0] ?? ''} · ${innerWidth}×${innerHeight}@${devicePixelRatio}`;
+    this.showOverlay(h('div', { cls: 'dialog' },
+      h('h2', { textContent: `부하 측정 결과 ${!r.valid ? '⚠ 무효(측정 중 화면이 백그라운드)' : r.pass ? '✓ 통과' : '✗ 초과'}` }),
+      h('p', { textContent: `${r.scene} · ${r.seconds}초 · 프레임 ${r.frames}` }),
+      h('p', { innerHTML: `p95 <b>${r.p95ms}ms</b> (목표 20ms) · 평균 ${r.fps}fps<br>p50 ${r.p50ms} · p99 ${r.p99ms} · 최악 ${r.worstMs}ms · 최대 적 ${r.maxEnemies}` }),
+      h('p', { cls: 'meta', textContent: line }),
+      h('button', { textContent: '결과 복사', onclick: () => void navigator.clipboard?.writeText(JSON.stringify({ ...r, env: line })).then(() => this.toast('복사했어요')) }),
+      h('button', { cls: 'primary', textContent: '닫기', onclick: () => this.hideOverlay() })));
+    console.info('[VIS-09 load]', JSON.stringify({ ...r, env: line }));
+  }
 
   private towerCell(entityId: unknown): [number, number] | null {
     const st = this.view?.structures.find((s) => s.entityId === entityId);

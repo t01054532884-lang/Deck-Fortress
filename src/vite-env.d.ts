@@ -5,3 +5,5 @@ interface ImportMetaEnv {
   readonly VITE_DEV_MENU?: string;
 }
 interface ImportMeta { readonly env: ImportMetaEnv }
+/** vite.config.ts define: 개발 메뉴 빌드(개발 서버 또는 VITE_DEV_MENU=1)면 true. 제출 빌드에서 개발 전용 코드를 빼는 데 쓴다 */
+declare const __DEV_MENU_BUILD__: boolean;
