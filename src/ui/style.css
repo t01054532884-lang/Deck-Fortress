@@ -85,6 +85,7 @@ button.on { outline: 2px solid var(--gold); }
 
 /* 첫 플레이 안내(비차단) · 결과 화면 */
 .tutbox { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; z-index: 5; }
+.buildtag { position: absolute; left: 4px; bottom: 2px; z-index: 4; pointer-events: none; font: 10px/1.2 system-ui, sans-serif; color: rgba(255,255,255,.75); background: rgba(0,0,0,.45); padding: 1px 5px; border-radius: 4px; margin: 0; }
 .tutbox[hidden] { display: none; }
 .tutpop { pointer-events: auto; background: rgba(20,40,70,.94); border: 1px solid #6ec8ff; border-radius: 10px; padding: 8px 10px; max-width: 520px; display: flex; gap: 10px; align-items: center; font-size: .92em; box-shadow: 0 4px 16px #0008; }
 .tutskip { pointer-events: auto; opacity: .85; }

@@ -10,6 +10,7 @@ import { trimLogLines } from '../platform/logTrim';
 import { setFakeAds } from '../platform/ads';
 import { DEV_MENU } from '../platform/buildFlags';
 import { buildInfo, buildLine } from '../platform/buildInfo';
+import { visScene, VIS_SEED } from './devCapture';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -119,6 +120,8 @@ export class GameApp {
   /** tutorialDone: true면 다음 새 게임에 안내 끔. shapeMode: true면 도형 모드(G1 비교용). deckId: 마지막으로 고른 시작 덱(없으면 기본 덱). */
   private prefs: { tutorialDone: boolean; shapeMode: boolean; deckId?: string; mazeTipSeen?: string[] } = { tutorialDone: false, shapeMode: false };
   private tutBox = h('div', { cls: 'tutbox' });
+  /** VIS 캡처 판: 저장하지 않는다(새 판·스테이지·이어하기로 바뀌면 꺼짐) */
+  private captureMode = false;
   private tutKey = '';
   private hadTutorial = false;
   // 성능 측정(A-5): 최근 프레임 시간, 동시 적 최대
@@ -136,6 +139,8 @@ export class GameApp {
     this.boardWrap.append(this.renderer.canvas);
     this.root.append(this.top, this.boardWrap, this.side, this.handbar);
     this.boardWrap.append(this.tutBox);
+    // VIS-01: 개발 빌드는 전투 화면 구석에도 빌드 줄(캡처마다 어떤 빌드인지 남도록). 제출 빌드는 없음
+    if (DEV_MENU) { const tag = this.buildMeta(); tag.classList.add('buildtag'); this.boardWrap.append(tag); }
     host.append(this.root);
     new ResizeObserver(() => this.layout()).observe(this.boardWrap);
     this.renderer.canvas.addEventListener('pointerdown', (e) => { this.downAt = { x: e.clientX, y: e.clientY }; });
@@ -205,7 +210,21 @@ export class GameApp {
       h('button', { textContent: 'G1 새 게임 (덱 고르기)', onclick: () => guard('진행 중인 판이 사라집니다.', () => (this.deckList().length > 1 ? this.pickDeck() : this.newGame(false))) }),
       h('button', { textContent: 'G1 첫 플레이 안내로 새 게임', onclick: () => guard('안내를 켜고 새 게임을 시작합니다. 진행 중인 판이 사라집니다.', () => this.newGame(true)) }),
       h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
+      h('button', { textContent: 'VIS 대표 장면 (1-3 · seed 7 · 배치 덮어쓰기, 저장 안 함)', onclick: () => guard('진행 중인 판은 그대로 두고 캡처용 판을 띄웁니다(저장 안 함).', () => this.visScene()) }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
+  }
+
+  /** VIS 비교 캡처 전용 판(개발 메뉴). 보급·손패를 무시한 고정 배치라 저장하지 않는다. */
+  private visScene(): void {
+    let g;
+    try { g = visScene(); } catch (e) { this.toast(`VIS 장면 실패: ${(e as Error).message}`); return; }
+    this.closeM1();
+    this.log = this.newLog();
+    this.game = instrumentGame(g, this.log, { seed: VIS_SEED });
+    this.stageId = null;
+    this.captureMode = true;
+    this.mulOpen = false;
+    this.afterLoad(false);
   }
 
   /** 처음 실행(2-G): 진행 기록도 진행 중인 판도 없으면 튜토리얼 덱이 든 새 프로필을 만들고 1-1(튜토리얼)을 바로 시작한다. */
@@ -318,6 +337,7 @@ export class GameApp {
       this.stageDone = false;
       this.log = this.newLog();
       this.game = instrumentGame(inner, this.log, { seed: 0, resumedFrom: save });
+      this.captureMode = false;
     } catch (e) {
       if (e instanceof SaveError && e.code === 'content_version') {
         // 규칙·수치가 바뀐 이전 버전 저장: 이어할 수 없음을 안내하고 새 게임(손상 아님)
@@ -375,6 +395,7 @@ export class GameApp {
     this.log = this.newLog();
     const deckId = tutorial ? undefined : this.prefs.deckId;
     this.game = instrumentGame((tutorial ? this.tutorialFactory : this.factory).newGame(seed, deckId), this.log, { seed });
+    this.captureMode = false;
     this.stageId = null;
     void this.platform.store.clear(STAGE_KEY);
     this.mulOpen = true;
@@ -403,7 +424,7 @@ export class GameApp {
   }
 
   private async save(): Promise<void> {
-    if (!this.game) return;
+    if (!this.game || this.captureMode) return;
     try {
       await this.platform.saveText(SAVE_KEY, JSON.stringify(this.game.snapshot()));
       this.savedAt = new Date().toLocaleTimeString();
@@ -1557,6 +1578,7 @@ export class GameApp {
     this.closeM1();
     this.log = this.newLog();
     this.game = instrumentGame(game, this.log, { seed });
+    this.captureMode = false;
     this.stageId = stageId;
     this.stageDone = false;
     await this.platform.saveText(STAGE_KEY, JSON.stringify({ stageId })).catch(() => undefined); // 저장소는 JSON만 받는다
