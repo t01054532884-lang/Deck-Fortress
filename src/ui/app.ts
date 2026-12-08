@@ -9,6 +9,7 @@ import { PROFILE_KEY, type Platform } from '../platform';
 import { trimLogLines } from '../platform/logTrim';
 import { setFakeAds } from '../platform/ads';
 import { DEV_MENU } from '../platform/buildFlags';
+import { buildInfo, buildLine } from '../platform/buildInfo';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -190,6 +191,7 @@ export class GameApp {
           h('button', { textContent: '테스트 메뉴', onclick: () => this.showTestMenu(has) }))]
         : [h('button', { textContent: '설정', onclick: () => this.showSettings() })]),
       h('div', { cls: 'meta', textContent: `버전 ${VERSION} · 콘텐츠 ${defaultContent().contentVersion} · ${this.platform.kind} · 저장: ${where}` }),
+      ...(DEV_MENU ? [this.buildMeta()] : []),
     ));
   }
 
@@ -198,6 +200,7 @@ export class GameApp {
     const guard = (msg: string, fn: () => void) => (has ? this.confirm(msg, '새로 시작', fn) : fn());
     this.showOverlay(h('div', { cls: 'dialog' },
       h('h2', { textContent: '테스트 메뉴' }),
+      this.buildMeta(),
       h('p', { textContent: '예전 G1 프로토타입 판(맵 M01)입니다. 지역 진행 기록과 상관없어요.' }),
       h('button', { textContent: 'G1 새 게임 (덱 고르기)', onclick: () => guard('진행 중인 판이 사라집니다.', () => (this.deckList().length > 1 ? this.pickDeck() : this.newGame(false))) }),
       h('button', { textContent: 'G1 첫 플레이 안내로 새 게임', onclick: () => guard('안내를 켜고 새 게임을 시작합니다. 진행 중인 판이 사라집니다.', () => this.newGame(true)) }),
@@ -281,6 +284,13 @@ export class GameApp {
       h('div', { cls: 'btnrow2' },
         h('button', { textContent: '취소', onclick: () => back ? this.showOverlay(back as HTMLElement) : this.hideOverlay() }),
         h('button', { cls: 'primary', textContent: ok, onclick: fn }))));
+  }
+
+  /** VIS-01: 앱 버전·빌드·소스 SHA 한 줄(개발 빌드의 타이틀·테스트 메뉴·지도 개발 목록) */
+  private buildMeta(): HTMLElement {
+    const el = h('div', { cls: 'meta buildmeta', textContent: `v${VERSION} · 빌드 … · …` });
+    void buildInfo(VERSION).then((b) => { el.textContent = buildLine(b); });
+    return el;
   }
 
   private newLog(): TelemetryRecorder {
@@ -1310,6 +1320,7 @@ export class GameApp {
       onBack: () => { this.closeM1(); void this.showTitle(); },
       onPick: (s) => { if (s.reward.pick) this.showPick({ stageId: s.id, stageName: s.name, ...s.reward.pick }, (ids) => void this.showDeckEdit(ids), () => void this.showRegion(s.id)); },
       // 스토어·앱인토스 제출 빌드(VITE_DEV_MENU 없음)에서는 목록째 없음
+      ...(DEV_MENU ? { devInfo: this.buildMeta() } : {}),
       dev: !DEV_MENU ? [] : [
         { label: '개발: 다음 스테이지 ★3 클리어', run: () => {
           const s = region.stages.find((x) => x.unlocked && !x.cleared);

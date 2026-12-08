@@ -33,6 +33,8 @@ export interface RegionMapActions {
   onPick?(stage: StageInfo): void;
   /** 개발용 버튼(목업 진행 채우기 등). 일반 흐름에서는 넘기지 않는다. */
   dev?: { label: string; run: () => void }[];
+  /** 개발 목록 위 한 줄(VIS-01 앱 버전·빌드·SHA) */
+  devInfo?: HTMLElement;
 }
 
 export function stars(n: number, max = 3): string {
@@ -130,7 +132,7 @@ export function renderRegionMap(region: RegionInfo, deckSlots: number, act: Regi
         textContent: st === 'locked' ? `잠김 — ${stages[sel - 1]?.id ?? ''} 먼저` : st === 'cleared' ? '다시 출전' : '출전',
         onclick: () => act.onStart(s),
       }),
-      ...(act.dev?.length ? [h('div', { cls: 'rdev' }, ...act.dev.map((d) => h('button', { textContent: d.label, onclick: d.run })))] : []),
+      ...(act.dev?.length ? [h('div', { cls: 'rdev' }, ...(act.devInfo ? [act.devInfo] : []), ...act.dev.map((d) => h('button', { textContent: d.label, onclick: d.run })))] : []),
     );
   }
   paint();
