@@ -1,0 +1,485 @@
+{
+ "format": "deckfortress-load-scene",
+ "version": 1,
+ "id": "qa036",
+ "title": "QA-036 적 60·타워 20·2배속",
+ "note": "기본 맵 seed 36. 공격 타워 20기(C03·C04·C05·C06 5기씩)가 길 양옆에 있고, 적 60마리(P0 적 순환, 체력 1e9)를 계속 유지한다. 기지 HP 1e9라 끝나지 않는다. 목표: 아이폰 60초 p95 프레임 간격 20ms 이하",
+ "contentVersion": "m2-005",
+ "speed": 2,
+ "measureSeconds": 60,
+ "save": {
+  "schemaVersion": 1,
+  "contentVersion": "m2-005",
+  "checkpointType": "PrepCheckpoint",
+  "state": {
+   "encounterId": "M01",
+   "seed": 36,
+   "rng": 3158389017,
+   "wave": 1,
+   "maxWave": 8,
+   "phase": "prep",
+   "preparedWave": 1,
+   "coreHp": 1000000000,
+   "coreMaxHp": 1000000000,
+   "supply": 6,
+   "cards": [
+    {
+     "instanceId": "card-001",
+     "cardId": "C01"
+    },
+    {
+     "instanceId": "card-002",
+     "cardId": "C01"
+    },
+    {
+     "instanceId": "card-003",
+     "cardId": "C01"
+    },
+    {
+     "instanceId": "card-004",
+     "cardId": "C02"
+    },
+    {
+     "instanceId": "card-005",
+     "cardId": "C03"
+    },
+    {
+     "instanceId": "card-006",
+     "cardId": "C03"
+    },
+    {
+     "instanceId": "card-007",
+     "cardId": "C03"
+    },
+    {
+     "instanceId": "card-008",
+     "cardId": "C04"
+    },
+    {
+     "instanceId": "card-009",
+     "cardId": "C05"
+    },
+    {
+     "instanceId": "card-010",
+     "cardId": "C06"
+    },
+    {
+     "instanceId": "card-011",
+     "cardId": "C07"
+    },
+    {
+     "instanceId": "card-012",
+     "cardId": "C08"
+    }
+   ],
+   "zones": {
+    "draw": [
+     "card-009",
+     "card-012",
+     "card-003",
+     "card-011",
+     "card-002",
+     "card-007",
+     "card-005"
+    ],
+    "hand": [
+     "card-006",
+     "card-008",
+     "card-004",
+     "card-001",
+     "card-010"
+    ],
+    "discard": [],
+    "pending": []
+   },
+   "structures": [
+    {
+     "entityId": "tower-001",
+     "cardId": "C03",
+     "anchor": [
+      1,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       1,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 2,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-002",
+     "cardId": "C04",
+     "anchor": [
+      1,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       1,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-003",
+     "cardId": "C05",
+     "anchor": [
+      2,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       2,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 4,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-004",
+     "cardId": "C06",
+     "anchor": [
+      2,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       2,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-005",
+     "cardId": "C03",
+     "anchor": [
+      3,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       3,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 2,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-006",
+     "cardId": "C04",
+     "anchor": [
+      3,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       3,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-007",
+     "cardId": "C05",
+     "anchor": [
+      4,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       4,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 4,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-008",
+     "cardId": "C06",
+     "anchor": [
+      4,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       4,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-009",
+     "cardId": "C03",
+     "anchor": [
+      5,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       5,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 2,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-010",
+     "cardId": "C04",
+     "anchor": [
+      5,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       5,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-011",
+     "cardId": "C05",
+     "anchor": [
+      6,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       6,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 4,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-012",
+     "cardId": "C06",
+     "anchor": [
+      6,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       6,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-013",
+     "cardId": "C03",
+     "anchor": [
+      7,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       7,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 2,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-014",
+     "cardId": "C04",
+     "anchor": [
+      7,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       7,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-015",
+     "cardId": "C05",
+     "anchor": [
+      8,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       8,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 4,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-016",
+     "cardId": "C06",
+     "anchor": [
+      8,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       8,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-017",
+     "cardId": "C03",
+     "anchor": [
+      9,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       9,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 2,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-018",
+     "cardId": "C04",
+     "anchor": [
+      9,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       9,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-019",
+     "cardId": "C05",
+     "anchor": [
+      10,
+      2
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       10,
+       2
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 4,
+     "placedWave": 1
+    },
+    {
+     "entityId": "tower-020",
+     "cardId": "C06",
+     "anchor": [
+      10,
+      4
+     ],
+     "rotation": 0,
+     "cells": [
+      [
+       10,
+       4
+      ]
+     ],
+     "level": 1,
+     "originalBuildCost": 3,
+     "placedWave": 1
+    }
+   ],
+   "entitySeq": 20,
+   "openingMulliganUsed": false,
+   "redrawUsedThisWave": 0,
+   "stats": {
+    "leaksPerWave": [],
+    "kills": 0,
+    "towers": {}
+   }
+  },
+  "undoStack": [],
+  "committedCommandIds": [],
+  "finished": false,
+  "rng": {
+   "algorithm": "mulberry32",
+   "seed": 36
+  },
+  "checksum": "0ce4a81f"
+ },
+ "keepAlive": {
+  "count": 60,
+  "enemyIds": [
+   "E01",
+   "E02",
+   "E03"
+  ],
+  "hp": 1000000000,
+  "warmupTicks": 400
+ }
+}

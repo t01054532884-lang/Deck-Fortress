@@ -29,3 +29,5 @@ export const storyService = createStoryService(defaultContent());
 export const gameFactory = createGameFactory(defaultContent());
 /** R-14 첫 시제품용: 1웨이브 승리 → encounterWon. 데이터는 8웨이브 전부 로드·검증. */
 export const prototypeGameFactory = createGameFactory(defaultContent(), { maxWave: 1 });
+// VIS-09 부하 재현 장면(src/content/scenes/*.json) 열기 — 개발 메뉴·헤드리스 측정 공용
+export { openLoadScene, LoadSceneError, LOAD_SCENE_FORMAT, type LoadSceneFile, type LoadSceneRun } from './loadScene';
