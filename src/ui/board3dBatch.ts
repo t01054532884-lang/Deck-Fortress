@@ -1,7 +1,7 @@
 // 3D 1단계 ③ 인스턴싱: 같은 도형·재질을 InstancedMesh 하나로(그리기 호출 1번 + 그림자 1번). 목표: QA-036에서 그리기 호출 ≤ 50.
 // - Batch: 프레임마다 begin → add(행렬, 색, 칸) → end. 칸은 피킹(어느 칸을 눌렀나)에 쓴다.
 // - mergedLook: 탑 부품(받침·몸통·지붕)을 정점 색으로 합친 도형 1개 → 탑 1종 = 배치 1개.
-import { BufferAttribute, Color, InstancedBufferAttribute, InstancedMesh, Matrix4, type BufferGeometry, type Material, type Object3D } from 'three';
+import { BufferAttribute, Color, InstancedBufferAttribute, InstancedMesh, Matrix4, type BufferGeometry, type Material, type Object3D, type Raycaster } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Cell } from '../core/api';
 
@@ -80,4 +80,24 @@ export function mergedLook(parts: [BufferGeometry, number][]): BufferGeometry {
   for (const g of gs) g.dispose();
   if (!merged) throw new Error('mergedLook: 합치기 실패');
   return merged;
+}
+
+/**
+ * 보기 모드 피킹(3D-0 판정 2장): 레이에 처음 맞는 높은 물체(바닥에서 0.05칸 위)의 칸.
+ * 배치는 인스턴스 번호 → 칸, 그 밖의 물체는 userData.cell을 따라 올라가 찾는다. 없으면 null(→ 바닥 피킹).
+ */
+export function pickBatches(ray: Raycaster, batches: readonly Batch[], others: readonly Object3D[] = []): Cell | null {
+  const live = batches.filter((b) => b.n > 0);
+  for (const b of live) if (!b.mesh.boundingSphere) b.mesh.computeBoundingSphere();
+  const objs: Object3D[] = [...live.map((b) => b.mesh), ...others];
+  if (!objs.length) return null;
+  for (const h of ray.intersectObjects(objs, true)) {
+    if (h.point.y <= 0.05) continue;
+    const b = live.find((x) => x.mesh === h.object);
+    if (b) { const c = h.instanceId !== undefined ? b.cells[h.instanceId] : null; if (c) return c; continue; }
+    let o: Object3D | null = h.object;
+    while (o && !o.userData.cell) o = o.parent;
+    if (o?.userData.cell) return o.userData.cell as Cell;
+  }
+  return null;
 }

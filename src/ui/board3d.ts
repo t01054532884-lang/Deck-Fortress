@@ -11,11 +11,11 @@ import {
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ADDITIVE, AttackFx, tint } from './attackFx';
 import { fitBoard, type BoardGeom } from './boardGeom';
-import { makeCamera, pickCell } from './board3dGeom';
+import { makeCamera, occluders, pickCell, type Occluder } from './board3dGeom';
 import { HIT_GLOW, type Fx } from './boardRenderer';
 import { cardKind } from './cardFrame';
 import { PK } from './fxParticles';
-import { Batch, mergedLook } from './board3dBatch';
+import { Batch, mergedLook, pickBatches } from './board3dBatch';
 import { newMarks, type BoardView, type PickMode, type RenderInfo } from './boardView';
 
 type Kind = 'arrow' | 'flame' | 'shell' | 'frost';
@@ -75,6 +75,15 @@ function lookGeo(k: Look): BufferGeometry {
 /** 정점 색 재질(모든 건물 배치가 같이 씀) */
 let vcMat: MeshLambertMaterial | null = null;
 const vertexColorMat = (): MeshLambertMaterial => (vcMat ??= new MeshLambertMaterial({ vertexColors: true }));
+/** 가림 반투명(40%) 재질: 고른 칸이 보이도록 깊이를 쓰지 않는다 */
+const FADE = 0.4;
+let vcFade: MeshLambertMaterial | null = null;
+const vertexColorFadeMat = (): MeshLambertMaterial => (vcFade ??= new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: FADE, depthWrite: false }));
+let rockFade: MeshLambertMaterial | null = null;
+const rockFadeMat = (): MeshLambertMaterial => (rockFade ??= new MeshLambertMaterial({ color: 0x7c7a74, transparent: true, opacity: FADE, depthWrite: false }));
+/** 가림 검사 높이(칸). 도형 맨 위 기준 */
+const LOOK_H: Record<Look, number> = { arrow: 1.37, flame: 1.1, shell: 0.95, frost: 1.65, tower: 1.0, wall: 0.7, trap: 0.06 };
+const ROCK_H = 0.57, CORE_H = 1.27;
 
 /** 입자 셰이더: 부드러운 점(크기는 칸 단위 → 화면 px로) */
 function pointsMaterial(additive: boolean): ShaderMaterial {
@@ -178,6 +187,13 @@ export class Board3D implements BoardView {
   private tiles: InstancedMesh | null = null;
   /** ③ 인스턴싱: 건물 모양별 배치, 적·체력 막대·바위·포탄 배치(그리기 호출 ≤ 50) */
   private looks = new Map<Look, Batch>();
+  /** ④ 가림 반투명: 배치 모드에서 카메라와 고른 칸 사이 물체는 이 배치로(40%) */
+  private looksFade = new Map<Look, Batch>();
+  private rocksFade: Batch | null = null;
+  private obstacles: Cell[] = [];
+  /** 지금 반투명으로 그리는 칸('x,y') */
+  faded = new Set<string>();
+  private coreFaded = false;
   private rocks: Batch | null = null;
   private enemyBatch: Batch | null = null;
   private barBg: Batch | null = null;
@@ -269,23 +285,9 @@ export class Board3D implements BoardView {
   private ray = new Raycaster();
   /** 보기 모드 피킹: 높이 있는 물체(건물·바위·기지) 중 레이에 처음 맞는 것의 칸 */
   private pickObject(px: number, py: number): Cell | null {
-    const batches: Batch[] = [...this.looks.values()];
-    if (this.rocks) batches.push(this.rocks);
-    const objs: Object3D[] = batches.filter((b) => b.n > 0).map((b) => b.mesh);
-    if (this.coreObj) objs.push(this.coreObj);
-    if (!objs.length) return null;
-    for (const b of batches) if (b.n > 0 && !b.mesh.boundingSphere) b.mesh.computeBoundingSphere();
+    const batches = [...this.looks.values(), ...this.looksFade.values(), this.rocks, this.rocksFade].filter((b): b is Batch => !!b);
     this.ray.setFromCamera(new Vector2((px / this.w) * 2 - 1, -((py / this.h) * 2 - 1)), this.cam);
-    const hits = this.ray.intersectObjects(objs, true);
-    for (const h of hits) {
-      if (h.point.y <= 0.05) continue;
-      const b = batches.find((x) => x.mesh === h.object);
-      if (b && h.instanceId !== undefined) { const c = b.cells[h.instanceId]; if (c) return c; continue; }
-      let o: Object3D | null = h.object;
-      while (o && !o.userData.cell) o = o.parent;
-      if (o?.userData.cell) return o.userData.cell as Cell;
-    }
-    return null;
+    return pickBatches(this.ray, batches, this.coreObj ? [this.coreObj] : []);
   }
 
   // ── 판(바닥·옆면·바위·입구) ──
@@ -305,22 +307,21 @@ export class Board3D implements BoardView {
     this.tiles.receiveShadow = true;
     this.pathKey = '';
     this.boardGroup.add(side, this.tiles); // 판 밖은 투명(화면 배경이 보임)
-    this.rocks?.dispose();
-    this.rocks = new Batch(this.boardGroup, G.rock, lam(0x7c7a74), Math.max(4, (v.board.obstacles ?? []).length), { cast: true, receive: true });
-    this.rocks.begin();
-    for (const o of v.board.obstacles ?? []) {
-      this.tmpO.position.set(o[0] + 0.5, 0, o[1] + 0.5); this.tmpO.rotation.set(0, (o[0] * 7 + o[1] * 13) % 6, 0); this.tmpO.scale.set(1, 1, 1); this.tmpO.updateMatrix();
-      this.rocks.add(this.tmpO.matrix, undefined, [o[0], o[1]]);
-    }
-    this.rocks.end();
+    this.rocks?.dispose(); this.rocksFade?.dispose();
+    this.obstacles = (v.board.obstacles ?? []).map((o) => [o[0], o[1]] as Cell);
+    const n = Math.max(4, this.obstacles.length);
+    this.rocks = new Batch(this.boardGroup, G.rock, lam(0x7c7a74), n, { cast: true, receive: true });
+    this.rocksFade = new Batch(this.boardGroup, G.rock, rockFadeMat(), n, { cast: true });
     for (const s of v.board.spawns ?? [v.board.spawn]) {
       const g = new Mesh(G.gate, lam(0x6a3fa8, 0x2a1050));
       g.position.set(s[0] + 0.5, 0, s[1] + 0.5); g.castShadow = true;
       this.boardGroup.add(g);
     }
     const core = new Group();
-    const ped = new Mesh(G.corePed, lam(0x5a5f6a)); ped.castShadow = true; ped.receiveShadow = true;
-    const gem = new Mesh(G.core, lam(0x3fa8ff, 0x1a5aa0)); gem.castShadow = true;
+    // 기지는 재질을 따로(가림 반투명을 기지만 켜고 끄려고)
+    const ped = new Mesh(G.corePed, new MeshLambertMaterial({ color: 0x5a5f6a })); ped.castShadow = true; ped.receiveShadow = true;
+    const gem = new Mesh(G.core, new MeshLambertMaterial({ color: 0x3fa8ff, emissive: 0x1a5aa0 })); gem.castShadow = true;
+    this.coreFaded = false;
     core.add(ped, gem); core.position.set(v.board.core[0] + 0.5, 0, v.board.core[1] + 0.5);
     core.userData.cell = [v.board.core[0], v.board.core[1]];
     this.coreObj = core;
@@ -354,19 +355,58 @@ export class Board3D implements BoardView {
   private tmpO = new Object3D();
   private tmpM = new Matrix4();
   private tmpC = new Color();
-  private lookBatch(k: Look): Batch {
-    let b = this.looks.get(k);
-    if (!b) { b = new Batch(this.scene, lookGeo(k), vertexColorMat(), 32, { cast: true, receive: true }); this.looks.set(k, b); }
+  private lookBatch(k: Look, fade = false): Batch {
+    const m = fade ? this.looksFade : this.looks;
+    let b = m.get(k);
+    if (!b) { b = fade ? new Batch(this.scene, lookGeo(k), vertexColorFadeMat(), 8, { cast: true }) : new Batch(this.scene, lookGeo(k), vertexColorMat(), 32, { cast: true, receive: true }); m.set(k, b); }
     return b;
+  }
+  private static lookOf(s: GameView['structures'][number]): Look {
+    return TOWER_LOOK[s.cardId] ?? (cardKind(s.cardId) === 'tower' ? 'tower' : s.passable ? 'trap' : 'wall');
+  }
+
+  /**
+   * ④ 가림 반투명(3D-전환-기획 2.3): 배치 모드(고른 칸이 있을 때)에서 카메라와 고른 칸 사이에 있는 탑·벽·바위·기지를 40%로.
+   * 보기 모드(targets 없음)는 모두 불투명.
+   */
+  private computeFaded(v: GameView, targets: readonly Cell[]): void {
+    this.faded.clear();
+    if (!targets.length) return;
+    const objs: Occluder[] = [];
+    for (const s of v.structures) { const h = LOOK_H[Board3D.lookOf(s)]; for (const c of s.cells) objs.push({ cell: [c[0], c[1]], height: h }); }
+    for (const o of this.obstacles) objs.push({ cell: o, height: ROCK_H });
+    objs.push({ cell: [v.board.core[0], v.board.core[1]], height: CORE_H });
+    for (const i of occluders(this.cam, targets, objs)) this.faded.add(`${objs[i]!.cell[0]},${objs[i]!.cell[1]}`);
+  }
+
+  private syncRocks(): void {
+    if (!this.rocks || !this.rocksFade) return;
+    this.rocks.begin(); this.rocksFade.begin();
+    const o = this.tmpO;
+    for (const c of this.obstacles) {
+      o.position.set(c[0] + 0.5, 0, c[1] + 0.5); o.rotation.set(0, (c[0] * 7 + c[1] * 13) % 6, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+      (this.faded.has(`${c[0]},${c[1]}`) ? this.rocksFade : this.rocks).add(o.matrix, undefined, c);
+    }
+    this.rocks.end(); this.rocksFade.end();
+  }
+
+  private syncCoreFade(v: GameView): void {
+    const f = this.faded.has(`${v.board.core[0]},${v.board.core[1]}`);
+    if (!this.coreObj || f === this.coreFaded) return;
+    this.coreFaded = f;
+    for (const c of this.coreObj.children) {
+      const m = (c as Mesh).material as MeshLambertMaterial;
+      m.transparent = f; m.opacity = f ? FADE : 1; m.depthWrite = !f; m.needsUpdate = true;
+    }
   }
 
   private syncStructs(v: GameView, now: number): void {
     for (const b of this.looks.values()) b.begin();
+    for (const b of this.looksFade.values()) b.begin();
     const k = 1 / Math.max(20, this.cell);
     const o = this.tmpO;
     for (const s of v.structures) {
-      const look: Look = TOWER_LOOK[s.cardId] ?? (cardKind(s.cardId) === 'tower' ? 'tower' : s.passable ? 'trap' : 'wall');
-      const b = this.lookBatch(look);
+      const look = Board3D.lookOf(s);
       // 반동·눌림(AttackFx 2D 값: dx,dy px → 칸으로 대략 /cell). 여러 칸 건물(ㄴ자)은 칸마다 1개, 피킹도 그 칸
       const xf = this.attack.towerXform(s.entityId, now);
       for (const c of s.cells) {
@@ -374,10 +414,11 @@ export class Board3D implements BoardView {
         o.rotation.set(0, 0, 0);
         o.scale.set(1, xf ? xf.sy : 1, 1);
         o.updateMatrix();
-        b.add(o.matrix, undefined, [c[0], c[1]]);
+        this.lookBatch(look, this.faded.has(`${c[0]},${c[1]}`)).add(o.matrix, undefined, [c[0], c[1]]);
       }
     }
     for (const b of this.looks.values()) b.end();
+    for (const b of this.looksFade.values()) b.end();
     this.structCount = v.structures.length;
   }
 
@@ -472,6 +513,10 @@ export class Board3D implements BoardView {
     if (this.lost || this.disposed) return;
     this.buildBoard(v);
     this.paintTiles(v);
+    // 배치 모드 = 고른 칸(고스트 칸, 없으면 후보 칸)이 있을 때
+    this.computeFaded(v, ghost?.cells ?? (focus ? [focus] : []));
+    this.syncRocks();
+    this.syncCoreFade(v);
     this.syncStructs(v, now);
     this.syncEnemies(v, now);
     this.syncProjectiles(now);
@@ -562,9 +607,10 @@ export class Board3D implements BoardView {
     for (const g of Object.values(G)) geos.add(g);
     for (const g of looks.values()) geos.add(g);
     looks.clear();
-    if (vcMat) { mts.add(vcMat); vcMat = null; }
-    for (const b of [...this.looks.values(), ...this.projBatch.values(), this.rocks, this.enemyBatch, this.barBg, this.barFill]) b?.dispose();
-    this.looks.clear(); this.projBatch.clear();
+    for (const m of [vcMat, vcFade, rockFade]) if (m) mts.add(m);
+    vcMat = null; vcFade = null; rockFade = null;
+    for (const b of [...this.looks.values(), ...this.looksFade.values(), ...this.projBatch.values(), this.rocks, this.rocksFade, this.enemyBatch, this.barBg, this.barFill]) b?.dispose();
+    this.looks.clear(); this.looksFade.clear(); this.projBatch.clear();
     for (const m of mats.values()) mts.add(m);
     mats.clear();
     let tex = 0;
