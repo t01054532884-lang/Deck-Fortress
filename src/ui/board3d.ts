@@ -11,7 +11,7 @@ import {
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ADDITIVE, AttackFx, tint } from './attackFx';
 import { fitBoard, type BoardGeom } from './boardGeom';
-import { makeCamera, occluders, pickCell, type Occluder } from './board3dGeom';
+import { cameraFor, makeCamera, occluders, pickCell, type Occluder } from './board3dGeom';
 import { HIT_GLOW, type Fx } from './boardRenderer';
 import { cardKind } from './cardFrame';
 import { PK } from './fxParticles';
@@ -34,14 +34,14 @@ const G = {
   wall: new BoxGeometry(0.92, 0.7, 0.92).translate(0, 0.35, 0),
   trap: new BoxGeometry(0.8, 0.06, 0.8).translate(0, 0.03, 0),
   base: new CylinderGeometry(0.38, 0.42, 0.22, 8).translate(0, 0.11, 0),
-  arrowBody: new CylinderGeometry(0.22, 0.28, 0.85, 8).translate(0, 0.62, 0),
-  arrowRoof: new ConeGeometry(0.34, 0.35, 8).translate(0, 1.2, 0),
+  arrowBody: new CylinderGeometry(0.22, 0.28, 0.75, 8).translate(0, 0.57, 0),
+  arrowRoof: new ConeGeometry(0.34, 0.35, 8).translate(0, 1.125, 0), // 꼭대기 1.3(기획 키 상한)
   flameBody: new CylinderGeometry(0.3, 0.34, 0.6, 10).translate(0, 0.52, 0),
   flameTop: new SphereGeometry(0.2, 12, 8).translate(0, 0.9, 0),
   mortarBody: new CylinderGeometry(0.4, 0.42, 0.32, 10).translate(0, 0.38, 0),
   mortarTube: new CylinderGeometry(0.12, 0.15, 0.5, 8).rotateX(-0.6).translate(0, 0.68, -0.08),
-  frostBody: new CylinderGeometry(0.2, 0.26, 1.1, 6).translate(0, 0.77, 0),
-  frostTop: new OctahedronGeometry(0.2).translate(0, 1.45, 0),
+  frostBody: new CylinderGeometry(0.2, 0.26, 0.85, 6).translate(0, 0.645, 0),
+  frostTop: new OctahedronGeometry(0.18).translate(0, 1.12, 0), // 꼭대기 1.3(기획 키 상한)
   tower: new BoxGeometry(0.6, 0.8, 0.6).translate(0, 0.6, 0),
   enemy: new CapsuleGeometry(0.17, 0.22, 4, 10).translate(0, 0.32, 0),
   rock: new DodecahedronGeometry(0.42).scale(1, 0.75, 1).translate(0, 0.25, 0),
@@ -82,7 +82,7 @@ const vertexColorFadeMat = (): MeshLambertMaterial => (vcFade ??= new MeshLamber
 let rockFade: MeshLambertMaterial | null = null;
 const rockFadeMat = (): MeshLambertMaterial => (rockFade ??= new MeshLambertMaterial({ color: 0x7c7a74, transparent: true, opacity: FADE, depthWrite: false }));
 /** 가림 검사 높이(칸). 도형 맨 위 기준 */
-const LOOK_H: Record<Look, number> = { arrow: 1.37, flame: 1.1, shell: 0.95, frost: 1.65, tower: 1.0, wall: 0.7, trap: 0.06 };
+const LOOK_H: Record<Look, number> = { arrow: 1.3, flame: 1.1, shell: 0.95, frost: 1.3, tower: 1.0, wall: 0.7, trap: 0.06 };
 const ROCK_H = 0.57, CORE_H = 1.27;
 
 /** 입자 셰이더: 부드러운 점(크기는 칸 단위 → 화면 px로) */
@@ -194,6 +194,11 @@ export class Board3D implements BoardView {
   /** 지금 반투명으로 그리는 칸('x,y') */
   faded = new Set<string>();
   private coreFaded = false;
+  /** 세로 카메라 방향(입구 위·기지 아래)을 정하는 입구·기지 x */
+  private gateX = 0;
+  private coreX = 11;
+  private cols = 12;
+  private rows = 8;
   private rocks: Batch | null = null;
   private enemyBatch: Batch | null = null;
   private barBg: Batch | null = null;
@@ -260,7 +265,9 @@ export class Board3D implements BoardView {
     w = Math.max(w, fit.width); h = Math.max(h, fit.height);
     if (this.canvas.width > 0 && this.w === Math.round(w) && this.h === Math.round(h) && this.cam.aspect === w / h) return;
     this.w = Math.max(1, Math.round(w)); this.h = Math.max(1, Math.round(h));
-    this.cam = makeCamera(this.w, this.h, cols, rows);
+    this.cols = cols; this.rows = rows;
+    this.cam = makeCamera(this.w, this.h, cols, rows, cameraFor(this.w, this.h, this.gateX, this.coreX));
+    this.faceGates();
     this.applySize();
   }
 
@@ -296,6 +303,14 @@ export class Board3D implements BoardView {
     const key = `${W}x${H}:${JSON.stringify(v.board.obstacles ?? [])}:${JSON.stringify(v.board.spawns ?? [v.board.spawn])}:${v.board.core}`;
     if (key === this.boardKey) return;
     this.boardKey = key;
+    const spawns = v.board.spawns ?? [v.board.spawn];
+    const gx = spawns.reduce((a, c) => a + c[0], 0) / Math.max(1, spawns.length);
+    if (gx !== this.gateX || v.board.core[0] !== this.coreX || W !== this.cols || H !== this.rows) {
+      this.gateX = gx; this.coreX = v.board.core[0]; this.cols = W; this.rows = H;
+      this.cam = makeCamera(this.w, this.h, W, H, cameraFor(this.w, this.h, gx, this.coreX));
+      this.faceGates();
+      this.applySize();
+    }
     for (const c of [...this.boardGroup.children]) this.boardGroup.remove(c);
     // 판 옆면(흙 단면) + 바깥 바닥
     const side = new Mesh(new BoxGeometry(W + 0.24, 0.45, H + 0.24).translate(W / 2, -0.225 - 0.06, H / 2), lam(0x6b4a2e));
@@ -315,8 +330,10 @@ export class Board3D implements BoardView {
     for (const s of v.board.spawns ?? [v.board.spawn]) {
       const g = new Mesh(G.gate, lam(0x6a3fa8, 0x2a1050));
       g.position.set(s[0] + 0.5, 0, s[1] + 0.5); g.castShadow = true;
+      g.userData.gate = true;
       this.boardGroup.add(g);
     }
+    this.faceGates();
     const core = new Group();
     // 기지는 재질을 따로(가림 반투명을 기지만 켜고 끄려고)
     const ped = new Mesh(G.corePed, new MeshLambertMaterial({ color: 0x5a5f6a })); ped.castShadow = true; ped.receiveShadow = true;
@@ -377,6 +394,12 @@ export class Board3D implements BoardView {
     for (const o of this.obstacles) objs.push({ cell: o, height: ROCK_H });
     objs.push({ cell: [v.board.core[0], v.board.core[1]], height: CORE_H });
     for (const i of occluders(this.cam, targets, objs)) this.faded.add(`${objs[i]!.cell[0]},${objs[i]!.cell[1]}`);
+  }
+
+  /** 입구 고리(반원)가 늘 카메라를 보게: 세로(yaw ±90)에서 옆으로 누워 보이지 않게 */
+  private faceGates(): void {
+    const yaw = Math.atan2(this.cam.position.x - this.cols / 2, this.cam.position.z - this.rows / 2);
+    for (const c of this.boardGroup.children) if (c.userData.gate) c.rotation.y = yaw;
   }
 
   private syncRocks(): void {

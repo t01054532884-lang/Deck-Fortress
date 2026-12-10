@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boardToScreen, makeCamera, pickCell } from './board3dGeom';
+import { boardToScreen, cameraFor, makeCamera, pickCell } from './board3dGeom';
 
 // 3D 시험: "그리기 위치 = 탭 칸"(boardGeom.test와 같은 4크기). 3D 캔버스는 판 영역 전체(w×h)를 쓴다.
 const COLS = 12, ROWS = 8;
@@ -47,4 +47,61 @@ describe('board3dGeom', () => {
       });
     });
   }
+});
+
+// ⑤ 세로 카메라(3D-0 판정 3장): yaw 90°·내려보기 60°·FOV 30. 판 영역은 앱 실측(아이폰처럼 단축키 안내 없음)
+describe('board3dGeom 세로(판 90° 돌림)', () => {
+  const portrait: [string, number, number][] = [['390x844', 378, 559], ['375x667', 363, 382]];
+  const GATE_X = 0, CORE_X = 11;
+  for (const [name, w, h] of portrait) {
+    const opts = cameraFor(w, h, GATE_X, CORE_X);
+    const cam = makeCamera(w, h, COLS, ROWS, opts);
+    describe(name, () => {
+      it('세로 판 영역이면 yaw 90°·내려보기 60°', () => {
+        expect(opts.yaw).toBe(90);
+        expect(opts.tilt).toBe(60);
+        expect(cam.fov).toBe(30);
+      });
+      it('입구 쪽(왼쪽 열)이 화면 위, 기지 쪽(오른쪽 열)이 화면 아래', () => {
+        for (let y = 0; y < ROWS; y++) {
+          const [, gy] = boardToScreen(cam, w, h, GATE_X + 0.5, y + 0.5);
+          const [, cy] = boardToScreen(cam, w, h, CORE_X + 0.5, y + 0.5);
+          expect(gy).toBeLessThan(cy);
+        }
+      });
+      it('칸 가운데와 안쪽 네 귀를 누르면 같은 칸(배치 모드 바닥 피킹)', () => {
+        for (let y = 0; y < ROWS; y++)
+          for (let x = 0; x < COLS; x++)
+            for (const [dx, dy] of [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]] as const) {
+              const [sx, sy] = boardToScreen(cam, w, h, x + dx, y + dy);
+              expect(pickCell(cam, w, h, sx, sy, COLS, ROWS)).toEqual([x, y]);
+            }
+      });
+      it('판 전체가 화면 안, 좌우 여백 ≥ 6px', () => {
+        for (const [bx, by] of [[0, 0], [COLS, 0], [0, ROWS], [COLS, ROWS]] as const) {
+          const [sx, sy] = boardToScreen(cam, w, h, bx, by);
+          expect(sx).toBeGreaterThanOrEqual(6); expect(sx).toBeLessThanOrEqual(w - 6);
+          expect(sy).toBeGreaterThanOrEqual(0); expect(sy).toBeLessThanOrEqual(h);
+        }
+      });
+    });
+  }
+  it('390: 기지 쪽 3줄은 칸 폭 ≥ 40px(원근 때문에 입구 쪽은 더 작음 — 보고서 표)', () => {
+    const [w, h] = [378, 559];
+    const cam = makeCamera(w, h, COLS, ROWS, cameraFor(w, h, GATE_X, CORE_X));
+    for (const x of [9, 10, 11]) {
+      const a = boardToScreen(cam, w, h, x + 0.5, 0), b = boardToScreen(cam, w, h, x + 0.5, ROWS);
+      expect(Math.hypot(a[0] - b[0], a[1] - b[1]) / ROWS).toBeGreaterThanOrEqual(40);
+    }
+  });
+  it('기지가 입구보다 왼쪽이면 yaw -90°(그래도 입구가 위)', () => {
+    const [w, h] = [378, 559];
+    const opts = cameraFor(w, h, 11, 0);
+    expect(opts.yaw).toBe(-90);
+    const cam = makeCamera(w, h, COLS, ROWS, opts);
+    expect(boardToScreen(cam, w, h, 11.5, 4)[1]).toBeLessThan(boardToScreen(cam, w, h, 0.5, 4)[1]);
+  });
+  it('가로 판 영역(844×390의 549×374)은 돌리지 않는다', () => {
+    expect(cameraFor(549, 374, GATE_X, CORE_X)).toEqual({});
+  });
 });

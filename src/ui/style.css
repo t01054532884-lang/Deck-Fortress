@@ -963,3 +963,11 @@ button, input, select, textarea { font-family: inherit; }
 html.kbd-on .hint.keys.kbdonly { display: flex !important; flex-wrap: wrap; column-gap: .45em; padding: 0 10px; }
 .hint.keys span { white-space: nowrap; }
 .hint.keys span:not(:last-child)::after { content: ' ·'; opacity: .7; } /* 구분점은 앞 항목 끝에 → 줄 첫머리에 점이 오지 않음 */
+
+/* 3D 세로(3D-0 판정 3장): 판을 90° 돌려 보므로 판 영역을 12:8로 묶지 않고 HUD 아래~손패 위를 채운다. 손패는 내용 높이만 */
+@media (orientation: portrait) and (max-width: 700px) {
+  .root.r3d { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  .root.r3d .boardWrap { aspect-ratio: auto; width: 100%; height: 100%; }
+  .root.r3d .boardWrap canvas.board3d { position: absolute; inset: 0; }
+  .root.r3d .handbar { max-height: 38vh; }
+}
