@@ -12,7 +12,7 @@ import { DEV_MENU } from '../platform/buildFlags';
 import { buildInfo, buildLine } from '../platform/buildInfo';
 import { visScene, VIS_SEED } from './devCapture';
 import { openLoadScene, type LoadSceneFile, type LoadSceneRun } from '../core';
-import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, pathsOf, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
+import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
 import { renderRegionMap } from './m1/regionMap';
@@ -81,6 +81,8 @@ export class GameApp {
   simSec = 0;
   /** 탑별 마지막 사격 지점(번개 연쇄 선 시작점) */
   private lastShot = new Map<string, [number, number]>();
+  /** VIS-02: 전투 중 웨이브 진행(전체 = 예정 + 분열·소환, 끝남 = 처치 + 누출). 이벤트로만 센다 */
+  private waveCount = { total: 0, done: 0 };
   private ghost: PlacementPreview | null = null;
   private speed: 1 | 2 = 1;
   private userPaused = false;
@@ -139,9 +141,10 @@ export class GameApp {
   constructor(private host: HTMLElement, private platform: Platform, private factory: DeckFortressFactory, private tutorialFactory: DeckFortressFactory) {
     this.boardWrap.append(this.renderer.canvas);
     this.root.append(this.top, this.boardWrap, this.side, this.handbar);
-    this.boardWrap.append(this.tutBox);
-    // VIS-01: 개발 빌드는 전투 화면 구석에도 빌드 줄(캡처마다 어떤 빌드인지 남도록). 제출 빌드는 없음
-    if (DEV_MENU) { const tag = this.buildMeta(); tag.classList.add('buildtag'); this.boardWrap.append(tag); }
+    // VIS-03: 안내는 판 밖 자리(가로 = 오른쪽 패널 위, 세로 = 판과 손패 사이)에 둔다 — 판을 가리지 않고, 닫아도 판이 안 움직임
+    this.root.append(this.tutBox);
+    // VIS-01/02: 개발 빌드는 빌드 줄을 판 밖(패널 맨 아래)에. 캡처마다 어떤 빌드인지 남도록. 제출 빌드는 없음
+    if (DEV_MENU) { const tag = this.buildMeta(); tag.classList.add('buildtag'); this.root.append(tag); }
     host.append(this.root);
     new ResizeObserver(() => this.layout()).observe(this.boardWrap);
     this.renderer.canvas.addEventListener('pointerdown', (e) => { this.downAt = { x: e.clientX, y: e.clientY }; });
@@ -934,6 +937,7 @@ export class GameApp {
           this.fx.push({ kind: 'boom', a: [e.x as number, e.y as number], r: (e.radius as number) ?? 1, t: now, dur: 350, color: '#e6c84a' });
           break;
         case 'enemyKilled': {
+          this.waveCount.done++;
           const p = this.enemyPos.get(e.spawnId as number);
           if (p) this.fx.push({ kind: 'die', a: p, t: now, dur: 400, color: '#c46bff' });
           break;
@@ -970,6 +974,7 @@ export class GameApp {
           break;
         }
         case 'bossSummon': {
+          this.waveCount.total += (e.count as number) ?? 0;
           const rc = this.riftCellOf(e);
           if (rc) {
             // E07 반대편 균열(길 가운데 칸): 그 칸에 보라 고리
@@ -1024,6 +1029,7 @@ export class GameApp {
           if (!this.leapTipShown) { this.leapTipShown = true; this.toast('보스가 균열 도약을 준비해요! 빨간 칸으로 건너뛰어요'); }
           break;
         case 'combatStarted':
+          this.waveCount = { total: (e.enemies as number) ?? 0, done: 0 };
           this.simSec = 0;
           this.lastShot.clear();
           this.notice = ''; // 준비 중 건물 설명이 전투 화면에 남지 않게
@@ -1048,6 +1054,7 @@ export class GameApp {
           this.toast(`보급 +${e.amount as number} → ${e.supply as number}`);
           break;
         case 'enemySplit': {
+          this.waveCount.total += (e.count as number) ?? 0;
           const p = this.enemyPos.get(e.spawnId as number);
           if (p) this.fx.push({ kind: 'split', a: p, t: now, dur: 380, color: '#7fe6d8' });
           break;
@@ -1058,6 +1065,7 @@ export class GameApp {
           break;
         }
         case 'enemyLeaked':
+          this.waveCount.done++;
           if (this.view) this.fx.push({ kind: 'leak', a: [this.view.board.core[0], this.view.board.core[1]], t: now, dur: 300, color: 'rgba(255,90,90,.6)' });
           break;
         case 'waveWon':
@@ -1094,14 +1102,11 @@ export class GameApp {
   /** 첫 플레이 안내: 전장 위 비차단 상자(팝업 최대 2개, 알겠어요·건너뛰기). */
   private renderTutorial(v: GameView): void {
     const tv = v.tutorial;
-    // VIS-03: 안내는 판 위·아래 가장자리 중 강조 칸·경로를 덜 가리는 쪽에 붙인다(판 위에 떠 있어 닫혀도 판이 움직이지 않음)
-    const edge = tv ? this.tutEdge(v, tv.highlight.cells) : 'top';
-    const key = JSON.stringify([tv ?? null, edge]);
+    const key = JSON.stringify(tv ?? null);
     if (key === this.tutKey) return;
     this.tutKey = key;
     this.tutBox.replaceChildren();
     this.tutBox.hidden = !tv || (tv.popups.length === 0 && !tv.canSkip);
-    this.tutBox.classList.toggle('bottom', edge === 'bottom');
     if (!tv) return;
     const skip = tv.canSkip ? h('button', { cls: 'small tutskip', textContent: '건너뛰기', title: '안내 건너뛰기', ariaLabel: '안내 건너뛰기', onclick: () => { this.tut({ kind: 'skip' }); this.refresh(); } }) : null;
     for (const p of tv.popups) {
@@ -1114,14 +1119,6 @@ export class GameApp {
     if (skip) (this.tutBox.firstElementChild ?? this.tutBox).append(skip);
   }
 
-  /** 판 위 2줄·아래 2줄 중 강조 칸·현재 경로가 적은 쪽(같으면 위) */
-  private tutEdge(v: GameView, hl: readonly Cell[]): 'top' | 'bottom' {
-    const H = v.board.height;
-    const cells = [...hl, ...hl, ...pathsOf(v).flat()]; // 강조 칸은 2배 무게
-    const top = cells.filter((c) => c[1] <= 1).length;
-    const bottom = cells.filter((c) => c[1] >= H - 2).length;
-    return bottom < top ? 'bottom' : 'top';
-  }
 
   /** 결과 화면(기획서 13장): 성공/실패, 도달 웨이브, 누출, 카드·타워별 유효 피해, 감속 기여, 덱, seed. */
   /** 전투 기록 표(도달 웨이브·기지·처치·누출·카드별 유효 피해). 요약을 못 만들면 null */
@@ -1192,7 +1189,7 @@ export class GameApp {
 
   private renderHud(): void {
     const v = this.view!;
-    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen, this.renderer.artMode]);
+    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen, this.renderer.artMode, this.waveCount]);
     if (key === this.hudKey) return;
     const first = this.hudKey === '';
     this.hudKey = key;
@@ -1237,8 +1234,11 @@ export class GameApp {
       }
     } else if (prep) for (const n of v.nextWave) next.append(h('div', { textContent: `${enemyName(n.enemyId)} ×${n.count} · ${enemyRole(n.enemyId)}` }));
     else {
-      // VIS-02: 전투 중 오른쪽이 비지 않게 — 전장 적 수 + 다음 웨이브 요약
-      next.append(h('div', { cls: 'enemies', textContent: `전장의 적 ${v.enemies.length}` }));
+      // VIS-02: 전투 중 패널 — 기지 HP(크게) · 웨이브 진행(남은 적/전체) · 전장 적 종류 · 다음 웨이브 한 줄. view·이벤트 값만 씀
+      const hp = Math.max(0, Math.ceil(v.coreHp));
+      const wc = this.waveCount;
+      next.append(h('div', { cls: 'corebig' + (hp < v.coreMaxHp * 0.3 ? ' low' : ''), innerHTML: `기지 <b>${hp}</b>/${v.coreMaxHp}` }));
+      next.append(h('div', { cls: 'enemies', textContent: wc.total ? `남은 적 ${Math.max(0, wc.total - wc.done)} / ${wc.total} · 전장 ${v.enemies.length}` : `전장의 적 ${v.enemies.length}` }));
       const byType = new Map<string, number>();
       for (const e of v.enemies) byType.set(e.enemyId, (byType.get(e.enemyId) ?? 0) + 1);
       for (const [id, n] of byType) next.append(h('div', { cls: 'etype', textContent: `${enemyName(id)} ×${n} · ${enemyRole(id)}` }));
@@ -1282,7 +1282,7 @@ export class GameApp {
       if (hc && !hc.playable) why = [`⊘ ${R(hc.reason) || '사용 불가'}`, false];
       if (why) selBox.append(h('div', { cls: `why ${why[1] ? 'ok' : 'bad'}`, textContent: why[0] }));
     } else {
-      selBox.append(h('div', { cls: 'hint', textContent: prep ? '① 카드 탭 → ② 칸 탭 → ③ 확정' : '전투 중에는 건설할 수 없습니다.' }));
+      selBox.append(h('div', { cls: 'hint idlehint', textContent: prep ? '① 카드 탭 → ② 칸 탭 → ③ 확정' : '전투 중에는 건설할 수 없습니다.' }));
       if (this.mazeTipOn()) selBox.append(h('div', { cls: 'mazetip' }, h('span', { textContent: '💡 방벽으로 길을 늘리면 탑이 더 오래 쏴요' }), h('button', { cls: 'small', textContent: '✕', title: '닫기', ariaLabel: '안내 닫기', onclick: () => this.markMazeTip() })));
       if (this.notice) selBox.append(h('div', { textContent: this.notice }));
       if (this.mulOffered()) selBox.append(h('button', { cls: 'small mulbtn', textContent: `첫 손패 교체 (최대 ${MUL_LIMIT}장)`, onclick: () => this.startMulligan() }));
@@ -1293,11 +1293,13 @@ export class GameApp {
     const rotBtn = h('button', { disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() }, this.sel && isDirectional(this.sel.cardId) ? '방향' : '회전', kb('R'));
     const cancelBtn = h('button', { disabled: !this.sel, onclick: () => this.clearSel() }, '취소', kb('Esc'));
     const okBtn = h('button', { cls: 'ok' + hlBtn('confirm'), textContent: this.sel && v.hand.find((c) => c.instanceId === this.sel!.inst)?.playable === false ? '확정 불가' : '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
-    const undoBtn = h('button', { cls: 'undoWide' + hlBtn('undo'), disabled: !v.canUndo, onclick: () => this.undo() }, '↶ 되돌리기', kb('Ctrl+Z'));
-    const undoSmall = h('button', { cls: 'undoInRow' + hlBtn('undo'), textContent: '↶ 되돌리기', title: '되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
+    const undoSmall = h('button', { cls: 'undoInRow' + hlBtn('undo'), title: '되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() }, '↶ 되돌리기', kb('Ctrl+Z'));
     // VIS-02: 선택 설명 + 조작 버튼을 한 묶음(ctx)으로 — 가로 화면에서 손패 아래 '상황 조작' 자리에 놓는다
-    const ctx = h('div', { cls: 'ctx' + (prep ? '' : ' fight') }, selBox,
-      ...(prep && !this.mulSel ? [h('div', { cls: 'btnrow' }, cancelBtn, rotBtn, undoSmall, okBtn), undoBtn] : []));
+    // 상황별 조작 줄: 카드를 골랐을 때만 취소·회전(회전 가능한 카드만)·확정, 아니면 되돌리기 하나(할 게 있을 때만)
+    const row: HTMLElement[] = this.sel ? [cancelBtn, ...(canRotate(this.sel.cardId) ? [rotBtn] : []), okBtn] : v.canUndo ? [undoSmall] : [];
+    const idle = !this.sel && !this.mulSel;
+    const ctx = h('div', { cls: 'ctx' + (prep ? '' : ' fight') + (idle ? ' idle' : '') + (idle && !row.length && selBox.children.length <= 1 ? ' empty' : '') }, selBox,
+      ...(prep && !this.mulSel && row.length ? [h('div', { cls: 'btnrow n' + row.length }, ...row)] : []));
     this.side.replaceChildren(
       h('h3', { cls: 'nextH', textContent: prep ? '다음 적' : '적' }), next,
       h('h3', { cls: 'selH', textContent: '선택' }), ctx,

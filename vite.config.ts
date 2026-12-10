@@ -5,8 +5,13 @@ import { defineConfig, loadEnv } from 'vite';
 function sourceSha(): string {
   const cm = process.env.CM_COMMIT;
   if (cm) return cm.slice(0, 7);
-  try { return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return 'unknown'; }
+  try {
+    const git = (a: string) => execSync(`git ${a}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    // 커밋과 다른 작업 트리에서 만든 빌드는 -dirty(추적 파일 변경만 본다)
+    return git('rev-parse --short=7 HEAD') + (git('status --porcelain --untracked-files=no') ? '-dirty' : '');
+  } catch { return 'unknown'; }
 }
+const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ');
 
 // base './' : Electron(file://)·Capacitor·앱인토스에서 개발 서버 없이 열리도록 상대 경로로 빌드
 export default defineConfig(({ command, mode }) => {
@@ -16,10 +21,12 @@ export default defineConfig(({ command, mode }) => {
   const devMenu = command === 'serve' || (process.env.VITE_DEV_MENU ?? env.VITE_DEV_MENU) === '1';
   return {
     base: './',
+    // 개발 서버: 개발 메뉴 빌드 줄이 서버 시작 시점이 아니라 지금 SHA를 보이도록(src/platform/buildInfo.ts가 읽음)
+    plugins: [{ name: 'df-sha', configureServer(server) { server.middlewares.use('/__sha', (_req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ sha: sourceSha(), at: stamp() })); }); } }],
     server: { port: 5190 },
     define: {
       __SRC_SHA__: JSON.stringify(sourceSha()),
-      __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')),
+      __BUILD_TIME__: JSON.stringify(stamp()),
       __DEV_MENU_BUILD__: JSON.stringify(devMenu),
     },
   };

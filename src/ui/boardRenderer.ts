@@ -432,7 +432,7 @@ export class BoardRenderer {
     const boss = v.enemies.find((e) => e.boss);
     // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
     if (boss) this.bossBar(boss, W * s, v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
-    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns]);
+    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns], [...paths.flat(), ...((gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat())]);
   }
 
   /** 앞 방패에 막힌 타격 시각(spawnId → performance.now). 앱이 enemyHit.shielded 때 기록 → 반원이 잠깐 밝아짐 */
@@ -560,10 +560,11 @@ export class BoardRenderer {
    * 선택 확대경: 고른 칸 둘레(2칸 폭, 위로 조금 더)를 확대해 모서리에 그린다.
    * 크기 = 전장 높이의 40% 이하. 고른 칸의 반대쪽(좌우) 위 모서리부터, 고른 칸이나 기지·입구와 겹치면 다음 모서리.
    */
-  private magnifier(f: Cell, W: number, H: number, ghost: PlacementPreview | null, avoid: Cell[]): void {
+  private magnifier(f: Cell, W: number, H: number, ghost: PlacementPreview | null, avoid: Cell[], pathCells: Cell[] = []): void {
     const c = this.ctx, s = this.cell, d = this.dpr;
     const span = 2;
-    const box = Math.min(span * s * 1.6, H * s * 0.4);
+    // VIS-02 P1: 2.5칸 이하(기존 3.2칸), 판 높이 40% 이하
+    const box = Math.min(span * s * 1.25, H * s * 0.4);
     const sx = Math.min(Math.max(f[0] + 0.5 - span / 2, 0), W - span);
     const sy = Math.min(Math.max(f[1] + 0.3 - span / 2, 0), H - span); // 건물 그림이 위로 솟아서 위쪽을 조금 더
     const m = 6;
@@ -572,7 +573,9 @@ export class BoardRenderer {
     const hit = (bx: number, by: number, cell: Cell) => bx < (cell[0] + 1) * s && bx + box > cell[0] * s && by < (cell[1] + 1) * s && by + box > cell[1] * s;
     // 손가락은 보통 아래에서 오므로 위 모서리 우선: 반대쪽 위 → 반대쪽 아래 → 같은 쪽 위 → 같은 쪽 아래
     const cands: [number, number][] = [[xs[oppX], ys.t], [xs[oppX], ys.b], [xs[sameX], ys.t], [xs[sameX], ys.b]];
-    const [bx, by] = cands.find(([x, y]) => !hit(x, y, f) && !avoid.some((a) => hit(x, y, a))) ?? cands.find(([x, y]) => !hit(x, y, f)) ?? cands[0]!;
+    // VIS-02 P1: 고른 칸·입구·기지는 절대 피하고, 그다음 지금 길·바뀔 길을 가장 적게 덮는 모서리(같으면 위 순서대로)
+    const cost = ([x, y]: [number, number]) => (hit(x, y, f) ? 1e6 : 0) + avoid.filter((a) => hit(x, y, a)).length * 1000 + pathCells.filter((q) => hit(x, y, q)).length;
+    const [bx, by] = cands.reduce((best, cnd) => (cost(cnd) < cost(best) ? cnd : best), cands[0]!);
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = true;
@@ -583,9 +586,17 @@ export class BoardRenderer {
     c.strokeRect(bx, by, box, box);
     const fh = 16;
     c.fillStyle = 'rgba(10,14,22,0.82)'; c.fillRect(bx, by + box - fh, box, fh);
-    c.fillStyle = '#fff'; c.font = 'bold 11px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    const range = ghost?.range ? ` · 사거리 ${ghost.range}칸` : '';
-    c.fillText(ghost ? (ghost.valid ? `✓ 설치 가능${range}` : `⊘ 설치 불가${range}`) : `(${f[0]},${f[1]})`, bx + box / 2, by + box - fh / 2);
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    // 글자는 확대경 안쪽에만: 길면 사거리를 줄이고, 그래도 길면 글자를 줄인다(잘리지 않게)
+    const head = ghost ? (ghost.valid ? '✓ 설치 가능' : '⊘ 설치 불가') : `(${f[0]},${f[1]})`;
+    const opts = ghost?.range ? [`${head} · 사거리 ${ghost.range}칸`, `${head} · ${ghost.range}칸`, head] : [head];
+    let px = 11;
+    c.font = `bold ${px}px system-ui`;
+    let text = opts.find((t) => c.measureText(t).width <= box - 6) ?? head;
+    while (px > 8 && c.measureText(text).width > box - 6) { px--; c.font = `bold ${px}px system-ui`; }
+    c.save(); c.beginPath(); c.rect(bx, by, box, box); c.clip();
+    c.fillText(text, bx + box / 2, by + box - fh / 2);
+    c.restore();
     c.textBaseline = 'alphabetic';
   }
 
