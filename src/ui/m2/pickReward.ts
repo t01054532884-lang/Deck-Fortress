@@ -1,8 +1,7 @@
 // 2-C2 보스 고르기 보상 화면(가로 844×390 기준). 데이터 = StageCompletion.pick 또는 StageInfo.reward.pick(고르기 대기 중).
 // 카드 3장을 앞면으로 나란히 보여 주고, 탭해서 하나 고른 뒤 "받기" → 확인 1번(고른 뒤 바꿀 수 없음) → onChosen.
 // 고르는 판정·지급은 코어 storyService.choosePick(앱이 부름).
-import { cardArtUrl } from '../art';
-import { applyCardFrame } from '../cardFrame';
+import { applyCardFrame, cardArtEl } from '../cardFrame';
 import { cardInfo } from '../cardInfo';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -37,17 +36,16 @@ export function renderPickReward(info: PickRewardInfo, act: PickRewardActions): 
   const go = h('button', { cls: 'primary', textContent: '카드를 골라 주세요', disabled: true });
   const cards = info.cards.map((c) => {
     const ci = cardInfo(c.cardId);
-    const art = cardArtUrl(c.cardId);
     const b = h('button', { cls: 'pkcard', onclick: () => { picked = c.cardId; paint(); } },
       h('span', { cls: 'dcost', textContent: String(ci.cost) }),
-      h('div', { cls: 'pkart' }, ...(art ? [h('img', { src: art, alt: '' })] : [h('span', { textContent: c.name.slice(0, 1) })])),
-      h('b', { textContent: c.name }),
+      h('div', { cls: 'pkart' }, cardArtEl(c.cardId)),
+      h('b', { textContent: ci.name }), // 이름은 카드 데이터에서(보상 정보의 name이 비어도 ID가 나오지 않게)
       h('span', { cls: 'pktype', textContent: ci.type }),
       h('span', { cls: 'pkeff', textContent: ci.effect }));
     applyCardFrame(b, c.cardId);
     b.dataset.card = c.cardId;
     b.setAttribute('aria-pressed', 'false');
-    b.setAttribute('aria-label', `${c.name} — ${ci.type}, 보급 ${ci.cost}`);
+    b.setAttribute('aria-label', `${ci.name} — ${ci.type}, 보급 ${ci.cost}`);
     return b;
   });
 

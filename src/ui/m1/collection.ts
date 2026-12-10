@@ -73,6 +73,7 @@ export function renderCollection(cards: CollectionCard[], act: CollectionActions
       h('span', { cls: 'cname', textContent: c.name }), // 지도 보상 칸에도 이름이 나오므로 이름은 보여 준다(그림만 실루엣)
       h('span', { cls: 'cfoot', textContent: has ? `×${c.owned}` : c.rewardFrom ? `지역 ${c.rewardFrom} 보상` : '아직 없음' }));
     applyCardFrame(b, c.cardId);
+    if (!art) b.prepend(cardPlaceholder(c.cardId));
     const dots = has ? levelDots(opt.level?.(c.cardId) ?? 0) : null;
     if (dots) b.append(dots);
     if (art) b.style.setProperty('--art', `url("${art}")`);
@@ -107,5 +108,5 @@ export function renderCollection(cards: CollectionCard[], act: CollectionActions
     h('button', { textContent: '덱 편집', onclick: () => act.onDeck() }));
   paint();
   return h('div', { cls: 'm1screen collection' }, top, h('div', { cls: 'cbody' }, h('div', { cls: 'cgrid' }, ...tiles), detail));
-}import { applyCardFrame } from '../cardFrame';
+}import { applyCardFrame, cardPlaceholder } from '../cardFrame';
 
