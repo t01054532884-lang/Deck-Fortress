@@ -550,6 +550,7 @@ export class GameApp {
     next.attack.speed = old.attack.speed;
     next.attack.setLowQuality(old.attack.lowQuality);
     if (old.canvas.parentElement) old.canvas.replaceWith(next.canvas); else this.boardWrap.prepend(next.canvas);
+    this.root.classList.toggle('r3d', next.kind === '3d'); // 세로 3D: 판이 HUD~손패 사이를 채움(style.css)
     old.dispose();
     this.renderer = next;
     next.canvas.addEventListener('pointerdown', this.onCanvasDown);

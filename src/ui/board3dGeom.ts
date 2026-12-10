@@ -16,14 +16,45 @@ export const SIDE_H = 0.45;
  * w×h(CSS px) 화면에 cols×rows 판이 꽉 차게(가장자리 여백 margin 비율) 보이는 고정 3/4 시점 카메라.
  * 판 상자(옆면·탑 높이 포함) 8꼭짓점을 화면에 투영해 거리·중심을 맞춘다.
  */
-export function makeCamera(w: number, h: number, cols: number, rows: number, margin = 0.04): PerspectiveCamera {
-  const cam = new PerspectiveCamera(FOV_DEG, w / Math.max(1, h), 0.5, 400);
-  const tilt = (TILT_DEG * Math.PI) / 180;
-  const dir = new Vector3(0, Math.sin(tilt), Math.cos(tilt)); // 판 아래쪽(+Z, 화면 아래) 하늘에서 본다
+/** 세로 화면 카메라(3D-0 판정 3장): 판을 90° 돌려 입구 쪽이 화면 위, 기지 쪽이 화면 아래 */
+export const PORTRAIT_TILT_DEG = 60;
+/** 세로 좌우 여백(CSS px) */
+export const PORTRAIT_SIDE_PX = 8;
+
+export interface CamOpts {
+  /** 판을 도는 각도(도). 0 = 가로(판 아래쪽에서 봄), 90 = 판 오른쪽(+X)에서 봄 → 왼쪽 열이 화면 위, -90 = 반대 */
+  yaw?: number;
+  /** 내려보기(수평에서, 도) */
+  tilt?: number;
+  /** 가장자리 여백(화면 비율). marginX를 따로 주면 좌우만 그 값 */
+  margin?: number;
+  marginX?: number;
+  /** 세로 시야각(도). 기본 FOV_DEG */
+  fov?: number;
+  /** 맞춤 상자 높이(칸). 기본 TOP_H */
+  topH?: number;
+}
+
+/** 화면이 세로이고 판이 가로로 길면 90° 돌려 본다. 입구가 기지보다 왼쪽이면 +90(입구 위), 오른쪽이면 -90 */
+export function cameraFor(w: number, h: number, gateX: number, coreX: number): CamOpts {
+  // 판 영역이 거의 정사각형 이상(세로 휴대폰에서 HUD~손패 사이)이면 돌린다. 가로 휴대폰 판 영역은 약 0.68
+  if (h < w * 0.9) return {};
+  return { yaw: coreX >= gateX ? 90 : -90, tilt: PORTRAIT_TILT_DEG, margin: 0.02, marginX: (2 * PORTRAIT_SIDE_PX) / Math.max(1, w), topH: 1.3 };
+}
+
+export function makeCamera(w: number, h: number, cols: number, rows: number, opts: CamOpts | number = {}): PerspectiveCamera {
+  const o: CamOpts = typeof opts === 'number' ? { margin: opts } : opts;
+  const margin = o.margin ?? 0.04;
+  const fov = o.fov ?? FOV_DEG;
+  const cam = new PerspectiveCamera(fov, w / Math.max(1, h), 0.5, 400);
+  const tilt = ((o.tilt ?? TILT_DEG) * Math.PI) / 180;
+  const yaw = ((o.yaw ?? 0) * Math.PI) / 180;
+  // 판 가운데에서 카메라 쪽 방향. yaw 0 = 판 아래쪽(+Z, 화면 아래) 하늘, yaw 90 = 판 오른쪽(+X) 하늘
+  const dir = new Vector3(Math.sin(yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt));
   const target = new Vector3(cols / 2, 0, rows / 2);
   const corners: Vector3[] = [];
-  for (const x of [0, cols]) for (const y of [-SIDE_H, TOP_H]) for (const z of [0, rows]) corners.push(new Vector3(x, y, z));
-  const lim = 1 - margin;
+  for (const x of [0, cols]) for (const y of [-SIDE_H, o.topH ?? TOP_H]) for (const z of [0, rows]) corners.push(new Vector3(x, y, z));
+  const limY = 1 - margin, limX = 1 - (o.marginX ?? margin);
   let dist = Math.max(cols, rows) * 2;
   const v = new Vector3();
   const place = (): { x0: number; x1: number; y0: number; y1: number } => {
@@ -37,14 +68,14 @@ export function makeCamera(w: number, h: number, cols: number, rows: number, mar
   for (let it = 0; it < 4; it++) {
     // 거리: 화면 비율에 맞게(투영 크기는 거리에 거의 반비례)
     let b = place();
-    const need = Math.max((b.x1 - b.x0) / (2 * lim), (b.y1 - b.y0) / (2 * lim));
+    const need = Math.max((b.x1 - b.x0) / (2 * limX), (b.y1 - b.y0) / (2 * limY));
     dist *= need;
     // 중심: 화면 가운데로(카메라를 화면 방향으로 평행 이동)
     b = place();
     const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
     const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
     const up = new Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
-    const halfH = Math.tan((FOV_DEG * Math.PI) / 360) * dist, halfW = halfH * cam.aspect;
+    const halfH = Math.tan((fov * Math.PI) / 360) * dist, halfW = halfH * cam.aspect;
     target.addScaledVector(right, cx * halfW).addScaledVector(up, cy * halfH);
   }
   place();
