@@ -954,7 +954,7 @@ h1, h2, h3, .m1title, .rhead, .ctitle, .srhead, .srtitle, .sohead, .enhead,
 }
 /* Jua는 14px 이상만: 조금 작던 곳(손패 카드 이름·결과 카드 이름·단계 이름)은 14px로 올린다.
    덱 머리글(11~13px)·상점/모음 칸 이름(11.5px)은 더 키우면 칸이 넘쳐 시스템 글꼴 그대로 둔다 */
-.card .cn, .srcard-front b, .top .phase { font-size: max(14px, 1em); }
+.card .cn, .card.art .cn, .srcard-front b, .top .phase { font-size: max(14px, 1em) !important; }
 /* 그림 위 카드 이름: 1px 그림자만(두꺼운 외곽선 없음) */
 .card.art .cn, .ctile .cname { text-shadow: 0 1px 0 rgba(0, 0, 0, .9); }
 button, input, select, textarea { font-family: inherit; }
