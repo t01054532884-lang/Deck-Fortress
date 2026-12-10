@@ -20,7 +20,12 @@ export async function buildInfo(appVersion: string): Promise<BuildInfo> {
   if (Capacitor.isNativePlatform()) {
     try { const i = await App.getInfo(); version = `${i.version} (${appVersion})`; build = i.build; } catch { /* 웹뷰만: 그대로 */ }
   }
-  cached = { version, build, sha: SRC_SHA, builtAt: BUILT_AT };
+  let sha = SRC_SHA, builtAt = BUILT_AT;
+  // 개발 서버: 서버를 켠 시점 값이 아니라 지금 작업 트리의 SHA(+ -dirty)를 쓴다(vite.config.ts의 /__sha). 캡처 증빙용
+  if (import.meta.env.DEV) {
+    try { const r = await fetch('/__sha', { cache: 'no-store' }); if (r.ok) { const j = (await r.json()) as { sha: string; at: string }; sha = j.sha; builtAt = `dev ${j.at}`; } } catch { /* 그대로 */ }
+  }
+  cached = { version, build, sha, builtAt };
   return cached;
 }
 

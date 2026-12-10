@@ -81,6 +81,8 @@ export class GameApp {
   simSec = 0;
   /** 탑별 마지막 사격 지점(번개 연쇄 선 시작점) */
   private lastShot = new Map<string, [number, number]>();
+  /** VIS-02: 전투 중 웨이브 진행(전체 = 예정 + 분열·소환, 끝남 = 처치 + 누출). 이벤트로만 센다 */
+  private waveCount = { total: 0, done: 0 };
   private ghost: PlacementPreview | null = null;
   private speed: 1 | 2 = 1;
   private userPaused = false;
@@ -139,14 +141,20 @@ export class GameApp {
   constructor(private host: HTMLElement, private platform: Platform, private factory: DeckFortressFactory, private tutorialFactory: DeckFortressFactory) {
     this.boardWrap.append(this.renderer.canvas);
     this.root.append(this.top, this.boardWrap, this.side, this.handbar);
-    this.boardWrap.append(this.tutBox);
-    // VIS-01: 개발 빌드는 전투 화면 구석에도 빌드 줄(캡처마다 어떤 빌드인지 남도록). 제출 빌드는 없음
-    if (DEV_MENU) { const tag = this.buildMeta(); tag.classList.add('buildtag'); this.boardWrap.append(tag); }
+    // VIS-03: 안내는 판 밖 자리(가로 = 오른쪽 패널 위, 세로 = 판과 손패 사이)에 둔다 — 판을 가리지 않고, 닫아도 판이 안 움직임
+    this.root.append(this.tutBox);
+    // VIS-01/02: 개발 빌드는 빌드 줄을 판 밖(패널 맨 아래)에. 캡처마다 어떤 빌드인지 남도록. 제출 빌드는 없음
+    if (DEV_MENU) { const tag = this.buildMeta(); tag.classList.add('buildtag'); this.root.append(tag); }
     host.append(this.root);
     new ResizeObserver(() => this.layout()).observe(this.boardWrap);
     this.renderer.canvas.addEventListener('pointerdown', (e) => { this.downAt = { x: e.clientX, y: e.clientY }; });
     this.renderer.canvas.addEventListener('pointerup', (e) => this.onBoardTap(e));
     window.addEventListener('keydown', (e) => this.onKey(e));
+    // VIS-02: 단축키 글자 (Space)·(R)·(Esc)는 키보드가 있을 때만. 마우스 PC는 처음부터, 키를 누르면 켜고, 손가락으로 누르면 끈다
+    const kbdRoot = document.documentElement;
+    if (matchMedia('(hover: hover) and (pointer: fine)').matches) kbdRoot.classList.add('kbd');
+    window.addEventListener('keydown', () => kbdRoot.classList.add('kbd'), { capture: true });
+    window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') kbdRoot.classList.remove('kbd'); }, { capture: true });
     platform.onPause(() => this.onAppPause());
     platform.onResume(() => { if (this.game && this.log) this.log.appResume(this.game.inner); });
     platform.onBack(() => this.onBack());
@@ -929,6 +937,7 @@ export class GameApp {
           this.fx.push({ kind: 'boom', a: [e.x as number, e.y as number], r: (e.radius as number) ?? 1, t: now, dur: 350, color: '#e6c84a' });
           break;
         case 'enemyKilled': {
+          this.waveCount.done++;
           const p = this.enemyPos.get(e.spawnId as number);
           if (p) this.fx.push({ kind: 'die', a: p, t: now, dur: 400, color: '#c46bff' });
           break;
@@ -965,6 +974,7 @@ export class GameApp {
           break;
         }
         case 'bossSummon': {
+          this.waveCount.total += (e.count as number) ?? 0;
           const rc = this.riftCellOf(e);
           if (rc) {
             // E07 반대편 균열(길 가운데 칸): 그 칸에 보라 고리
@@ -1019,6 +1029,7 @@ export class GameApp {
           if (!this.leapTipShown) { this.leapTipShown = true; this.toast('보스가 균열 도약을 준비해요! 빨간 칸으로 건너뛰어요'); }
           break;
         case 'combatStarted':
+          this.waveCount = { total: (e.enemies as number) ?? 0, done: 0 };
           this.simSec = 0;
           this.lastShot.clear();
           this.notice = ''; // 준비 중 건물 설명이 전투 화면에 남지 않게
@@ -1043,6 +1054,7 @@ export class GameApp {
           this.toast(`보급 +${e.amount as number} → ${e.supply as number}`);
           break;
         case 'enemySplit': {
+          this.waveCount.total += (e.count as number) ?? 0;
           const p = this.enemyPos.get(e.spawnId as number);
           if (p) this.fx.push({ kind: 'split', a: p, t: now, dur: 380, color: '#7fe6d8' });
           break;
@@ -1053,6 +1065,7 @@ export class GameApp {
           break;
         }
         case 'enemyLeaked':
+          this.waveCount.done++;
           if (this.view) this.fx.push({ kind: 'leak', a: [this.view.board.core[0], this.view.board.core[1]], t: now, dur: 300, color: 'rgba(255,90,90,.6)' });
           break;
         case 'waveWon':
@@ -1095,14 +1108,17 @@ export class GameApp {
     this.tutBox.replaceChildren();
     this.tutBox.hidden = !tv || (tv.popups.length === 0 && !tv.canSkip);
     if (!tv) return;
+    const skip = tv.canSkip ? h('button', { cls: 'small tutskip', textContent: '건너뛰기', title: '안내 건너뛰기', ariaLabel: '안내 건너뛰기', onclick: () => { this.tut({ kind: 'skip' }); this.refresh(); } }) : null;
     for (const p of tv.popups) {
       const text = p.text.replace(/\b[A-Z][A-Z_]{3,}\b/g, (code) => reasonText(code));
-      const box = h('div', { cls: 'tutpop' }, h('span', { textContent: text }));
-      if (p.dismissible) box.append(h('button', { cls: 'small', textContent: '알겠어요', onclick: () => this.tut({ kind: 'dismiss', popupId: p.id }) }));
+      const box = h('div', { cls: 'tutpop' }, h('span', { cls: 'tuttext', textContent: text }));
+      if (p.dismissible) box.append(h('button', { cls: 'small tutok', textContent: '확인', onclick: () => this.tut({ kind: 'dismiss', popupId: p.id }) }));
       this.tutBox.append(box);
     }
-    if (tv.canSkip) this.tutBox.append(h('button', { cls: 'small tutskip', textContent: '안내 건너뛰기', onclick: () => { this.tut({ kind: 'skip' }); this.refresh(); } }));
+    // 건너뛰기는 따로 큰 칩으로 두지 않고 첫 안내 줄 끝에(안내가 없으면 혼자 작게)
+    if (skip) (this.tutBox.firstElementChild ?? this.tutBox).append(skip);
   }
+
 
   /** 결과 화면(기획서 13장): 성공/실패, 도달 웨이브, 누출, 카드·타워별 유효 피해, 감속 기여, 덱, seed. */
   /** 전투 기록 표(도달 웨이브·기지·처치·누출·카드별 유효 피해). 요약을 못 만들면 null */
@@ -1173,7 +1189,7 @@ export class GameApp {
 
   private renderHud(): void {
     const v = this.view!;
-    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen, this.renderer.artMode]);
+    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen, this.renderer.artMode, this.waveCount]);
     if (key === this.hudKey) return;
     const first = this.hudKey === '';
     this.hudKey = key;
@@ -1185,15 +1201,22 @@ export class GameApp {
     const fighting = v.phase === 'combat' || v.phase === 'paused';
     const phaseName = ({ prep: '준비 단계', paused: '일시정지', combat: '전투 중', waveWon: '웨이브 승리', encounterWon: '승리', defeat: '패배' } as Record<string, string>)[v.phase] ?? v.phase;
 
+    // VIS-02: 상태는 최대 2줄. 1줄 = 단계·웨이브·메뉴, 2줄 = 기지·보급(+덱 더미는 작은 아이콘, 탭하면 자세히)
+    const pc = v.pileCounts;
+    const pileText = `덱 ${pc.draw}장 · 버림 ${pc.discard}장 · 보류 ${pc.pending}장`;
     this.top.replaceChildren(
-      h('span', { cls: 'phase', textContent: phaseName }),
-      h('span', { cls: 'stat', innerHTML: `웨이브 <b>${v.wave}</b>/${v.totalWaves}` }),
-      h('span', { cls: 'stat', innerHTML: `기지 <b>${Math.max(0, Math.ceil(v.coreHp))}</b>/${v.coreMaxHp}` }),
-      h('span', { cls: 'stat', innerHTML: `보급 <b>${v.supply}</b>` }),
-      h('span', { cls: 'stat', textContent: `덱 ${v.pileCounts.draw} · 버림 ${v.pileCounts.discard} · 보류 ${v.pileCounts.pending}` }),
-      h('span', { cls: 'spacer' }),
-      h('span', { cls: 'saved', textContent: this.savedAt ? `저장 ${this.savedAt}` : '' }),
-      h('button', { cls: 'small menu', textContent: '≡ 메뉴', title: '메뉴(지도로 나가기·로그)', onclick: () => this.showMenu() }),
+      h('div', { cls: 'toprow' },
+        h('span', { cls: 'phase', textContent: phaseName }),
+        h('span', { cls: 'stat', innerHTML: `웨이브 <b>${v.wave}</b>/${v.totalWaves}` }),
+        h('span', { cls: 'spacer' }),
+        h('span', { cls: 'saved', textContent: this.savedAt ? `저장 ${this.savedAt}` : '' }),
+        h('button', { cls: 'small menu', textContent: '≡ 메뉴', title: '메뉴(지도로 나가기·로그)', ariaLabel: '메뉴', onclick: () => this.showMenu() })),
+      h('div', { cls: 'toprow' },
+        h('span', { cls: 'stat', innerHTML: `기지 <b>${Math.max(0, Math.ceil(v.coreHp))}</b>/${v.coreMaxHp}` }),
+        h('span', { cls: 'stat', innerHTML: `보급 <b>${v.supply}</b>` }),
+        h('span', { cls: 'spacer' }),
+        h('button', { cls: 'piles', title: pileText, ariaLabel: pileText, onclick: () => this.toast(pileText) },
+          h('span', { textContent: `🂠${pc.draw}` }), h('span', { textContent: `↻${pc.discard}` }), h('span', { textContent: `⏸${pc.pending}` }))),
     );
 
     const next = h('div', { cls: prep ? (spawnsOf(v).length > 1 ? 'next sp2' : 'next') : 'next combat' });
@@ -1210,7 +1233,17 @@ export class GameApp {
         next.append(row);
       }
     } else if (prep) for (const n of v.nextWave) next.append(h('div', { textContent: `${enemyName(n.enemyId)} ×${n.count} · ${enemyRole(n.enemyId)}` }));
-    else next.append(h('div', { textContent: `전장의 적 ${v.enemies.length}` }));
+    else {
+      // VIS-02: 전투 중 패널 — 기지 HP(크게) · 웨이브 진행(남은 적/전체) · 전장 적 종류 · 다음 웨이브 한 줄. view·이벤트 값만 씀
+      const hp = Math.max(0, Math.ceil(v.coreHp));
+      const wc = this.waveCount;
+      next.append(h('div', { cls: 'corebig' + (hp < v.coreMaxHp * 0.3 ? ' low' : ''), innerHTML: `기지 <b>${hp}</b>/${v.coreMaxHp}` }));
+      next.append(h('div', { cls: 'enemies', textContent: wc.total ? `남은 적 ${Math.max(0, wc.total - wc.done)} / ${wc.total} · 전장 ${v.enemies.length}` : `전장의 적 ${v.enemies.length}` }));
+      const byType = new Map<string, number>();
+      for (const e of v.enemies) byType.set(e.enemyId, (byType.get(e.enemyId) ?? 0) + 1);
+      for (const [id, n] of byType) next.append(h('div', { cls: 'etype', textContent: `${enemyName(id)} ×${n} · ${enemyRole(id)}` }));
+      if (v.nextWave.length && v.wave < v.totalWaves) next.append(h('div', { cls: 'nextsum', textContent: `다음 웨이브: ${v.nextWave.map((n) => `${enemyName(n.enemyId)} ×${n.count}`).join(' · ')}` }));
+    }
 
     const selBox = h('div', { cls: this.mulSel || (!this.sel && this.mulOffered()) ? 'sel mul' : 'sel' });
     if (this.mulSel) {
@@ -1249,29 +1282,37 @@ export class GameApp {
       if (hc && !hc.playable) why = [`⊘ ${R(hc.reason) || '사용 불가'}`, false];
       if (why) selBox.append(h('div', { cls: `why ${why[1] ? 'ok' : 'bad'}`, textContent: why[0] }));
     } else {
-      selBox.append(h('div', { cls: 'hint', textContent: prep ? '① 카드 탭 → ② 칸 탭 → ③ 확정' : '전투 중에는 건설할 수 없습니다.' }));
+      selBox.append(h('div', { cls: 'hint idlehint', textContent: prep ? '① 카드 탭 → ② 칸 탭 → ③ 확정' : '전투 중에는 건설할 수 없습니다.' }));
       if (this.mazeTipOn()) selBox.append(h('div', { cls: 'mazetip' }, h('span', { textContent: '💡 방벽으로 길을 늘리면 탑이 더 오래 쏴요' }), h('button', { cls: 'small', textContent: '✕', title: '닫기', ariaLabel: '안내 닫기', onclick: () => this.markMazeTip() })));
       if (this.notice) selBox.append(h('div', { textContent: this.notice }));
       if (this.mulOffered()) selBox.append(h('button', { cls: 'small mulbtn', textContent: `첫 손패 교체 (최대 ${MUL_LIMIT}장)`, onclick: () => this.startMulligan() }));
     }
 
-    const rotBtn = h('button', { textContent: this.sel && isDirectional(this.sel.cardId) ? '방향 (R)' : '회전 (R)', disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() });
-    const cancelBtn = h('button', { textContent: '취소 (Esc)', disabled: !this.sel, onclick: () => this.clearSel() });
+    // VIS-02: 단축키 글자는 키보드를 쓸 때만(html.kbd) 보인다
+    const kb = (k: string) => h('span', { cls: 'kbd', textContent: ` (${k})` });
+    const rotBtn = h('button', { disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() }, this.sel && isDirectional(this.sel.cardId) ? '방향' : '회전', kb('R'));
+    const cancelBtn = h('button', { disabled: !this.sel, onclick: () => this.clearSel() }, '취소', kb('Esc'));
     const okBtn = h('button', { cls: 'ok' + hlBtn('confirm'), textContent: this.sel && v.hand.find((c) => c.instanceId === this.sel!.inst)?.playable === false ? '확정 불가' : '확정', disabled: !this.canConfirm(), onclick: () => this.confirmPlay() });
-    const undoBtn = h('button', { cls: 'undoWide' + hlBtn('undo'), textContent: '↶ 되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
-    const undoSmall = h('button', { cls: 'undoInRow' + hlBtn('undo'), textContent: '↶ 되돌리기', title: '되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() });
+    const undoSmall = h('button', { cls: 'undoInRow' + hlBtn('undo'), title: '되돌리기 (Ctrl+Z)', disabled: !v.canUndo, onclick: () => this.undo() }, '↶ 되돌리기', kb('Ctrl+Z'));
+    // VIS-02: 선택 설명 + 조작 버튼을 한 묶음(ctx)으로 — 가로 화면에서 손패 아래 '상황 조작' 자리에 놓는다
+    // 상황별 조작 줄: 카드를 골랐을 때만 취소·회전(회전 가능한 카드만)·확정, 아니면 되돌리기 하나(할 게 있을 때만)
+    const row: HTMLElement[] = this.sel ? [cancelBtn, ...(canRotate(this.sel.cardId) ? [rotBtn] : []), okBtn] : v.canUndo ? [undoSmall] : [];
+    const idle = !this.sel && !this.mulSel;
+    const ctx = h('div', { cls: 'ctx' + (prep ? '' : ' fight') + (idle ? ' idle' : '') + (idle && !row.length && selBox.children.length <= 1 ? ' empty' : '') }, selBox,
+      ...(prep && !this.mulSel && row.length ? [h('div', { cls: 'btnrow n' + row.length }, ...row)] : []));
     this.side.replaceChildren(
       h('h3', { cls: 'nextH', textContent: prep ? '다음 적' : '적' }), next,
-      h('h3', { textContent: '선택' }), selBox,
-      ...(prep && !this.mulSel ? [h('div', { cls: 'btnrow' }, cancelBtn, rotBtn, undoSmall, okBtn), undoBtn] : []),
-      h('div', { cls: 'hint', textContent: 'PC: R 회전 · Esc 취소 · Ctrl+Z 되돌리기 · Space 시작/일시정지 · Enter 확정' }),
+      h('h3', { cls: 'selH', textContent: '선택' }), ctx,
+      h('div', { cls: 'hint kbdonly', textContent: 'R 회전 · Esc 취소 · Ctrl+Z 되돌리기 · Space 시작/일시정지 · Enter 확정' }),
     );
 
-    const hand = h('div', { cls: 'hand' });
-    if (prep)
+    const hand = h('div', { cls: 'hand' + (prep ? '' : ' fight') });
+    // VIS-02: 전투 중에도 손패를 흐리게 보여 준다(누를 수 없음) — 다음 준비 계획용, 빈 패널 방지
+    if (prep || fighting)
       for (const c of v.hand) {
         const ci = cardInfo(c.cardId);
-        const cls = ['card'];
+        const cls = ['card', `k-${cardKind(c.cardId)}`];
+        if (!prep) cls.push('peek');
         if (this.sel?.inst === c.instanceId) cls.push('sel-card');
         if (this.handTarget === c.instanceId) cls.push('target-card');
         if (this.mulSel?.includes(c.instanceId)) cls.push('mul-card');
@@ -1281,22 +1322,22 @@ export class GameApp {
         const art = this.renderer.artMode ? cardArtUrl(c.cardId) : undefined;
         if (art) cls.push('art');
         const b = art
-          ? h('button', { cls: cls.join(' '), onclick: () => this.selectCard(c.instanceId, c.cardId) },
+          ? h('button', { cls: cls.join(' '), disabled: !prep, onclick: () => this.selectCard(c.instanceId, c.cardId) },
             h('span', { cls: 'cost' }, ...iconImg('supply', '보급'), h('b', { textContent: String(ci.cost) })),
             h('span', { cls: 'cn', textContent: ci.name }), tagRow(c.cardId))
-          : h('button', { cls: cls.join(' '), onclick: () => this.selectCard(c.instanceId, c.cardId) },
+          : h('button', { cls: cls.join(' '), disabled: !prep, onclick: () => this.selectCard(c.instanceId, c.cardId) },
             h('span', { cls: 'cost', textContent: `◆${ci.cost}` }), h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
         if (art) b.style.backgroundImage = `url("${art}")`;
         if (c.reason) b.append(h('span', { cls: 'cr', textContent: R(c.reason) }));
         b.dataset.inst = c.instanceId;
         hand.append(b);
       }
-    else hand.append(h('div', { cls: 'hint foldHint', textContent: '전투 중 — 카드 영역 접힘' }));
+
 
     const actions = h('div', { cls: 'actions' });
-    if (prep) actions.append(h('button', { cls: 'primary big' + hlBtn('startCombat'), textContent: '전투 시작 (Space)', onclick: () => this.startCombat() }));
+    if (prep) actions.append(h('button', { cls: 'primary big' + hlBtn('startCombat'), onclick: () => this.startCombat() }, '전투 시작', kb('Space')));
     else if (fighting) {
-      actions.append(h('button', { cls: 'big', textContent: this.userPaused ? '▶ 계속 (Space)' : '⏸ 일시정지 (Space)', onclick: () => this.togglePause() }));
+      actions.append(h('button', { cls: 'big', onclick: () => this.togglePause() }, this.userPaused ? '▶ 계속' : '⏸ 일시정지', kb('Space')));
       actions.append(h('div', { cls: 'speedrow' },
         h('button', { cls: this.speed === 1 ? 'on' : '', textContent: '1x', onclick: () => this.setSpeed(1) }),
         h('button', { cls: this.speed === 2 ? 'on' : '', textContent: '2x', onclick: () => this.setSpeed(2) })));
@@ -1742,4 +1783,10 @@ function tagRow(cardId: string, compact = false): HTMLElement {
     row.append(h('span', { cls: `tag ${t.kind}${t.kind === 'kind' && tags.length > 1 ? ' opt' : ''}` }, ...iconImg(t.icon, ''), h('span', { textContent: t.label })));
   }
   return row;
+}
+
+/** VIS-07(VIS-02에 합침): 카드 틀 색을 정하는 종류. 타워·건설(방벽·덫·지원)·전술 */
+function cardKind(cardId: string): 'tower' | 'build' | 'tactic' {
+  const t = cardInfo(cardId).type;
+  return t === '타워' ? 'tower' : t === '전술' ? 'tactic' : 'build';
 }

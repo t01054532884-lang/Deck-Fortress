@@ -620,3 +620,108 @@ button.on { outline: 2px solid var(--gold); }
 .sad:disabled .sadicon { color: var(--muted); }
 .sadfake { font-size: .72em; color: #ffb347; border: 1px dashed #ffb347; border-radius: 6px; padding: 2px 6px; }
 @media (orientation: portrait) and (max-width: 520px) { .sad { flex: 1 1 100%; justify-content: center; } }
+
+/* ───────── VIS-02·03·07(2026-12-10): 전투 화면 재배치 — docs/plan/전장개선/VIS-01_판정_VIS-02-03_수정목록.md ───────── */
+/* 판 밖 자리: 안내(tut)·빌드 줄(build). 데스크톱은 오른쪽 열 맨 위에 안내 */
+.root { grid-template-rows: auto auto 1fr auto auto; grid-template-areas: 'top top' 'board tut' 'board side' 'hand hand' 'build build'; }
+.tutbox { grid-area: tut; position: static; left: auto; right: auto; top: auto; pointer-events: auto; z-index: auto; align-items: stretch; }
+.buildtag { grid-area: build; position: static; justify-self: start; z-index: auto; font-size: 9px; }
+/* 상태 최대 2줄: 1줄 단계·웨이브·메뉴(고정 칸) / 2줄 기지·보급·더미 아이콘(탭하면 자세히) */
+.top { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 0; }
+.toprow { display: flex; align-items: center; gap: 14px; min-width: 0; white-space: nowrap; }
+.toprow .spacer { flex: 1; display: block; }
+.toprow > .stat { flex: none; }
+.top .piles { position: relative; min-height: 0; min-width: 0; padding: 0 4px; background: none; border: 0; color: var(--muted); font-size: .85em; display: inline-flex; gap: 8px; flex: none; }
+.top button.menu { position: relative; flex: none; min-height: 34px; padding: 0 10px; }
+/* 보이는 크기는 작게, 누르는 자리는 48px 이상 */
+.top .piles::after, .top button.menu::after { content: ''; position: absolute; inset: -8px -6px; }
+/* 단축키 글자는 키보드 쓸 때만(html.kbd) */
+.kbd, .kbdonly { display: none !important; }
+html.kbd .kbd { display: inline !important; }
+html.kbd .kbdonly { display: block !important; }
+/* 상황별 조작 줄: 고른 카드가 있을 때만 취소·(회전)·확정, 아니면 되돌리기 하나 */
+.ctx { display: flex; flex-direction: column; gap: 6px; }
+.ctx .btnrow { grid-template-columns: repeat(var(--n, 3), 1fr); }
+.ctx .btnrow.n1 { --n: 1; } .ctx .btnrow.n2 { --n: 2; } .ctx .btnrow.n3 { --n: 3; }
+.ctx .btnrow button { white-space: nowrap; word-break: keep-all; min-height: var(--touch); }
+.ctx .undoInRow { display: block; }
+.ctx .sel:not(:has(.name)) > .hint { display: block; color: var(--muted); }
+/* 전투 중 패널 */
+.next .corebig { font-size: 1.25em; } .next .corebig b { font-size: 1.3em; } .next .corebig.low b { color: var(--bad); }
+.next .enemies { font-weight: 700; }
+.next .etype, .next .nextsum { color: var(--muted); font-size: .88em; }
+.hand.fight:empty { display: none; }
+/* VIS-07: 카드 틀(코드로 그림) — 종류별 테두리 색, 아래쪽 어둡게, 비용 배지. 고른 카드 = 굵은 금테, 못 쓰는 카드 = 점선 + 흐림 */
+.card { border-width: 2px; }
+.card.k-tower { border-color: #c98a3a; }
+.card.k-build { border-color: #7d8898; }
+.card.k-tactic { border-color: #5f8fe0; }
+.card.art { box-shadow: inset 0 -44px 28px -12px rgba(8, 10, 16, .92); }
+.card.art .cost { background: rgba(10, 14, 22, .78); border-radius: 6px; }
+.card.sel-card { outline: 3px solid var(--gold); outline-offset: 1px; }
+.card.unplayable { border-style: dashed; filter: grayscale(.6); }
+.card.peek:disabled { opacity: .5; filter: saturate(.5); cursor: default; }
+/* VIS-03: 안내 상자(판 밖) — 문장은 어절 단위 줄바꿈, '확인'·건너뛰기는 같은 줄, 버튼 48px */
+.tutpop { flex-wrap: nowrap; gap: 6px; padding: 4px 4px 4px 10px; max-width: none; background: rgba(20, 40, 70, .94); word-break: keep-all; overflow-wrap: anywhere; }
+.tutpop .tuttext { flex: 1; min-width: 0; line-height: 1.3; }
+.tutpop button { flex: none; white-space: nowrap; word-break: keep-all; min-height: var(--touch); }
+.tutok { padding: 0 14px; background: #2f6fd1; border-color: #4e8be6; font-weight: 700; }
+.tutskip { min-width: 0; padding: 0 8px; background: none; border: 0; color: #9fd0ff; text-decoration: underline; font-size: .85em; opacity: 1; }
+.tutbox > .tutskip { align-self: flex-end; }
+
+/* 가로 모바일: 판 왼쪽(64~70%), 오른쪽 = 상태 → (안내) → 다음 적 → 손패 3열(여기만 스크롤) → 상황 조작 → 시작 고정 → 빌드 줄 */
+@media (max-height: 560px) and (orientation: landscape) {
+  .root { grid-template-columns: 1fr minmax(250px, 33%); grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas: 'board top' 'board tut' 'board next' 'board hand' 'board ctx' 'board start' 'board build'; row-gap: 4px; }
+  .side, .handbar { display: contents; }
+  .side h3, .side .hint:not(.idlehint) { display: none; }
+  .top { padding: 2px 6px; font-size: .8em; }
+  .toprow { gap: 10px; }
+  .top > .toprow > button.menu { display: inline-flex; align-items: center; position: relative; right: auto; top: auto; min-height: 28px; padding: 0 8px; }
+  .side .next { grid-area: next; display: flex; flex-direction: column; background: var(--panel); border-radius: 8px; padding: 3px 8px; font-size: .76em; line-height: 1.3; }
+  .side .next > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side .next:not(.sp2):not(.combat) > div:nth-child(n+2) { display: none; }
+  .side .next.combat { font-size: .8em; }
+  .root:has(.hand.fight:empty) .side .next { grid-row: 3 / 6; }
+  .ctx { grid-area: ctx; gap: 4px; background: var(--panel); border-radius: 8px; padding: 4px; }
+  .ctx.fight, .ctx.empty, .ctx.idle .idlehint { display: none; }
+  .ctx .sel { max-height: none; }
+  .ctx .sel:empty { display: none; }
+  .hand { grid-area: hand; background: var(--panel); border-radius: 8px; padding: 4px; grid-template-columns: repeat(3, 1fr); grid-auto-rows: minmax(54px, auto); }
+  .actions { grid-area: start; }
+  .speedrow button { min-height: var(--touch); }
+  .tutbox { font-size: .78em; }
+  .tutpop { padding: 2px 2px 2px 8px; }
+  .tutpop button { min-height: 40px; }
+  .tutpop button::after { content: ''; position: absolute; inset: -4px 0; }
+  .tutpop button { position: relative; }
+}
+
+/* 세로 휴대폰: 상태 → 판 → (안내) → 다음 적 → 손패(내용 높이) → 상황 조작 → 시작 → 빌드 줄. 남는 높이는 맨 아래로 */
+@media (orientation: portrait) and (max-width: 700px) {
+  .root { grid-template-rows: repeat(8, auto) 1fr; align-content: start;
+    grid-template-areas: 'top' 'board' 'tut' 'next' 'hand' 'ctx' 'start' 'build' '.'; }
+  .side, .handbar { display: contents; }
+  .side h3, .side .hint:not(.idlehint) { display: none; }
+  .top > .toprow > button.menu { display: inline-flex; align-items: center; position: relative; right: auto; top: auto; min-height: 32px; }
+  .side .next { grid-area: next; background: var(--panel); border-radius: 8px; padding: 4px 8px; }
+  .ctx { grid-area: ctx; gap: 4px; background: var(--panel); border-radius: 8px; padding: 6px; }
+  .ctx.fight, .ctx.empty, .ctx.idle .idlehint { display: none; }
+  .ctx .sel { max-height: none; }
+  .ctx .sel:empty { display: none; }
+  .hand { grid-area: hand; background: var(--panel); border-radius: 8px; padding: 6px; overflow: visible; }
+  .actions { grid-area: start; }
+  .tutbox { font-size: .85em; }
+}
+/* 가로 낮은 화면(800×360 등): 안내가 떠 있으면 다음 적 줄을 접고, 선택 설명을 한 줄로 — 손패 칸이 잘리지 않게 */
+@media (max-height: 560px) and (orientation: landscape) {
+  .root:has(.tutbox:not([hidden])) .side .next { display: none; }
+}
+@media (max-height: 400px) and (orientation: landscape) {
+  .ctx .sel { font-size: .85em; padding: 2px 6px; }
+  .ctx .sel:has(.name) > :not(.name) { display: none; }
+  .tutbox { font-size: .72em; }
+  /* 카드 높이를 지켜 비용 배지가 이름을 덮지 않게(손패 칸은 스크롤) */
+  .hand { grid-auto-rows: 78px; }
+  .hand .card.art { min-height: 78px; padding-top: 24px; }
+}
