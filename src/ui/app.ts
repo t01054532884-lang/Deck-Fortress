@@ -157,9 +157,9 @@ export class GameApp {
     window.addEventListener('keydown', (e) => this.onKey(e));
     // VIS-02: 단축키 글자 (Space)·(R)·(Esc)는 키보드가 있을 때만. 마우스 PC는 처음부터, 키를 누르면 켜고, 손가락으로 누르면 끈다
     const kbdRoot = document.documentElement;
-    if (matchMedia('(hover: hover) and (pointer: fine)').matches) kbdRoot.classList.add('kbd');
-    window.addEventListener('keydown', () => kbdRoot.classList.add('kbd'), { capture: true });
-    window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') kbdRoot.classList.remove('kbd'); }, { capture: true });
+    if (matchMedia('(hover: hover) and (pointer: fine)').matches) kbdRoot.classList.add('kbd-on');
+    window.addEventListener('keydown', () => kbdRoot.classList.add('kbd-on'), { capture: true });
+    window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') kbdRoot.classList.remove('kbd-on'); }, { capture: true });
     platform.onPause(() => this.onAppPause());
     platform.onResume(() => { if (this.game && this.log) this.log.appResume(this.game.inner); });
     platform.onBack(() => this.onBack());
@@ -1381,7 +1381,7 @@ export class GameApp {
       if (this.mulOffered()) selBox.append(h('button', { cls: 'small mulbtn', textContent: `첫 손패 교체 (최대 ${MUL_LIMIT}장)`, onclick: () => this.startMulligan() }));
     }
 
-    // VIS-02: 단축키 글자는 키보드를 쓸 때만(html.kbd) 보인다
+    // VIS-02: 단축키 글자는 키보드를 쓸 때만(html.kbd-on) 보인다
     const kb = (k: string) => h('span', { cls: 'kbd', textContent: ` (${k})` });
     const rotBtn = h('button', { disabled: !this.sel || !canRotate(this.sel.cardId), onclick: () => this.rotate() }, this.sel && isDirectional(this.sel.cardId) ? '방향' : '회전', kb('R'));
     const cancelBtn = h('button', { disabled: !this.sel, onclick: () => this.clearSel() }, '취소', kb('Esc'));
