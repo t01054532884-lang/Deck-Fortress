@@ -293,7 +293,8 @@ export class BoardRenderer {
       if (multi) spawns.forEach((sp, i) => this.spawnNo(sp, i));
       // 기지 체력(그림 위 글자)
       const t = `${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`;
-      c.font = `bold ${Math.max(10, this.len(0.26))}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = `bold ${Math.max(10, this.len(0.26)) * this.attack.coreTextScale(now)}px system-ui`; // VIS-08 누출: HP 숫자 튐
+      c.textAlign = 'center'; c.textBaseline = 'middle';
       const tw = c.measureText(t).width + 8, [tx, ty0] = boardPt(this.geom, core[0] + 0.5, core[1] + 1), ty = ty0 - Math.max(7, this.len(0.16));
       c.fillStyle = 'rgba(10,14,22,0.75)'; c.fillRect(tx - tw / 2, ty - Math.max(7, this.len(0.15)), tw, Math.max(14, this.len(0.3)));
       c.fillStyle = v.coreHp < v.coreMaxHp * 0.3 ? '#ff8080' : '#ffe6a8'; c.fillText(t, tx, ty); c.textBaseline = 'alphabetic';
@@ -434,7 +435,7 @@ export class BoardRenderer {
         const dir: 1 | -1 = !f ? 1 : e.x < f.x - 1e-4 ? -1 : e.x > f.x + 1e-4 ? 1 : f.dir;
         this.facing.set(e.spawnId, { x: e.x, dir });
         const bob = Math.abs(Math.sin(now / 140 + e.spawnId)) * this.len(0.04); // 걷기 대신 통통 튀기
-        if (e.slowed) { c.fillStyle = 'rgba(111,227,255,0.45)'; c.beginPath(); c.ellipse(px, py + this.len(0.24), this.len(0.3), this.len(0.1), 0, 0, Math.PI * 2); c.fill(); }
+        this.frostFeet(e, px, py, now); // VIS-08: 하늘색 타원 대신 발밑 서리 결정(slow.amount로 개수, 끝나면 0.2초 녹음)
         const hx = this.attack.enemyXform(e.spawnId, now);
         let d: { top: number } | null;
         if (hx) { // VIS-08 피격: 피해 유형 색으로 물듦 + 맞은 반대쪽으로 1~2px 밀림
@@ -565,10 +566,49 @@ export class BoardRenderer {
   /** 균열 갑옷으로 방어가 오른 적: 머리 위 작은 보라 방패(앞 방패 반원과 다른 모양) */
   /** VIS-08 누출: 기지 그림이 2회 맥동(커졌다 돌아옴) + 빨간 빛 */
   private corePulseXf(now: number): { dx: number; dy: number; sx: number; sy: number; glow?: { color: string; a: number } } | null {
-    const k = this.attack.corePulse(now);
+    const k = this.attack.coreGlow(now);
     if (!k) return null;
     const m = this.attack.motion ? 0.08 * k : 0;
     return { dx: 0, dy: 0, sx: 1 + m, sy: 1 + m, glow: { color: '#ff4a3a', a: k } };
+  }
+
+  /** 감속 결정이 녹는 중인 적(slow가 사라진 시각) */
+  private frostGone = new Map<number, { t: number; n: number }>();
+  private frostHad = new Map<number, number>();
+  /**
+   * VIS-08 서리 상태(코어 view.slow를 따름): 발밑 결정 3~4개(amount ≥ 0.25) / 2개, 몸 살짝 하늘색.
+   * secondsLeft ≤ 0.2이거나 slow가 사라지면 0.2초 동안 녹아 사라진다
+   */
+  private frostFeet(e: EnemyV, px: number, py: number, now: number): void {
+    const sl = (e as { slow?: { amount: number; secondsLeft: number } }).slow;
+    let n = 0, a = 1;
+    if (sl) {
+      n = sl.amount >= 0.25 ? 4 : 2;
+      a = sl.secondsLeft <= 0.2 ? Math.max(0, sl.secondsLeft / 0.2) : 1;
+      this.frostHad.set(e.spawnId, n); this.frostGone.delete(e.spawnId);
+    } else {
+      const had = this.frostHad.get(e.spawnId);
+      if (had) { this.frostHad.delete(e.spawnId); this.frostGone.set(e.spawnId, { t: now, n: had }); }
+      const g = this.frostGone.get(e.spawnId);
+      if (!g) return;
+      const k = (now - g.t) / this.attack.ms(200);
+      if (k >= 1) { this.frostGone.delete(e.spawnId); return; }
+      n = g.n; a = 0.6 * (1 - k);
+    }
+    if (!n || a <= 0) return;
+    const c = this.ctx, fy = py + this.len(0.26);
+    c.save();
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.28 * a;
+    const gr = this.len(0.3); c.drawImage(this.attack.dot('#8fe6ff'), px - gr, py - gr * 0.9, gr * 2, gr * 2); // 몸 살짝 하늘색
+    c.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < n; i++) {
+      const an = (i / n) * Math.PI * 2 + e.spawnId;
+      const cx = px + Math.cos(an) * this.len(0.22), cy = fy + Math.sin(an) * this.len(0.06);
+      const h = this.len(0.1) * (0.8 + 0.2 * Math.sin(now / 300 + i)), w = h * 0.45;
+      c.globalAlpha = 0.9 * a; c.fillStyle = '#d8f6ff'; c.strokeStyle = '#5fc8e8'; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(cx, cy - h); c.lineTo(cx + w, cy - h * 0.35); c.lineTo(cx, cy); c.lineTo(cx - w, cy - h * 0.35); c.closePath(); c.fill(); c.stroke();
+    }
+    c.restore();
   }
 
   private armorIcon(x: number, y: number, h: number): void {

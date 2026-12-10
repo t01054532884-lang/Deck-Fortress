@@ -14,6 +14,8 @@ export const PK = {
   Shadow: 6, // 보라 그림자 연기(사망)
   Ember: 7, // 불씨(주황 작은 점, 중력)
   Scorch: 8, // 그을음 자국(땅, 옅어짐)
+  Splinter: 9, // 밝은 나무 파편(화살 타격)
+  Crystal: 10, // 얼음 결정 파편(각진 하늘색)
 } as const;
 export type PK = (typeof PK)[keyof typeof PK];
 

@@ -82,6 +82,8 @@ export class GameApp {
   simSec = 0;
   /** 탑별 마지막 사격 지점(번개 연쇄 선 시작점) */
   private lastShot = new Map<string, [number, number]>();
+  /** VIS-08: 화살·얼음 조각 비행 시간(탑별 마지막 발사) — 같은 틱 enemyHit 번쩍을 도착 때로 */
+  private boltDelay = new Map<string, number>();
   /** VIS-02: 전투 중 웨이브 진행(전체 = 예정 + 분열·소환, 끝남 = 처치 + 누출). 이벤트로만 센다 */
   private waveCount = { total: 0, done: 0 };
   private ghost: PlacementPreview | null = null;
@@ -726,7 +728,7 @@ export class GameApp {
     this.refresh();
     const now = performance.now();
     for (const st of this.view!.structures) if (!before.has(st.entityId))
-      for (const c of st.cells) this.fx.push({ kind: 'place', a: [c[0], c[1]], t: now, dur: 450, color: STRUCT_STYLE[st.cardId]?.color ?? '#fff' });
+      for (const c of st.cells) this.renderer.attack.placeDust([c[0], c[1]], now); // VIS-08: 커지는 네모 대신 바닥 먼지 한 번
     void this.save();
   }
 
@@ -996,9 +998,13 @@ export class GameApp {
           if (++shots > 40) break; // 연출 상한(가독성·성능)
           const from = this.towerCell(e.entityId);
           const look = TOWER_LOOK[e.cardId as string];
-          if (look === 'shell' && from) { // VIS-08 박격: 포물선은 towerFired → shellImpact
-            this.renderer.attack.shellFired(e.entityId as string, from, [e.x as number, e.y as number], towerDef(e.cardId as string)?.impactDelay ?? 0.4, now);
-            this.lastShot.set(e.entityId as string, [e.x as number, e.y as number]);
+          if (look && from) { // VIS-08: 탑별 발사·비행·타격(기준 2장). 판정은 코어 이벤트 그대로
+            const ent = e.entityId as string, to: [number, number] = [e.x as number, e.y as number];
+            const A = this.renderer.attack;
+            if (look === 'shell') A.shellFired(ent, from, to, towerDef(e.cardId as string)?.impactDelay ?? 0.4, now); // 포물선은 towerFired → shellImpact
+            else if (look === 'flame') A.flameFired(ent, from, to, towerDef(e.cardId as string)?.range ?? 2, now);
+            else this.boltDelay.set(ent, look === 'arrow' ? A.arrowFired(ent, from, to, now) : A.frostFired(ent, from, to, now)); // 같은 틱 enemyHit 번쩍은 도착 때
+            this.lastShot.set(ent, to);
             break;
           }
           if (from) this.fx.push({ kind: 'shot', a: from, b: [e.x as number, e.y as number], t: now, dur: 120, color: STRUCT_STYLE[e.cardId as string]?.color ?? '#fff' });
@@ -1011,7 +1017,7 @@ export class GameApp {
         case 'enemyKilled': {
           this.waveCount.done++;
           const p = this.enemyPos.get(e.spawnId as number);
-          if (p) this.fx.push({ kind: 'die', a: p, t: now, dur: 400, color: '#c46bff' });
+          if (p) this.renderer.attack.death(p, now); // VIS-08: 네모 6개 대신 보라 그림자 연기
           break;
         }
         case 'trapTriggered': {
@@ -1028,7 +1034,10 @@ export class GameApp {
           { // VIS-08 피격 번쩍(피해 유형 색) + 밀림. 탑이 아니면(덫·독) 밀림 없음
             const src = this.towerCell(e.entityId);
             const look = src ? TOWER_LOOK[this.towerCardOf(e.entityId as string) ?? ''] : undefined;
-            this.renderer.attack.enemyHitFx(e.spawnId as number, String(e.damageType ?? 'physical'), this.enemyPos.get(e.spawnId as number), src, look === 'shell', now);
+            const at = this.enemyPos.get(e.spawnId as number);
+            const delay = look === 'arrow' || look === 'frost' ? this.boltDelay.get(e.entityId as string) ?? 0 : 0;
+            this.renderer.attack.enemyHitFx(e.spawnId as number, String(e.damageType ?? 'physical'), at, src, look === 'shell', now, delay);
+            if (look === 'flame' && at) this.renderer.attack.ember(e.entityId as string, at, now); // 주황 깜빡임 + 불씨(맞은 적마다)
           }
           if (e.chain) { // 번개 연쇄: 첫 대상 → 옆 적 지그재그
             const a = this.lastShot.get(e.entityId as string), b = this.enemyPos.get(e.spawnId as number);
@@ -1143,7 +1152,10 @@ export class GameApp {
         }
         case 'enemyLeaked':
           this.waveCount.done++;
-          if (this.view) this.fx.push({ kind: 'leak', a: [this.view.board.core[0], this.view.board.core[1]], t: now, dur: 300, color: 'rgba(255,90,90,.6)' });
+          { const lp = this.enemyPos.get(e.spawnId as number); if (lp) this.renderer.attack.leakDust(lp, now); } // VIS-08: 빨간 네모 대신 그 자리 작은 먼지
+          break;
+        case 'coreDamaged': // VIS-08: 틱당 1번 — 기지 맥동 2회 + HP 숫자 튐(세기 ∝ amount)
+          this.renderer.attack.coreHit((e.amount as number) ?? 1, now);
           break;
         case 'waveWon':
           this.toast(`웨이브 ${e.wave as number} 방어 성공! (처치 ${e.killed as number}, 누출 ${e.leaked as number})`);
