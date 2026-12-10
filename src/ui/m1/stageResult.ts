@@ -85,6 +85,9 @@ export function renderStageResult(c: StageCompletion, info: StageResultInfo, act
 
   // 오른쪽: 보상·안내
   const right = h('section', { cls: 'srright' });
+  // 덱 칸이 늘면 첫 화면 맨 위에 한 줄 요약(스크롤 아래에 숨지 않게)
+  if (c.deckSlots.after !== c.deckSlots.before)
+    right.append(h('div', { cls: 'srslots' }, h('b', { textContent: `덱 칸 ${c.deckSlots.before} → ${c.deckSlots.after}` }), h('span', { textContent: `덱을 ${c.deckSlots.after}장으로 채워 주세요` })));
   const reward = c.rewardCards;
   if (reward.length) {
     right.append(h('div', { cls: 'srtitle', textContent: '첫 클리어 보상' }));
@@ -114,9 +117,6 @@ export function renderStageResult(c: StageCompletion, info: StageResultInfo, act
     const parts = [c.gold.firstClear ? `첫 클리어 ${c.gold.firstClear}` : '', c.gold.stars ? `별 ${c.gold.stars}` : '', c.gold.retry ? `재도전 ${c.gold.retry}` : ''].filter(Boolean).join(' · ');
     right.append(h('div', { cls: 'srgold' }, h('span', { cls: 'srcoin', textContent: '●' }), h('b', { textContent: `골드 +${c.gold.total}` }), h('span', { textContent: parts })));
   }
-  if (c.deckSlots.after !== c.deckSlots.before)
-    right.append(h('div', { cls: 'srslots' }, h('b', { textContent: `덱 칸 ${c.deckSlots.before} → ${c.deckSlots.after}` }),
-      h('span', { textContent: `이제 덱은 정확히 ${c.deckSlots.after}장이어야 출전할 수 있어요. 덱 편집에서 카드를 채워 주세요.` })));
   if (c.unlocked.length) right.append(h('div', { cls: 'srunlock', textContent: `새로 열림: ${c.unlocked.join(', ')}` }));
 
   // 버튼(A4 판정): 승리 = "지도"(다음 판)가 금 버튼 1개, "덱에 넣기"는 초록 보조. 패배 = 다시 하기가 금

@@ -82,6 +82,8 @@ export class GameApp {
   simSec = 0;
   /** 탑별 마지막 사격 지점(번개 연쇄 선 시작점) */
   private lastShot = new Map<string, [number, number]>();
+  /** VIS-08: 화살·얼음 조각 비행 시간(탑별 마지막 발사) — 같은 틱 enemyHit 번쩍을 도착 때로 */
+  private boltDelay = new Map<string, number>();
   /** VIS-02: 전투 중 웨이브 진행(전체 = 예정 + 분열·소환, 끝남 = 처치 + 누출). 이벤트로만 센다 */
   private waveCount = { total: 0, done: 0 };
   private ghost: PlacementPreview | null = null;
@@ -226,6 +228,9 @@ export class GameApp {
       h('button', { textContent: 'VIS 카드 프레임 5종 (손패 종류별, 저장 안 함)', onclick: () => guard('진행 중인 판은 그대로 두고 캡처용 판을 띄웁니다(저장 안 함).', () => this.visScene(true)) }),
       h('button', { textContent: '부하 장면: QA-036 (탑 20 · 적 60 · 2배속 60초)', onclick: () => void this.openLoad('qa036') }),
       h('button', { textContent: '부하 장면: 2-9 W8 보스 (2배속 60초)', onclick: () => void this.openLoad('boss29') }),
+      h('div', { cls: 'btnrow' }, ...(['C03', 'C04', 'C05', 'C06'] as const).map((id) => h('button', { textContent: `연출 시험장: ${cardInfo(id).name}`, onclick: () => void this.openArena(id) }))),
+      h('button', { textContent: this.rec ? '녹화 멈추고 저장(webm)' : '판 녹화 시작(webm, 개발 빌드만)', onclick: () => { this.toggleRecord(); this.hideOverlay(); } }),
+      h('button', { textContent: this.renderer.attack.lowQuality ? '연출 품질: 낮음 → 기본으로' : '연출 품질: 기본 → 낮음으로', onclick: () => { this.renderer.attack.setLowQuality(!this.renderer.attack.lowQuality); this.toast(this.renderer.attack.lowQuality ? '연출 품질 낮음(입자 50%, 반동 끔)' : '연출 품질 기본'); } }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
   }
 
@@ -723,7 +728,7 @@ export class GameApp {
     this.refresh();
     const now = performance.now();
     for (const st of this.view!.structures) if (!before.has(st.entityId))
-      for (const c of st.cells) this.fx.push({ kind: 'place', a: [c[0], c[1]], t: now, dur: 450, color: STRUCT_STYLE[st.cardId]?.color ?? '#fff' });
+      for (const c of st.cells) this.renderer.attack.placeDust([c[0], c[1]], now); // VIS-08: 커지는 네모 대신 바닥 먼지 한 번
     void this.save();
   }
 
@@ -786,7 +791,7 @@ export class GameApp {
     this.mulOpen = false;
     this.mulSel = null;
     if (this.mazeTipOn()) this.markMazeTip(); // 첫 준비에서 봤으면 그 스테이지는 끝(다시 안 띄움)
-    this.simSec = 0; this.lastShot.clear(); this.notice = ''; // 전투 시작: 화면 시계·사격 위치·준비 중 설명 정리
+    this.simSec = 0; this.lastShot.clear(); this.renderer.attack.clear(); this.notice = ''; // 전투 시작: 화면 시계·사격 위치·준비 중 설명 정리
     // VIS-02: 웨이브 진행(남은 적/전체)의 전체 = combatStarted.enemies(execute 결과라 handleEvents를 거치지 않음)
     const cs = res.events.find((e) => e.type === 'combatStarted') as { enemies?: number } | undefined;
     this.waveCount = { total: cs?.enemies ?? 0, done: 0 };
@@ -834,6 +839,7 @@ export class GameApp {
     this.fx = this.fx.filter((f) => t - f.t < f.dur);
     if (this.view) this.updateMarks();
     if (this.view) this.renderHud(); // 키 캐시로 바뀐 경우에만 다시 그림
+    this.renderer.attack.speed = this.speed;
     if (this.view) this.renderer.draw(this.view, this.ghost, this.fx, t, this.sel?.cardId === 'C07', this.view.tutorial?.highlight.cells ?? [], this.sel && this.cand && needsCell(this.sel.cardId) ? this.cand : null, this.sel?.cardId ?? null);
     requestAnimationFrame((n) => this.frame(n));
   }
@@ -873,12 +879,15 @@ export class GameApp {
   /** 진행 중인 부하 측정. 프레임 간격을 전부 모아 끝에 p95를 낸다(목표 20ms) */
   private load: { run: LoadSceneRun; title: string; start: number; secs: number; times: number[]; maxEnemies: number; badge: HTMLElement; hidden: boolean } | null = null;
 
-  private async openLoad(which: 'qa036' | 'boss29'): Promise<void> {
+  private async openLoad(which: 'qa036' | 'boss29' | LoadSceneFile): Promise<void> {
     if (!__DEV_MENU_BUILD__) return; // 제출 빌드: 빌드 상수 false라 아래 동적 import(장면 JSON)가 번들에서 빠진다
     let run: LoadSceneRun, scene: LoadSceneFile;
     try {
-      const mod = which === 'qa036' ? await import('../content/scenes/qa036.json') : await import('../content/scenes/m2-boss-2-9.json');
-      scene = mod.default as unknown as LoadSceneFile;
+      if (typeof which === 'object') scene = which;
+      else {
+        const mod = which === 'qa036' ? await import('../content/scenes/qa036.json') : await import('../content/scenes/m2-boss-2-9.json');
+        scene = mod.default as unknown as LoadSceneFile;
+      }
       run = openLoadScene(defaultContent(), scene);
     } catch (e) { this.toast(`부하 장면 열기 실패: ${(e as Error).message}`); return; }
     this.closeM1();
@@ -891,8 +900,56 @@ export class GameApp {
     this.speed = scene.speed;
     this.load?.badge.remove();
     const badge = h('div', { cls: 'loadbadge', textContent: `${scene.title} · 측정 준비` });
+    // VIS-08: 배지를 누르면 녹화 시작/저장(개발 빌드만). 연출 시험장에서 탑별 5초 영상용
+    badge.title = '눌러서 녹화 시작/저장(webm)'; badge.onclick = () => this.toggleRecord();
     this.boardWrap.append(badge);
     this.load = { run, title: scene.title, start: -1, secs: scene.measureSeconds, times: [], maxEnemies: 0, badge, hidden: document.hidden };
+    this.renderer.attack.clear();
+  }
+
+  /**
+   * VIS-08 연출 시험장(개발 메뉴): QA-036 판에서 탑 1개만 남기고, 길 위에 체력이 아주 큰 기본 적 6마리. 1배속(배속 단추로 2배속).
+   * 저장하지 않는다. 측정 시간이 길어 끝나지 않게 둔다(측정 배지는 무시).
+   */
+  private async openArena(cardId: 'C03' | 'C04' | 'C05' | 'C06'): Promise<void> {
+    if (!__DEV_MENU_BUILD__) return;
+    const base = (await import('../content/scenes/qa036.json')).default as unknown as LoadSceneFile & { save: { state: { structures: { cardId: string; anchor: number[] }[] } } };
+    const at: Record<string, string> = { C03: '5,2', C04: '5,4', C05: '6,2', C06: '6,4' };
+    const scene = structuredClone(base);
+    scene.id = `arena-${cardId}`;
+    scene.title = `연출 시험장 · ${cardInfo(cardId).name}`;
+    scene.speed = 1;
+    scene.measureSeconds = 3600;
+    scene.save.state.structures = scene.save.state.structures.filter((st) => st.cardId === cardId && String(st.anchor) === at[cardId]);
+    (scene as { keepAlive?: { count: number; enemyIds: string[]; hp: number; warmupTicks: number } }).keepAlive = { count: 6, enemyIds: ['E01'], hp: 1e9, warmupTicks: 60 };
+    // 탑을 줄였으니 저장 체크섬을 코어 makeSave로 다시 만든다(개발 빌드 전용 동적 import, 규칙·상태 구조 그대로)
+    const { makeSave } = await import('../core/save');
+    scene.save = makeSave(defaultContent(), 'PrepCheckpoint', scene.save.state as never, [], []) as never;
+    await this.openLoad(scene);
+  }
+
+  // VIS-08 녹화(개발 빌드만): 판 캔버스를 webm으로. canvas.captureStream + MediaRecorder
+  private rec: MediaRecorder | null = null;
+  private toggleRecord(): void {
+    if (!__DEV_MENU_BUILD__) return;
+    if (this.rec) { this.rec.stop(); return; }
+    const cv = this.boardWrap.querySelector('canvas');
+    if (!cv || !('captureStream' in cv)) { this.toast('이 환경은 녹화를 지원하지 않아요'); return; }
+    const chunks: Blob[] = [];
+    const rec = new MediaRecorder(cv.captureStream(60), { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      this.rec = null;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+      a.download = `df-${this.load?.title.replace(/[^w가-힣]+/g, '_') ?? 'board'}-${this.speed}x-${Date.now()}.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      this.toast('녹화 저장');
+    };
+    rec.start();
+    this.rec = rec;
+    this.toast('녹화 시작 — 메뉴에서 다시 누르면 저장');
   }
 
   private loadTick(t: number, ms: number): void {
@@ -928,6 +985,10 @@ export class GameApp {
     return st ? [st.cells[0]![0], st.cells[0]![1]] : null;
   }
 
+  private towerCardOf(entityId: string): string | undefined {
+    return this.view?.structures.find((s) => s.entityId === entityId)?.cardId;
+  }
+
   private handleEvents(ev: DomainEvent[]): void {
     const now = performance.now();
     let shots = 0;
@@ -936,17 +997,27 @@ export class GameApp {
         case 'towerFired': {
           if (++shots > 40) break; // 연출 상한(가독성·성능)
           const from = this.towerCell(e.entityId);
+          const look = TOWER_LOOK[e.cardId as string];
+          if (look && from) { // VIS-08: 탑별 발사·비행·타격(기준 2장). 판정은 코어 이벤트 그대로
+            const ent = e.entityId as string, to: [number, number] = [e.x as number, e.y as number];
+            const A = this.renderer.attack;
+            if (look === 'shell') A.shellFired(ent, from, to, towerDef(e.cardId as string)?.impactDelay ?? 0.4, now); // 포물선은 towerFired → shellImpact
+            else if (look === 'flame') A.flameFired(ent, from, to, towerDef(e.cardId as string)?.range ?? 2, now);
+            else this.boltDelay.set(ent, look === 'arrow' ? A.arrowFired(ent, from, to, now) : A.frostFired(ent, from, to, now)); // 같은 틱 enemyHit 번쩍은 도착 때
+            this.lastShot.set(ent, to);
+            break;
+          }
           if (from) this.fx.push({ kind: 'shot', a: from, b: [e.x as number, e.y as number], t: now, dur: 120, color: STRUCT_STYLE[e.cardId as string]?.color ?? '#fff' });
           this.lastShot.set(e.entityId as string, [e.x as number, e.y as number]);
           break;
         }
-        case 'shellImpact':
-          this.fx.push({ kind: 'boom', a: [e.x as number, e.y as number], r: (e.radius as number) ?? 1, t: now, dur: 350, color: '#e6c84a' });
+        case 'shellImpact': // VIS-08: 원 테두리(boom) 대신 흙먼지·파편·그을음
+          this.renderer.attack.shellImpact(e.entityId as string, e.x as number, e.y as number, now);
           break;
         case 'enemyKilled': {
           this.waveCount.done++;
           const p = this.enemyPos.get(e.spawnId as number);
-          if (p) this.fx.push({ kind: 'die', a: p, t: now, dur: 400, color: '#c46bff' });
+          if (p) this.renderer.attack.death(p, now); // VIS-08: 네모 6개 대신 보라 그림자 연기
           break;
         }
         case 'trapTriggered': {
@@ -960,6 +1031,14 @@ export class GameApp {
           break;
         }
         case 'enemyHit': {
+          { // VIS-08 피격 번쩍(피해 유형 색) + 밀림. 탑이 아니면(덫·독) 밀림 없음
+            const src = this.towerCell(e.entityId);
+            const look = src ? TOWER_LOOK[this.towerCardOf(e.entityId as string) ?? ''] : undefined;
+            const at = this.enemyPos.get(e.spawnId as number);
+            const delay = look === 'arrow' || look === 'frost' ? this.boltDelay.get(e.entityId as string) ?? 0 : 0;
+            this.renderer.attack.enemyHitFx(e.spawnId as number, String(e.damageType ?? 'physical'), at, src, look === 'shell', now, delay);
+            if (look === 'flame' && at) this.renderer.attack.ember(e.entityId as string, at, now); // 주황 깜빡임 + 불씨(맞은 적마다)
+          }
           if (e.chain) { // 번개 연쇄: 첫 대상 → 옆 적 지그재그
             const a = this.lastShot.get(e.entityId as string), b = this.enemyPos.get(e.spawnId as number);
             if (a && b && this.fx.length < 120) this.fx.push({ kind: 'chain', a, b, t: now, dur: 220, color: '#ffe14d' });
@@ -1073,7 +1152,10 @@ export class GameApp {
         }
         case 'enemyLeaked':
           this.waveCount.done++;
-          if (this.view) this.fx.push({ kind: 'leak', a: [this.view.board.core[0], this.view.board.core[1]], t: now, dur: 300, color: 'rgba(255,90,90,.6)' });
+          { const lp = this.enemyPos.get(e.spawnId as number); if (lp) this.renderer.attack.leakDust(lp, now); } // VIS-08: 빨간 네모 대신 그 자리 작은 먼지
+          break;
+        case 'coreDamaged': // VIS-08: 틱당 1번 — 기지 맥동 2회 + HP 숫자 튐(세기 ∝ amount)
+          this.renderer.attack.coreHit((e.amount as number) ?? 1, now);
           break;
         case 'waveWon':
           this.toast(`웨이브 ${e.wave as number} 방어 성공! (처치 ${e.killed as number}, 누출 ${e.leaked as number})`);
@@ -1811,3 +1893,12 @@ function tagRow(cardId: string, compact = false): HTMLElement {
 /** VIS-07(VIS-02에 합침): 카드 틀 색을 정하는 종류. 타워·건설(방벽·덫·지원)·전술 */
 /** VIS-02 A4: 카드 프레임 5종(타워 청동·건설 돌·덫 녹슨 철·전술 보라 수정·지원 초록 나무) */
 // cardKind·gemEl은 cardFrame.ts(덱·팩·결과 화면과 같은 프레임)
+
+/** VIS-08: 탑 cardId → 연출 형태(기준 2장). M2 탑은 아직 기존 연출 */
+const TOWER_LOOK: Record<string, 'arrow' | 'flame' | 'shell' | 'frost'> = { C03: 'arrow', C04: 'flame', C05: 'shell', C06: 'frost' };
+let towerDefs: ReturnType<typeof defaultContent> | null = null;
+/** 탑 수치(데이터 그대로, 연출 시간용) */
+function towerDef(cardId: string): { impactDelay?: number; range?: number } | undefined {
+  towerDefs ??= defaultContent();
+  return (towerDefs.cards.get(cardId) as { tower?: { impactDelay?: number; range?: number } } | undefined)?.tower;
+}
