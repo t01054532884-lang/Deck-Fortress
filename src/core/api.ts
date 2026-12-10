@@ -91,6 +91,11 @@ export interface GameView {
   pileCounts: { draw: number; discard: number; pending: number };
   /** spawn: 나오는 입구 번호(입구 2개 맵에서만 있음) */
   nextWave: { enemyId: string; count: number; spawn?: number }[];
+  /**
+   * VIS-02 V2-b: 전투 중(phase combat·paused)에만, 지금 웨이브 다음에 올 웨이브(wave = 지금 + 1) 구성. 묶음 모양은 nextWave와 같음.
+   * 마지막 웨이브(wave = totalWaves) 전투 중이거나 준비·결과 단계면 없음. 준비 단계에서는 nextWave를 쓴다.
+   */
+  upcomingWave?: { wave: number; groups: { enemyId: string; count: number; spawn?: number }[] };
   canUndo: boolean;
   /** 첫 플레이 안내(기획서 13장). 안내를 켜고 시작한 게임에서 진행 중일 때만 있음. */
   tutorial?: TutorialView;
