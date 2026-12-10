@@ -11,7 +11,7 @@ import {
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ADDITIVE, AttackFx, tint } from './attackFx';
 import { fitBoard, type BoardGeom } from './boardGeom';
-import { cameraFor, makeCamera, occluders, pickCell, type Occluder } from './board3dGeom';
+import { boardToScreen, cameraFor, makeCamera, occluders, pickCell, type CamOpts, type Occluder } from './board3dGeom';
 import { HIT_GLOW, type Fx } from './boardRenderer';
 import { cardKind } from './cardFrame';
 import { PK } from './fxParticles';
@@ -55,6 +55,9 @@ const G = {
   bar: new PlaneGeometry(0.6, 0.07),
   mark: new PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2).translate(0, 0.012, 0),
 };
+
+/** 세로 휴대폰 배치인가(style.css 3D 세로 규칙과 같은 조건) */
+const portraitLayout = (): boolean => typeof matchMedia === 'function' && matchMedia('(orientation: portrait) and (max-width: 700px)').matches;
 
 /** 탑·건물 모양(부품 합친 도형, 정점 색). 처음 쓸 때 만든다 */
 type Look = Kind | 'tower' | 'wall' | 'trap';
@@ -198,6 +201,12 @@ export class Board3D implements BoardView {
   /** 세로 카메라 방향(입구 위·기지 아래)을 정하는 입구·기지 x */
   /** ⑥ 길 미리보기 띠·+n칸(깊이 무시, 맨 위) */
   readonly pathFx = new PathPreview3D();
+  private camOpts: CamOpts = {};
+  /** 돋보기(3D-1단계 세로카메라 판정 3번): 세로에서 고른 칸이 이 폭(px)보다 작으면 설정과 상관없이 켠다 */
+  static readonly MAGNIFY_PORTRAIT_BELOW = 36;
+  /** 개발 확인: 마지막 돋보기 자리(캔버스 CSS px, 왼쪽 위 기준)와 고른 칸 폭 */
+  magnifier: { x: number; y: number; size: number; focusPx: number } | null = null;
+  private magCam = new PerspectiveCamera(20, 1, 0.1, 400);
   private gateX = 0;
   private coreX = 11;
   private cols = 12;
@@ -270,7 +279,8 @@ export class Board3D implements BoardView {
     if (this.canvas.width > 0 && this.w === Math.round(w) && this.h === Math.round(h) && this.cam.aspect === w / h) return;
     this.w = Math.max(1, Math.round(w)); this.h = Math.max(1, Math.round(h));
     this.cols = cols; this.rows = rows;
-    this.cam = makeCamera(this.w, this.h, cols, rows, cameraFor(this.w, this.h, this.gateX, this.coreX));
+    this.camOpts = cameraFor(this.w, this.h, this.gateX, this.coreX, portraitLayout());
+    this.cam = makeCamera(this.w, this.h, cols, rows, this.camOpts);
     this.faceGates();
     this.applySize();
   }
@@ -311,7 +321,8 @@ export class Board3D implements BoardView {
     const gx = spawns.reduce((a, c) => a + c[0], 0) / Math.max(1, spawns.length);
     if (gx !== this.gateX || v.board.core[0] !== this.coreX || W !== this.cols || H !== this.rows) {
       this.gateX = gx; this.coreX = v.board.core[0]; this.cols = W; this.rows = H;
-      this.cam = makeCamera(this.w, this.h, W, H, cameraFor(this.w, this.h, gx, this.coreX));
+      this.camOpts = cameraFor(this.w, this.h, gx, this.coreX, portraitLayout());
+      this.cam = makeCamera(this.w, this.h, W, H, this.camOpts);
       this.faceGates();
       this.applySize();
     }
@@ -562,6 +573,64 @@ export class Board3D implements BoardView {
     this.renderer.render(this.scene, this.cam);
     const r = this.renderer.info;
     this.info = { calls: r.render.calls, triangles: r.render.triangles, geometries: r.memory.geometries, textures: r.memory.textures };
+    this.magnifier = null;
+    if (focus && this.camOpts.yaw) { this.drawMagnifier(v, focus, ghost); if (this.magnifier) this.info.calls += r.render.calls; } // 돋보기 그리기 호출도 더함
+  }
+
+  /** 칸의 화면 폭(CSS px): 칸 가운데를 지나는 두 선(가로·세로) 중 긴 쪽 = 줄여 보이지 않는 방향. 실측표(칸 폭)와 같은 셈 */
+  cellPx(c: Cell): number {
+    const p = (x: number, y: number): [number, number] => boardToScreen(this.cam, this.w, this.h, x, y);
+    const d = (a: [number, number], b: [number, number]): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    return Math.max(d(p(c[0], c[1] + 0.5), p(c[0] + 1, c[1] + 0.5)), d(p(c[0] + 0.5, c[1]), p(c[0] + 0.5, c[1] + 1)));
+  }
+
+  /**
+   * 세로 돋보기: 고른 칸 둘레 약 2.4칸을 같은 방향에서 확대해 캔버스 모서리에 다시 그린다(같은 장면, 두 번째 그리기).
+   * 자리: 고른 칸·기지·입구를 덮지 않는 모서리 중 지금 길·바뀔 길 칸을 가장 적게 덮는 곳(2D 돋보기와 같은 우선순위: 반대쪽 위 → 반대쪽 아래 → 같은 쪽 위 → 아래).
+   */
+  private drawMagnifier(v: GameView, f: Cell, ghost: PlacementPreview | null): void {
+    const fpx = this.cellPx(f);
+    if (fpx >= Board3D.MAGNIFY_PORTRAIT_BELOW) return;
+    const W = this.w, H = this.h, m = 6;
+    const size = Math.round(Math.min(W * 0.42, H * 0.4)); // 2D 돋보기와 같은 상한(판 높이 40%)
+    const pt = (c: Cell): [number, number] => boardToScreen(this.cam, W, H, c[0] + 0.5, c[1] + 0.5);
+    const [fx] = pt(f);
+    const opp = fx < W / 2 ? W - size - m : m, same = opp === m ? W - size - m : m;
+    const cands: [number, number][] = [[opp, m], [opp, H - size - m], [same, m], [same, H - size - m]];
+    const pad = fpx * 0.6;
+    const inside = (bx: number, by: number, p: [number, number], r = 0): boolean => p[0] > bx - r && p[0] < bx + size + r && p[1] > by - r && p[1] < by + size + r;
+    const hard = [f, v.board.core, ...(v.board.spawns ?? [v.board.spawn])].map((c) => pt(c as Cell));
+    const soft = [...(v.paths ?? [v.path]).flat(), ...(ghost?.valid ? (ghost.paths ?? [ghost.path]).flat() : [])].map((c) => pt(c));
+    // 고른 칸은 절대 덮지 않는다. 기지·입구를 덮으면 큰 벌점(세로 판은 입구·기지가 위아래 가운데라 네 모서리가 다 걸릴 수 있음)
+    let best: [number, number] | null = null, bs = Infinity;
+    for (const [bx, by] of cands) {
+      if (inside(bx, by, hard[0]!, pad)) continue;
+      const sc = hard.slice(1).filter((p) => inside(bx, by, p, pad)).length * 1000 + soft.filter((p) => inside(bx, by, p)).length;
+      if (sc < bs) { bs = sc; best = [bx, by]; }
+    }
+    if (!best) return;
+    const [bx, by] = best;
+    // 확대 카메라: 본 카메라와 같은 방향, 고른 칸을 가운데로, 세로 2.4칸이 보이게
+    const target = new Vector3(f[0] + 0.5, 0.3, f[1] + 0.5);
+    const dist = this.cam.position.distanceTo(target);
+    const fwd = new Vector3(); this.cam.getWorldDirection(fwd);
+    const mc = this.magCam;
+    mc.position.copy(target).addScaledVector(fwd, -dist);
+    mc.quaternion.copy(this.cam.quaternion);
+    mc.fov = (2 * Math.atan(1.2 / dist) * 180) / Math.PI;
+    mc.aspect = 1; mc.updateProjectionMatrix(); mc.updateMatrixWorld();
+    const r = this.renderer, gy = H - by - size; // three 뷰포트는 아래 기준
+    const shadowAuto = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false; // 그림자는 본 그리기 것을 그대로
+    this.pathFx.setPillsVisible(false); // 글자표는 본 화면에만
+    r.setScissorTest(true);
+    r.setScissor(bx - 3, gy - 3, size + 6, size + 6); r.setClearColor(0xf2c14e, 1); r.clear(true, true, false); // 테두리
+    r.setScissor(bx, gy, size, size); r.setViewport(bx, gy, size, size); r.setClearColor(0x22301f, 1);
+    r.render(this.scene, mc);
+    r.setScissorTest(false); r.setViewport(0, 0, W, H); r.setClearColor(0x000000, 0);
+    r.shadowMap.autoUpdate = shadowAuto;
+    this.pathFx.setPillsVisible(true);
+    this.magnifier = { x: bx, y: by, size, focusPx: +fpx.toFixed(1) };
   }
 
   /**
