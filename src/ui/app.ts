@@ -1249,6 +1249,7 @@ export class GameApp {
       // V2-b: 전투 중 다음 웨이브 1줄(view().upcomingWave, 1팀 2aa8c56). 마지막 웨이브에는 없음 → 줄 숨김
       const up = v.upcomingWave;
       if (up?.groups.length) next.append(h('div', { cls: 'nextsum', textContent: `다음: W${up.wave} ${up.groups.map((n) => `${enemyName(n.enemyId)} ×${n.count}`).join(' · ')}` }));
+      else if (v.wave >= v.totalWaves) next.append(h('div', { cls: 'nextsum last', textContent: '마지막 웨이브' }));
     }
 
     const selBox = h('div', { cls: this.mulSel || (!this.sel && this.mulOffered()) ? 'sel mul' : 'sel' });
