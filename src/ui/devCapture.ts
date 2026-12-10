@@ -80,3 +80,15 @@ export function visFrameScene(): DeckFortressGame {
   s.supply = 2;
   return factory.restore(makeSave(content, 'PrepCheckpoint', s, [], []));
 }
+
+/** VIS-05 B1: 입구 2개 맵(2-3) 빈 판 + 기준 덱 전부 손패(입구별 +n 캡처용). 저장 안 함 */
+export function visStageScene(stageId: string): DeckFortressGame {
+  const ct = contentForStage(defaultContent(), stageId);
+  const f = createGameFactory(ct, { skipDeckRules: true });
+  const g = f.newGameWithDeck(VIS_SEED, Object.entries(VIS_DECK).map(([cardId, count]) => ({ cardId, count })));
+  const s = JSON.parse(JSON.stringify(g.debugState())) as DomainState;
+  s.zones.hand.push(...s.zones.draw, ...s.zones.discard);
+  s.zones.draw = []; s.zones.discard = [];
+  s.supply = ct.balance.economy.totalCap;
+  return f.restore(makeSave(ct, 'PrepCheckpoint', s, [], []));
+}
