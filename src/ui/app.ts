@@ -1328,7 +1328,9 @@ export class GameApp {
             h('span', { cls: 'gem ' + (RARITY_GEM[ci.rarity ?? ''] ?? 'r0'), title: ci.rarity ?? '' }),
             h('span', { cls: 'cn', textContent: ci.name }), tagRow(c.cardId))
           : h('button', { cls: cls.join(' '), disabled: !prep, onclick: () => this.selectCard(c.instanceId, c.cardId) },
-            h('span', { cls: 'cost', textContent: `◆${ci.cost}` }), h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
+            h('span', { cls: 'cost' }, ...iconImg('supply', '보급'), h('b', { textContent: String(ci.cost) })),
+            h('span', { cls: 'gem ' + (RARITY_GEM[ci.rarity ?? ''] ?? 'r0'), title: ci.rarity ?? '' }),
+            h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
         if (art) b.style.backgroundImage = `url("${art}")`;
         // A4: 보급이 모자라 못 쓰는 카드는 흑백 + '보급 −n'
         const short = ci.cost - v.supply;

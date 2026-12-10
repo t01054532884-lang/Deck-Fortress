@@ -799,3 +799,9 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
 .card.poor { filter: grayscale(1) brightness(.75); border-style: solid !important; }
 .card .cr.short { color: #fff; background: rgba(160, 30, 30, .9); border-radius: 4px; padding: 0 4px; font-weight: 800; filter: none; }
 .hand { overflow-y: auto; padding-top: 8px !important; }
+/* 그림 없는 카드도 같은 틀: 따뜻한 면 + 큰 보급 방울 */
+.card:not(.art) { background: var(--panel-face); padding-top: 30px; justify-content: flex-end; }
+.card:not(.art) .cost { position: absolute; left: -2px; top: -2px; display: flex; align-items: center; gap: 2px; min-width: 30px; height: 30px; padding: 0 6px 0 3px;
+  border-radius: 15px 15px 15px 4px; background: radial-gradient(circle at 35% 30%, #fff3c4 0, #f2c14e 35%, #a8741c 100%); border: 2px solid var(--frame-lo); }
+.card:not(.art) .cost b { font-size: 1.15em; font-weight: 900; color: #fff; -webkit-text-stroke: 3px #3a2408; paint-order: stroke fill; }
+.card:not(.art) .cost .ico { width: 14px; height: 14px; }
