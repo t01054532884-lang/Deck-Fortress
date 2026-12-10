@@ -1,6 +1,7 @@
 // 전장 캔버스 렌더. 상태는 GameView만 읽는다.
 // 그림 모드(기본, 묶음 A 스프라이트)와 도형 모드(도형·색·문자, G1 비교용)를 artMode로 바꾼다.
 // 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
+import { boxHitsCell, cellCenter, cellRect, fitBoard, inBoard as onBoard, screenToCell, type BoardGeom } from './boardGeom';
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ArtSet, CARD_ART, ENEMY_ART } from './art';
 import enemiesData from '../../docs/gdd/data/enemies.json';
@@ -91,11 +92,16 @@ export class BoardRenderer {
     return this.art;
   }
 
+  /** VIS-09: 판↔화면 변환(순수 함수 boardGeom). 입력·그리기·확대경·고스트·사거리가 같은 값을 쓴다 */
+  geom: BoardGeom = { cell: 1, cols: 12, rows: 8 };
+
   resize(w: number, h: number, cols: number, rows: number): void {
     this.dpr = window.devicePixelRatio || 1;
-    this.cell = Math.max(1, Math.floor(Math.min(w / cols, h / rows)));
-    const cw = this.cell * cols;
-    const ch = this.cell * rows;
+    const fit = fitBoard(w, h, cols, rows);
+    this.geom = { cell: fit.cell, cols, rows };
+    this.cell = fit.cell;
+    const cw = fit.width;
+    const ch = fit.height;
     // 같은 크기면 캔버스를 다시 만들지 않는다(크기 재설정은 캔버스를 지워 깜빡임이 생김)
     if (this.canvas.width === Math.round(cw * this.dpr) && this.canvas.height === Math.round(ch * this.dpr)) return;
     this.canvas.style.width = `${cw}px`;
@@ -106,9 +112,7 @@ export class BoardRenderer {
 
   cellAt(clientX: number, clientY: number, cols: number, rows: number): Cell | null {
     const r = this.canvas.getBoundingClientRect();
-    const x = Math.floor((clientX - r.left) / this.cell);
-    const y = Math.floor((clientY - r.top) / this.cell);
-    return x >= 0 && y >= 0 && x < cols && y < rows ? [x, y] : null;
+    return screenToCell({ cell: this.cell, cols, rows }, r.left, r.top, clientX, clientY);
   }
 
   /** 칸이 이 크기(CSS px)보다 작으면 고른 칸 주변을 확대해 보여 준다(기획서 13장 '선택 확대경'). */
@@ -325,13 +329,15 @@ export class BoardRenderer {
     if (ghost && ghost.cells.length) {
       const col = ghost.valid ? 'rgba(62,207,110,0.45)' : 'rgba(255,90,90,0.45)';
       const edge = ghost.valid ? '#3ecf6e' : '#ff5a5a';
+      const gm: BoardGeom = { cell: s, cols: W, rows: H };
       for (const g of ghost.cells) {
-        if (g[0] < 0 || g[1] < 0 || g[0] >= W || g[1] >= H) continue;
+        if (!onBoard(gm, g)) continue;
+        const [gx, gy, gw, gh] = cellRect(gm, g, 2);
         c.fillStyle = col;
-        c.fillRect(g[0] * s + 2, g[1] * s + 2, s - 4, s - 4);
+        c.fillRect(gx, gy, gw, gh);
         c.strokeStyle = edge;
         c.lineWidth = 3;
-        c.strokeRect(g[0] * s + 2, g[1] * s + 2, s - 4, s - 4);
+        c.strokeRect(gx, gy, gw, gh);
       }
       const g0 = ghost.cells[0]!;
       // 그림 모드: 놓일 건물 그림을 반투명으로(확대경에도 그대로 보임)
@@ -355,7 +361,8 @@ export class BoardRenderer {
         c.setLineDash([6, 4]);
         c.lineWidth = 2;
         c.beginPath();
-        c.arc((g0[0] + 0.5) * s, (g0[1] + 0.5) * s, ghost.range * s, 0, Math.PI * 2);
+        const [rcx, rcy] = cellCenter({ cell: s, cols: W, rows: H }, g0);
+        c.arc(rcx, rcy, ghost.range * s, 0, Math.PI * 2);
         c.fill();
         c.stroke();
         c.setLineDash([]);
@@ -639,7 +646,8 @@ export class BoardRenderer {
     const sy = Math.min(Math.max(f[1] + 0.3 - span / 2, 0), H - span); // 건물 그림이 위로 솟아서 위쪽을 조금 더
     const m = 6;
     const oppX = f[0] < W / 2 ? 'r' : 'l', sameX = oppX === 'r' ? 'l' : 'r';
-    const hit = (bx: number, by: number, cell: Cell) => bx < (cell[0] + 1) * s && bx + box > cell[0] * s && by < (cell[1] + 1) * s && by + box > cell[1] * s;
+    const gm: BoardGeom = { cell: s, cols: W, rows: H };
+    const hit = (bx: number, by: number, cell: Cell) => boxHitsCell(gm, bx, by, box, cell);
     // 손가락은 보통 아래에서 오므로 위 모서리 우선: 반대쪽 위 → 반대쪽 아래 → 같은 쪽 위 → 같은 쪽 아래
     const corners = (): [number, number][] => {
       const xs = { l: m, r: W * s - box - m }, ys = { t: m, b: H * s - box - m };

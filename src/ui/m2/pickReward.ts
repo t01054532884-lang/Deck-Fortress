@@ -2,6 +2,7 @@
 // 카드 3장을 앞면으로 나란히 보여 주고, 탭해서 하나 고른 뒤 "받기" → 확인 1번(고른 뒤 바꿀 수 없음) → onChosen.
 // 고르는 판정·지급은 코어 storyService.choosePick(앱이 부름).
 import { cardArtUrl } from '../art';
+import { applyCardFrame } from '../cardFrame';
 import { cardInfo } from '../cardInfo';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -43,6 +44,7 @@ export function renderPickReward(info: PickRewardInfo, act: PickRewardActions): 
       h('b', { textContent: c.name }),
       h('span', { cls: 'pktype', textContent: ci.type }),
       h('span', { cls: 'pkeff', textContent: ci.effect }));
+    applyCardFrame(b, c.cardId);
     b.dataset.card = c.cardId;
     b.setAttribute('aria-pressed', 'false');
     b.setAttribute('aria-label', `${c.name} — ${ci.type}, 보급 ${ci.cost}`);

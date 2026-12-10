@@ -873,3 +873,35 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
 }
 /* ③ 판 옆면 아래 흙 가장자리가 숲 바닥에 살짝 번져 판과 이어지게 */
 .boardWrap canvas { box-shadow: 0 2px 0 #6e4f31, 0 4px 0 #5d4128, 0 6px 0 #4c3520, 0 7px 0 #3b2918, 0 10px 8px -1px rgba(110, 80, 50, .55), 0 18px 22px rgba(0, 0, 0, .45); }
+/* VIS-06 C1(219da3c 판정): 숲 아래쪽 — 가장 어두운 곳도 잔디 기준 55~60%까지만, 끝은 검정 대신 --panel 갈색으로 녹임 */
+@media (orientation: portrait) and (max-width: 700px) {
+  .forest { background:
+      linear-gradient(180deg, rgba(41, 35, 28, 0) 70%, rgba(41, 35, 28, .55) 90%, var(--panel) 100%),
+      linear-gradient(rgba(12, 18, 10, .3), rgba(12, 18, 10, .3)),
+      url('/art/tiles/tile_ground_a.png') 0 0 / 31px 31px repeat; }
+}
+
+/* ───────── VIS-02 A4 확장: 덱 편집·카드 모음·상점·보상 고르기·결과/팩 뒤집기 카드도 전투 손패와 같은 프레임(.cf, cardFrame.ts) ───────── */
+.cf { --frame: #8a7a64; --frame-hi: #cbb894; --frame-lo: #3a3026; position: relative; border-width: 3px; border-color: var(--frame);
+  box-shadow: inset 0 0 0 1px var(--frame-lo), 0 0 0 1px var(--frame-lo), 0 2px 0 rgba(0, 0, 0, .5), inset 0 1px 0 1px color-mix(in srgb, var(--frame-hi) 45%, transparent); }
+.cf.k-tower   { --frame: #b07a3c; --frame-hi: #f0c27a; --frame-lo: #4a2e10; }
+.cf.k-build   { --frame: #8c8a84; --frame-hi: #d4d0c6; --frame-lo: #3a3934; }
+.cf.k-trap    { --frame: #8a5a3a; --frame-hi: #c98a5a; --frame-lo: #3a2214; }
+.cf.k-tactic  { --frame: #8a5fd0; --frame-hi: #d2b8ff; --frame-lo: #2e1a52; }
+.cf.k-support { --frame: #5a8a44; --frame-hi: #a8d48a; --frame-lo: #22381a; }
+.cf.legend, .cf.k-tower.legend, .srcard-front.cf { border-color: var(--frame); }
+.cf .gem { position: absolute; top: -7px; left: 50%; width: 11px; height: 11px; margin-left: -5.5px; transform: rotate(45deg); z-index: 1;
+  border: 1.5px solid var(--frame-lo); box-shadow: inset -2px -2px 0 rgba(0, 0, 0, .25), inset 1px 1px 0 rgba(255, 255, 255, .6); }
+.cf .gem.r0 { background: #8f9499; } .cf .gem.r1 { background: #f4f4f0; } .cf .gem.r2 { background: #3f8cff; }
+.cf .gem.r3 { background: #a259ff; } .cf .gem.r4 { background: #ff9a2e; }
+/* 큰 보급 방울(전투 손패와 같은 모양·숫자 외곽선) */
+.cf .dcost { position: absolute; left: -3px; top: -3px; width: auto; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px 13px 13px 4px;
+  background: radial-gradient(circle at 35% 30%, #fff3c4 0, #f2c14e 35%, #a8741c 100%); border: 2px solid var(--frame-lo);
+  display: flex; align-items: center; justify-content: center; z-index: 1;
+  font-weight: 900; font-size: 1em; color: #fff; -webkit-text-stroke: 3px #3a2408; paint-order: stroke fill; }
+.dtile.cf .dcost { position: relative; left: 0; top: 0; grid-row: 1 / 3; }
+.ctile.cf.missing { border-style: dashed; }
+.ctile.cf.missing .dcost { filter: grayscale(1) brightness(.8); }
+/* 고르기는 하늘 선택선(프레임 색은 그대로) */
+.pkcard.cf.picked { border-color: var(--frame); outline: 3px solid var(--ally); outline-offset: 1px; }
+.ctile.cf.picked { outline-color: var(--ally); }

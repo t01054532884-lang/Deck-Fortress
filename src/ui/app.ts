@@ -15,6 +15,7 @@ import { openLoadScene, type LoadSceneFile, type LoadSceneRun } from '../core';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
+import { cardKind, gemEl } from './cardFrame';
 import { renderRegionMap } from './m1/regionMap';
 import { renderDeckEdit } from './m1/deckEdit';
 import { renderCollection } from './m1/collection';
@@ -1333,11 +1334,11 @@ export class GameApp {
         const b = art
           ? h('button', { cls: cls.join(' '), disabled: !prep, onclick: () => this.selectCard(c.instanceId, c.cardId) },
             h('span', { cls: 'cost' }, ...iconImg('supply', '보급'), h('b', { textContent: String(ci.cost) })),
-            h('span', { cls: 'gem ' + (RARITY_GEM[ci.rarity ?? ''] ?? 'r0'), title: ci.rarity ?? '' }),
+            gemEl(c.cardId),
             h('span', { cls: 'cn', textContent: ci.name }), tagRow(c.cardId))
           : h('button', { cls: cls.join(' '), disabled: !prep, onclick: () => this.selectCard(c.instanceId, c.cardId) },
             h('span', { cls: 'cost' }, ...iconImg('supply', '보급'), h('b', { textContent: String(ci.cost) })),
-            h('span', { cls: 'gem ' + (RARITY_GEM[ci.rarity ?? ''] ?? 'r0'), title: ci.rarity ?? '' }),
+            gemEl(c.cardId),
             h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
         if (art) b.style.backgroundImage = `url("${art}")`;
         // A4: 보급이 모자라 못 쓰는 카드는 흑백 + '보급 −n'
@@ -1809,9 +1810,4 @@ function tagRow(cardId: string, compact = false): HTMLElement {
 
 /** VIS-07(VIS-02에 합침): 카드 틀 색을 정하는 종류. 타워·건설(방벽·덫·지원)·전술 */
 /** VIS-02 A4: 카드 프레임 5종(타워 청동·건설 돌·덫 녹슨 철·전술 보라 수정·지원 초록 나무) */
-function cardKind(cardId: string): 'tower' | 'build' | 'trap' | 'tactic' | 'support' {
-  const t = cardInfo(cardId).type;
-  return t === '타워' ? 'tower' : t === '전술' ? 'tactic' : t === '덫' ? 'trap' : t === '지원' ? 'support' : 'build';
-}
-/** 등급 보석(카드 보석 안에서만 쓰는 색) */
-const RARITY_GEM: Record<string, string> = { 기본: 'r0', 일반: 'r1', 희귀: 'r2', 영웅: 'r3', 전설: 'r4' };
+// cardKind·gemEl은 cardFrame.ts(덱·팩·결과 화면과 같은 프레임)

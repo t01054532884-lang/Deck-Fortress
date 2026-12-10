@@ -4,6 +4,7 @@
 // 보상을 받았으면 "덱에 넣기" 바로가기(덱 편집에서 새 카드 표시).
 import type { StageCompletion } from '../../core/api';
 import { cardArtUrl } from '../art';
+import { applyCardFrame } from '../cardFrame';
 import { cardInfo } from '../cardInfo';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -35,6 +36,7 @@ export function flipCard(cardId: string, title: string, ariaBack: string, onOpen
     h('b', { textContent: title }),
     h('span', { cls: 'srcard-type', textContent: ci.type }),
     h('span', { cls: 'srcard-eff', textContent: ci.effect }));
+  applyCardFrame(front, cardId);
   const card = h('button', { cls: 'srcard', title: '탭해서 뒤집기' }, h('div', { cls: 'srcard-in' }, h('div', { cls: 'srcard-back' }, h('span', { textContent: '?' })), front));
   card.setAttribute('aria-label', ariaBack);
   const flip = (): void => { if (card.classList.contains('open')) return; card.classList.add('open'); card.setAttribute('aria-label', ci.name); onOpen?.(); };
