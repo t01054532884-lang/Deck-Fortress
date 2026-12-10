@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxHitsCell, cellCenter, cellRect, fitBoard, inBoard, screenToCell } from './boardGeom';
+import { boardLen, boardPt, boxHitsCell, cellCenter, cellRect, fitBoard, inBoard, screenToCell } from './boardGeom';
 
 // VIS-09: 판↔화면 변환 경계. 캔버스 사각형 = (left, top, width, height)
 const COLS = 12, ROWS = 8;
@@ -69,5 +69,17 @@ describe('boardGeom', () => {
     expect(boxHitsCell(g, 0, 0, g.cell, [0, 0])).toBe(true);
     expect(boxHitsCell(g, 0, 0, g.cell, [1, 0])).toBe(false); // 맞닿기만 하면 안 겹침
     expect(boxHitsCell(g, g.cell * 0.5, 0, g.cell, [1, 0])).toBe(true);
+  });
+
+  it('그리기 좌표(boardPt)와 입력(screenToCell)이 같은 칸을 가리킨다', () => {
+    for (const [, w, h, left, top] of sizes) {
+      const g = fitBoard(w, h, COLS, ROWS);
+      for (const [x, y] of [[0, 0], [COLS - 1, 0], [0, ROWS - 1], [COLS - 1, ROWS - 1], [5, 3]] as [number, number][]) {
+        const [px, py] = boardPt(g, x + 0.5, y + 0.92); // 건물 발 위치
+        expect(screenToCell(g, left, top, left + px, top + py)).toEqual([x, y]);
+        expect(boardPt(g, x + 0.5, y + 0.5)).toEqual(cellCenter(g, [x, y]));
+      }
+      expect(boardLen(g, 1.5)).toBe(g.cell * 1.5);
+    }
   });
 });
