@@ -5,12 +5,14 @@ import { createGameFactory, defaultContent } from './core';
 import { createPlatform } from './platform';
 import { GameApp } from './ui/app';
 
-// A5 글꼴: 최종 결정 전까지 후보 a(제목 Black Han Sans + 본문 주아). 개발 메뉴에서 바꾼 값을 따른다
-{ let f = 'a'; try { f = localStorage.getItem('df.font') ?? 'a'; } catch { /* 없음 */ } if (f !== 'sys') document.documentElement.dataset.font = f; }
 
 const maxWave = Number(import.meta.env.VITE_MAX_WAVE ?? 1) || 1;
 const factory = createGameFactory(defaultContent(), { maxWave });
 const tutorialFactory = createGameFactory(defaultContent(), { maxWave, tutorial: true });
 
 const host = document.getElementById('app');
-if (host) new GameApp(host, createPlatform(), factory, tutorialFactory);
+// A5: 제목 글꼴(Jua)을 먼저 읽고 첫 화면을 그린다(늦게 뜨는 깜빡임 방지). 최대 300ms만 기다리고, 못 읽으면 시스템 글꼴로 시작
+const fontReady = typeof document.fonts?.load === 'function'
+  ? Promise.race([document.fonts.load("16px 'DF Jua'", '가'), new Promise((r) => setTimeout(r, 300))]).catch(() => undefined)
+  : Promise.resolve();
+void fontReady.then(() => { if (host) new GameApp(host, createPlatform(), factory, tutorialFactory); });

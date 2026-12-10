@@ -1,11 +1,7 @@
-/* A5 글꼴(OFL 1.1, google/fonts). 앱에서 쓰는 글자만 남긴 woff2 서브셋. 후보: data-font a/b/c(개발 메뉴에서 바꿈) */
+/* A5 글꼴(d안, 2026-12-11 판정): 제목·카드 이름·주요 버튼·단계 이름·큰 숫자만 Jua(OFL 1.1, 쓰는 글자만 남긴 woff2), 나머지는 시스템 글꼴.
+   Jua는 굵기가 하나뿐이라 font-weight normal + font-synthesis none(가짜 굵게 금지). 14px보다 작은 글자에는 쓰지 않는다 */
 @font-face { font-family: 'DF Jua'; src: url('./fonts/jua.woff2') format('woff2'); font-display: swap; }
-@font-face { font-family: 'DF DoHyeon'; src: url('./fonts/dohyeon.woff2') format('woff2'); font-display: swap; }
-@font-face { font-family: 'DF BlackHanSans'; src: url('./fonts/blackhansans.woff2') format('woff2'); font-display: swap; }
-:root { --font-sys: system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; --font-body: var(--font-sys); --font-title: var(--font-sys); }
-:root[data-font='a'] { --font-title: 'DF BlackHanSans', var(--font-sys); --font-body: 'DF Jua', var(--font-sys); }
-:root[data-font='b'] { --font-title: 'DF Jua', var(--font-sys); --font-body: 'DF Jua', var(--font-sys); }
-:root[data-font='c'] { --font-title: 'DF DoHyeon', var(--font-sys); --font-body: 'DF DoHyeon', var(--font-sys); }
+:root { --font-sys: system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; --font-body: var(--font-sys); --font-title: 'DF Jua', var(--font-sys); }
 :root {
   --bg: #12151c;
   --panel: #1b2029;
@@ -949,6 +945,16 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
 .ctile.cf.missing { background: var(--panel-face); }
 .ctile.cf.missing::before { filter: grayscale(1) brightness(.5) contrast(.9); opacity: .8; } /* 직사각형 그림이라 brightness(0) 실루엣은 검은 칸이 됨 → 흐린 흑백 */
 
-/* A5: 제목 글꼴 */
-h1, h2, h3, .m1title, .rhead, .dhead, .ctitle, .srhead, .srtitle, .sohead, .enhead { font-family: var(--font-title); font-weight: normal; letter-spacing: .01em; }
+/* A5 d안: Jua를 쓰는 곳(14px 이상만, 작아지는 화면은 아래에서 시스템 글꼴로 되돌림) */
+h1, h2, h3, .m1title, .rhead, .ctitle, .srhead, .srtitle, .sohead, .enhead,
+.top .phase, button.primary, .actions .big, .srbtns button,
+.card .cn, .srcard-front b, .pkcard b,
+.card .cost b, .srgold b, .sgold {
+  font-family: var(--font-title); font-weight: normal; font-synthesis: none; letter-spacing: 0;
+}
+/* Jua는 14px 이상만: 조금 작던 곳(손패 카드 이름·결과 카드 이름·단계 이름)은 14px로 올린다.
+   덱 머리글(11~13px)·상점/모음 칸 이름(11.5px)은 더 키우면 칸이 넘쳐 시스템 글꼴 그대로 둔다 */
+.card .cn, .srcard-front b, .top .phase { font-size: max(14px, 1em); }
+/* 그림 위 카드 이름: 1px 그림자만(두꺼운 외곽선 없음) */
+.card.art .cn, .ctile .cname { text-shadow: 0 1px 0 rgba(0, 0, 0, .9); }
 button, input, select, textarea { font-family: inherit; }
