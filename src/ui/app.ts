@@ -9,6 +9,9 @@ import { PROFILE_KEY, type Platform } from '../platform';
 import { trimLogLines } from '../platform/logTrim';
 import { setFakeAds } from '../platform/ads';
 import { DEV_MENU } from '../platform/buildFlags';
+import { buildInfo, buildLine } from '../platform/buildInfo';
+import { visScene, VIS_SEED } from './devCapture';
+import { openLoadScene, type LoadSceneFile, type LoadSceneRun } from '../core';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -118,6 +121,8 @@ export class GameApp {
   /** tutorialDone: true면 다음 새 게임에 안내 끔. shapeMode: true면 도형 모드(G1 비교용). deckId: 마지막으로 고른 시작 덱(없으면 기본 덱). */
   private prefs: { tutorialDone: boolean; shapeMode: boolean; deckId?: string; mazeTipSeen?: string[] } = { tutorialDone: false, shapeMode: false };
   private tutBox = h('div', { cls: 'tutbox' });
+  /** VIS 캡처 판: 저장하지 않는다(새 판·스테이지·이어하기로 바뀌면 꺼짐) */
+  private captureMode = false;
   private tutKey = '';
   private hadTutorial = false;
   // 성능 측정(A-5): 최근 프레임 시간, 동시 적 최대
@@ -135,6 +140,8 @@ export class GameApp {
     this.boardWrap.append(this.renderer.canvas);
     this.root.append(this.top, this.boardWrap, this.side, this.handbar);
     this.boardWrap.append(this.tutBox);
+    // VIS-01: 개발 빌드는 전투 화면 구석에도 빌드 줄(캡처마다 어떤 빌드인지 남도록). 제출 빌드는 없음
+    if (DEV_MENU) { const tag = this.buildMeta(); tag.classList.add('buildtag'); this.boardWrap.append(tag); }
     host.append(this.root);
     new ResizeObserver(() => this.layout()).observe(this.boardWrap);
     this.renderer.canvas.addEventListener('pointerdown', (e) => { this.downAt = { x: e.clientX, y: e.clientY }; });
@@ -190,6 +197,7 @@ export class GameApp {
           h('button', { textContent: '테스트 메뉴', onclick: () => this.showTestMenu(has) }))]
         : [h('button', { textContent: '설정', onclick: () => this.showSettings() })]),
       h('div', { cls: 'meta', textContent: `버전 ${VERSION} · 콘텐츠 ${defaultContent().contentVersion} · ${this.platform.kind} · 저장: ${where}` }),
+      ...(DEV_MENU ? [this.buildMeta()] : []),
     ));
   }
 
@@ -198,11 +206,28 @@ export class GameApp {
     const guard = (msg: string, fn: () => void) => (has ? this.confirm(msg, '새로 시작', fn) : fn());
     this.showOverlay(h('div', { cls: 'dialog' },
       h('h2', { textContent: '테스트 메뉴' }),
+      this.buildMeta(),
       h('p', { textContent: '예전 G1 프로토타입 판(맵 M01)입니다. 지역 진행 기록과 상관없어요.' }),
       h('button', { textContent: 'G1 새 게임 (덱 고르기)', onclick: () => guard('진행 중인 판이 사라집니다.', () => (this.deckList().length > 1 ? this.pickDeck() : this.newGame(false))) }),
       h('button', { textContent: 'G1 첫 플레이 안내로 새 게임', onclick: () => guard('안내를 켜고 새 게임을 시작합니다. 진행 중인 판이 사라집니다.', () => this.newGame(true)) }),
       h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
+      h('button', { textContent: 'VIS 대표 장면 (1-3 · seed 7 · 배치 덮어쓰기, 저장 안 함)', onclick: () => guard('진행 중인 판은 그대로 두고 캡처용 판을 띄웁니다(저장 안 함).', () => this.visScene()) }),
+      h('button', { textContent: '부하 장면: QA-036 (탑 20 · 적 60 · 2배속 60초)', onclick: () => void this.openLoad('qa036') }),
+      h('button', { textContent: '부하 장면: 2-9 W8 보스 (2배속 60초)', onclick: () => void this.openLoad('boss29') }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
+  }
+
+  /** VIS 비교 캡처 전용 판(개발 메뉴). 보급·손패를 무시한 고정 배치라 저장하지 않는다. */
+  private visScene(): void {
+    let g;
+    try { g = visScene(); } catch (e) { this.toast(`VIS 장면 실패: ${(e as Error).message}`); return; }
+    this.closeM1();
+    this.log = this.newLog();
+    this.game = instrumentGame(g, this.log, { seed: VIS_SEED });
+    this.stageId = null;
+    this.captureMode = true;
+    this.mulOpen = false;
+    this.afterLoad(false);
   }
 
   /** 처음 실행(2-G): 진행 기록도 진행 중인 판도 없으면 튜토리얼 덱이 든 새 프로필을 만들고 1-1(튜토리얼)을 바로 시작한다. */
@@ -283,6 +308,13 @@ export class GameApp {
         h('button', { cls: 'primary', textContent: ok, onclick: fn }))));
   }
 
+  /** VIS-01: 앱 버전·빌드·소스 SHA 한 줄(개발 빌드의 타이틀·테스트 메뉴·지도 개발 목록) */
+  private buildMeta(): HTMLElement {
+    const el = h('div', { cls: 'meta buildmeta', textContent: `v${VERSION} · 빌드 … · …` });
+    void buildInfo(VERSION).then((b) => { el.textContent = buildLine(b); });
+    return el;
+  }
+
   private newLog(): TelemetryRecorder {
     const platform = this.platform.kind === 'electron' ? 'windows' : this.platform.kind;
     const runId = newId();
@@ -308,6 +340,7 @@ export class GameApp {
       this.stageDone = false;
       this.log = this.newLog();
       this.game = instrumentGame(inner, this.log, { seed: 0, resumedFrom: save });
+      this.captureMode = false;
     } catch (e) {
       if (e instanceof SaveError && e.code === 'content_version') {
         // 규칙·수치가 바뀐 이전 버전 저장: 이어할 수 없음을 안내하고 새 게임(손상 아님)
@@ -365,6 +398,7 @@ export class GameApp {
     this.log = this.newLog();
     const deckId = tutorial ? undefined : this.prefs.deckId;
     this.game = instrumentGame((tutorial ? this.tutorialFactory : this.factory).newGame(seed, deckId), this.log, { seed });
+    this.captureMode = false;
     this.stageId = null;
     void this.platform.store.clear(STAGE_KEY);
     this.mulOpen = true;
@@ -373,6 +407,8 @@ export class GameApp {
   }
 
   private afterLoad(combatCheckpoint: boolean): void {
+    this.load?.badge.remove();
+    this.load = null; // 다른 판을 열면 부하 측정은 끝(openLoad는 이 뒤에 다시 켠다)
     this.bossTipShown = false;
     this.oppTipShown = false;
     this.leapTipShown = false;
@@ -393,7 +429,7 @@ export class GameApp {
   }
 
   private async save(): Promise<void> {
-    if (!this.game) return;
+    if (!this.game || this.captureMode) return;
     try {
       await this.platform.saveText(SAVE_KEY, JSON.stringify(this.game.snapshot()));
       this.savedAt = new Date().toLocaleTimeString();
@@ -767,6 +803,7 @@ export class GameApp {
       this.enemyPos.clear();
       for (const e of this.view.enemies) this.enemyPos.set(e.spawnId, [e.x, e.y]);
       const ev = this.game.advance(dt, this.speed);
+      this.load?.run.afterAdvance();
       this.simSec += Math.min(dt, 0.25) * this.speed;
       this.refresh();
       if (ev.length) this.handleEvents(ev);
@@ -777,6 +814,7 @@ export class GameApp {
       this.perf.frames++;
       if (this.perf.frames > 5) this.perf.worstMs = Math.max(this.perf.worstMs, dt * 1000);
       this.perf.maxEnemies = Math.max(this.perf.maxEnemies, this.view?.enemies.length ?? 0);
+      if (this.load) this.loadTick(t, dt * 1000);
     }
     this.fx = this.fx.filter((f) => t - f.t < f.dur);
     if (this.view) this.updateMarks();
@@ -815,6 +853,60 @@ export class GameApp {
     return { wave: v.wave, phase: v.phase };
   }
   resetPerf(): void { this.frameTimes = []; this.perf.maxEnemies = 0; this.perf.frames = 0; this.perf.worstMs = 0; }
+
+  // ───────── VIS-09 부하 장면(개발 메뉴 전용, 1팀 openLoadScene) ─────────
+  /** 진행 중인 부하 측정. 프레임 간격을 전부 모아 끝에 p95를 낸다(목표 20ms) */
+  private load: { run: LoadSceneRun; title: string; start: number; secs: number; times: number[]; maxEnemies: number; badge: HTMLElement; hidden: boolean } | null = null;
+
+  private async openLoad(which: 'qa036' | 'boss29'): Promise<void> {
+    if (!__DEV_MENU_BUILD__) return; // 제출 빌드: 빌드 상수 false라 아래 동적 import(장면 JSON)가 번들에서 빠진다
+    let run: LoadSceneRun, scene: LoadSceneFile;
+    try {
+      const mod = which === 'qa036' ? await import('../content/scenes/qa036.json') : await import('../content/scenes/m2-boss-2-9.json');
+      scene = mod.default as unknown as LoadSceneFile;
+      run = openLoadScene(defaultContent(), scene);
+    } catch (e) { this.toast(`부하 장면 열기 실패: ${(e as Error).message}`); return; }
+    this.closeM1();
+    this.log = this.newLog();
+    this.game = instrumentGame(run.game, this.log, { seed: 0 });
+    this.stageId = null;
+    this.captureMode = true; // 저장하지 않음
+    this.mulOpen = false;
+    this.afterLoad(false);
+    this.speed = scene.speed;
+    this.load?.badge.remove();
+    const badge = h('div', { cls: 'loadbadge', textContent: `${scene.title} · 측정 준비` });
+    this.boardWrap.append(badge);
+    this.load = { run, title: scene.title, start: -1, secs: scene.measureSeconds, times: [], maxEnemies: 0, badge, hidden: document.hidden };
+  }
+
+  private loadTick(t: number, ms: number): void {
+    const L = this.load!;
+    if (L.start < 0) { L.start = t; return; } // 첫 프레임 간격은 장면 여는 시간이라 뺀다
+    L.times.push(ms);
+    if (document.hidden) L.hidden = true; // 백그라운드면 브라우저가 프레임을 늦춰 측정이 무효
+    L.maxEnemies = Math.max(L.maxEnemies, this.view?.enemies.length ?? 0);
+    const el = (t - L.start) / 1000;
+    if (L.times.length % 30 === 0) L.badge.textContent = `${L.title} · ${el.toFixed(0)}/${L.secs}초 · 적 ${this.view?.enemies.length ?? 0} · ${this.speed}x`;
+    if (el < L.secs) return;
+    const a = [...L.times].sort((x, y) => x - y);
+    const pick = (q: number) => +(a[Math.min(a.length - 1, Math.floor(a.length * q))] ?? 0).toFixed(1);
+    const avg = a.reduce((s, x) => s + x, 0) / Math.max(1, a.length);
+    const r = { scene: L.title, seconds: L.secs, frames: a.length, fps: Math.round(1000 / Math.max(avg, 0.001)), p50ms: pick(0.5), p95ms: pick(0.95), p99ms: pick(0.99), worstMs: pick(1), maxEnemies: L.maxEnemies, pass: pick(0.95) <= 20, valid: !L.hidden };
+    L.badge.remove();
+    this.load = null;
+    this.game!.setPaused(true);
+    this.userPaused = true;
+    const line = `${this.boardWrap.querySelector(".buildtag")?.textContent ?? ""} · ${navigator.userAgent.match(/iPhone OS [\d_]+|Android [\d.]+|Windows NT [\d.]+|Mac OS X [\d_]+/)?.[0] ?? ''} · ${innerWidth}×${innerHeight}@${devicePixelRatio}`;
+    this.showOverlay(h('div', { cls: 'dialog' },
+      h('h2', { textContent: `부하 측정 결과 ${!r.valid ? '⚠ 무효(측정 중 화면이 백그라운드)' : r.pass ? '✓ 통과' : '✗ 초과'}` }),
+      h('p', { textContent: `${r.scene} · ${r.seconds}초 · 프레임 ${r.frames}` }),
+      h('p', { innerHTML: `p95 <b>${r.p95ms}ms</b> (목표 20ms) · 평균 ${r.fps}fps<br>p50 ${r.p50ms} · p99 ${r.p99ms} · 최악 ${r.worstMs}ms · 최대 적 ${r.maxEnemies}` }),
+      h('p', { cls: 'meta', textContent: line }),
+      h('button', { textContent: '결과 복사', onclick: () => void navigator.clipboard?.writeText(JSON.stringify({ ...r, env: line })).then(() => this.toast('복사했어요')) }),
+      h('button', { cls: 'primary', textContent: '닫기', onclick: () => this.hideOverlay() })));
+    console.info('[VIS-09 load]', JSON.stringify({ ...r, env: line }));
+  }
 
   private towerCell(entityId: unknown): [number, number] | null {
     const st = this.view?.structures.find((s) => s.entityId === entityId);
@@ -1310,6 +1402,7 @@ export class GameApp {
       onBack: () => { this.closeM1(); void this.showTitle(); },
       onPick: (s) => { if (s.reward.pick) this.showPick({ stageId: s.id, stageName: s.name, ...s.reward.pick }, (ids) => void this.showDeckEdit(ids), () => void this.showRegion(s.id)); },
       // 스토어·앱인토스 제출 빌드(VITE_DEV_MENU 없음)에서는 목록째 없음
+      ...(DEV_MENU ? { devInfo: this.buildMeta() } : {}),
       dev: !DEV_MENU ? [] : [
         { label: '개발: 다음 스테이지 ★3 클리어', run: () => {
           const s = region.stages.find((x) => x.unlocked && !x.cleared);
@@ -1546,6 +1639,7 @@ export class GameApp {
     this.closeM1();
     this.log = this.newLog();
     this.game = instrumentGame(game, this.log, { seed });
+    this.captureMode = false;
     this.stageId = stageId;
     this.stageDone = false;
     await this.platform.saveText(STAGE_KEY, JSON.stringify({ stageId })).catch(() => undefined); // 저장소는 JSON만 받는다
