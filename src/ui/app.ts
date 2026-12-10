@@ -10,7 +10,7 @@ import { trimLogLines } from '../platform/logTrim';
 import { setFakeAds } from '../platform/ads';
 import { DEV_MENU } from '../platform/buildFlags';
 import { buildInfo, buildLine } from '../platform/buildInfo';
-import { visFrameScene, visScene, VIS_SEED } from './devCapture';
+import { visFrameScene, visScene, visStageScene, VIS_SEED } from './devCapture';
 import { openLoadScene, type LoadSceneFile, type LoadSceneRun } from '../core';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
@@ -227,9 +227,9 @@ export class GameApp {
   }
 
   /** VIS 비교 캡처 전용 판(개발 메뉴). 보급·손패를 무시한 고정 배치라 저장하지 않는다. */
-  private visScene(frames = false): void {
+  private visScene(frames: boolean | string = false): void {
     let g;
-    try { g = frames ? visFrameScene() : visScene(); } catch (e) { this.toast(`VIS 장면 실패: ${(e as Error).message}`); return; }
+    try { g = typeof frames === 'string' ? visStageScene(frames) : frames ? visFrameScene() : visScene(); } catch (e) { this.toast(`VIS 장면 실패: ${(e as Error).message}`); return; }
     this.closeM1();
     this.log = this.newLog();
     this.game = instrumentGame(g, this.log, { seed: VIS_SEED });

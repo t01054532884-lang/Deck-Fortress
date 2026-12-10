@@ -47,7 +47,8 @@ type EnemyV = GameView['enemies'][number] & { poisoned?: boolean };
 type PreviewV = PlacementPreview & { line?: Cell[]; buffTargets?: string[] };
 /** 입구별 경로 색: 입구 1 노랑(기존), 입구 2 청록. 미리보기는 밝은 색 */
 export const SPAWN_COLORS = ['#f2c14e', '#5fd3c6'] as const;
-const SPAWN_PREVIEW = ['#ffe08a', '#b4f2ea'] as const;
+// VIS-05 B1: 바뀔 길 = 하늘(--ally #6ec8ff) 반투명. 입구 2는 조금 밝게
+const SPAWN_PREVIEW = ['rgba(110,200,255,0.85)', 'rgba(170,230,255,0.85)'] as const;
 /** 입구 목록·입구별 경로(입구 1개 맵이면 [spawn]·[path]) */
 export function spawnsOf(v: GameView): Cell[] { return v.board.spawns ?? [v.board.spawn]; }
 export function pathsOf(v: GameView): Cell[][] { return v.paths ?? [v.path]; }
@@ -310,11 +311,14 @@ export class BoardRenderer {
       if (ghostCard && isDirectional(ghostCard)) this.dirArrow(g0, (gv?.line?.[0] ? lineRot(g0, gv.line[0]) : 0), '#ffffff');
       // 관통탑(방향 카드)은 직선 칸 강조로 대신 — 설치 불가(직선 없음)일 때도 원은 그리지 않는다
       if (ghost.range && !gv?.line?.length && !(ghostCard && isDirectional(ghostCard))) {
-        c.strokeStyle = ghost.valid ? 'rgba(62,207,110,0.8)' : 'rgba(255,90,90,0.8)';
+        // VIS-05 B1: 사거리 = 하늘(아군 범위) 반투명. 설치 불가면 빨강
+        c.strokeStyle = ghost.valid ? 'rgba(110,200,255,0.85)' : 'rgba(255,90,90,0.8)';
+        c.fillStyle = ghost.valid ? 'rgba(110,200,255,0.10)' : 'rgba(255,90,90,0.08)';
         c.setLineDash([6, 4]);
         c.lineWidth = 2;
         c.beginPath();
         c.arc((g0[0] + 0.5) * s, (g0[1] + 0.5) * s, ghost.range * s, 0, Math.PI * 2);
+        c.fill();
         c.stroke();
         c.setLineDash([]);
       }
