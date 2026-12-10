@@ -7,6 +7,10 @@
 - 지금 바닥은 타일 2종(`tile_ground_a/b`)을 칸 해시로 섞어서 반복 무늬가 보이고, 보드 밖은 비어 있다(참고 B).
 - 참고 A처럼 "숲속 섬·유적 위의 작은 요새"로 읽히려면 보드 밖 절벽·숲·부서진 기둥(VIS-06)과 바닥 변주(VIS-05)가 필요하다. 요청서가 제안한 초기 상한(잔디 변주 4 · 바닥 데칼 6 · 절벽/숲/기둥 6)만 받는다.
 
+**AI 티 줄이기 (2026-12-10 추가, 묶음 G와 공통 — `GPT이미지-요청서-UI재질.md` 1장)**
+- 한 묶음 = 같은 시점·광원·**외곽선 굵기**(기준 그림 첨부). 반짝이·빛 입자·의미 없는 장식·글자 같은 낙서(룬·가짜 문자) 금지. 아래 F-0 블록에 영어로 들어 있다.
+- 받은 뒤 승인 시트로 거른다. "그럴듯해 보임"만으로 통과시키지 않는다.
+
 **규칙(참고 A에서 가져오지 않는 것)**
 - 참고 A의 **S자 흙길·중앙 기지·성벽 배치는 그리지 않는다.** 길은 게임이 실제 경로로 따로 그린다. 바닥 그림에 길 모양이 들어가면 실제 경로로 오해된다.
 - 바닥 데칼은 "통행 가능한 바닥 위의 작은 무늬"만. 바위·벽처럼 막힌 칸으로 보이면 안 된다.
@@ -42,6 +46,8 @@ MOOD: A small fortress built on an old ruined island in a calm forest. Calm teal
 CAMERA AND LIGHT: Exactly the same as before: orthographic, about 60 degrees top-down three-quarter view, soft light from the top-left, soft contact shadows to the lower right.
 FLOOR PIECES must look flat and walkable. Never draw a path, road, trail or dirt line on floor pieces. No objects that look like they block a tile.
 EDGE PIECES (cliffs, trees, pillars) are scenery outside the play area. Chunky simple shapes that read at small size, few fine details, no glowing parts.
+CONSISTENCY: Same outline weight as the attached reference images (tower_arrow.png, tile_ground_a.png) for every piece. If the reference has no heavy outlines, do not add heavy outlines. Never mix outline thicknesses in one image.
+NO AI CLUTTER: No sparkles, star glints, lens flares, floating light particles, fireflies or glitter. No meaningless ornaments (ribbons, swirls, tiny gems, gold trim). No letters, numbers, runes, fake writing or scratches that look like writing — carved patterns may only be simple circles and lines.
 NEVER: No text, no UI, no grid lines, no characters, no buildings with doors or windows, no bright flowers everywhere, no strong outlines around everything. Do not copy any existing game.
 Reply "OK" and wait for my first item.
 ```
@@ -163,6 +169,7 @@ A short fragment of an ancient ruined stone wall: three or four large stone bloc
 - [ ] F-16 유적 벽이 플레이어 방벽(`wall_block_a/b`)과 헷갈리지 않음
 - [ ] 외곽 모듈 그림자가 플레이 칸(가장자리 줄 포함)을 가리지 않음
 - [ ] 화면에서 가장 밝은 것이 여전히 기지(금빛)·공격 효과(주황)·적(보라)임
+- [ ] 16장의 외곽선 굵기가 같고 기존 탑·타일과도 같음, 반짝이·빛 입자·의미 없는 장식·글자 같은 무늬 없음(F-10 유적 돌은 원·선만)
 
 ## 8. 이 묶음에서 하지 않는 것
 - 보드 안 바위(장애물) 새 그림, 길 타일 16종(비트마스크) — 길은 먼저 코드(저대비 흙길/점선, VIS-05)로 하고, 부족하면 대표 장면 승인 뒤 따로 요청.
