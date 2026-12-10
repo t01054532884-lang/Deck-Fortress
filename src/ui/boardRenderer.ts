@@ -2,7 +2,7 @@
 // 그림 모드(기본, 묶음 A 스프라이트)와 도형 모드(도형·색·문자, G1 비교용)를 artMode로 바꾼다.
 // 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
 import { AttackFx } from './attackFx';
-import { newMarks, type BoardView, type PickMode } from './boardView';
+import { newMarks, type BoardView, type PickMode, type RenderInfo } from './boardView';
 import { boardLen, boardPt, boxHitsCell, cellCenter, cellRect, fitBoard, inBoard as onBoard, screenToCell, type BoardGeom } from './boardGeom';
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ArtSet, CARD_ART, ENEMY_ART } from './art';
@@ -108,6 +108,7 @@ export class BoardRenderer implements BoardView {
 
   /** 2D 캔버스는 GPU 자원이 없어 놓을 것이 거의 없다(그림 캐시만 비움) */
   dispose(): void { this.bg = null; }
+  renderInfo(): RenderInfo { return { renderer: '2d', pixelRatio: this.dpr }; }
 
   resize(w: number, h: number, cols: number, rows: number): void {
     this.dpr = window.devicePixelRatio || 1;
