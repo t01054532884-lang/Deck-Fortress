@@ -23,6 +23,9 @@ export const newMarks = (): BoardMarks => ({ pulse: new Map(), pulseRings: [], o
  */
 export type PickMode = 'place' | 'view';
 
+/** 측정 기록용 렌더 정보(QA-036 결과·캡처에 같이 남긴다) */
+export interface RenderInfo { renderer: '2d' | '3d'; pixelRatio: number; quality?: string; shadows?: boolean; antialias?: boolean; drawCalls?: number; triangles?: number }
+
 export interface BoardView {
   /** 'canvas2d' | 'webgl' — 측정·캡처 기록용 */
   readonly kind: '2d' | '3d';
@@ -44,6 +47,7 @@ export interface BoardView {
    * 부른 뒤에는 그 렌더러를 다시 쓰지 않는다.
    */
   dispose(): void;
+  renderInfo(): RenderInfo;
   /** 3D: 문맥을 잃고 되살리지 못했을 때 부름 → app이 2D로 바꾼다 */
   onFatal?: (reason: string) => void;
 }

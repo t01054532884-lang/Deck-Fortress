@@ -238,8 +238,8 @@ export class GameApp {
       h('button', { textContent: this.renderer.attack.showCone ? '화염 부채꼴 외곽선 끄기' : '화염 부채꼴 외곽선 보기(개발)', onclick: () => { this.renderer.attack.showCone = !this.renderer.attack.showCone; this.hideOverlay(); } }),
       h('button', { textContent: this.renderer.kind === '3d' ? '전장: 3D(시험) → 2D로' : '전장: 2D → 3D 시험으로', onclick: () => { const to3d = this.renderer.kind !== '3d'; try { localStorage.setItem('df.render3d', to3d ? '1' : '0'); } catch { /* 저장소 없음 */ } if (to3d) void this.load3d(); else this.setRenderer(new BoardRenderer()); this.hideOverlay(); } }),
       ...(this.renderer.kind === '3d' ? [h('div', { cls: 'btnrow' },
-        h('button', { textContent: `3D 그림자: ${(this.renderer as Board3D).shadows ? '켬 → 끔' : '끔 → 켬'}`, onclick: () => { const r = this.renderer as Board3D; r.setShadows(!r.shadows); try { localStorage.setItem('df.3d.shadow', r.shadows ? '1' : '0'); } catch { /* */ } this.hideOverlay(); } }),
-        h('button', { textContent: `3D 화면 배율 상한: ${(this.renderer as Board3D).pixelRatio >= 2 ? '2 → 1' : '1 → 2'}`, onclick: () => { const r = this.renderer as Board3D; const n = r.pixelRatio >= 2 ? 1 : 2; r.setPixelRatioCap(n); try { localStorage.setItem('df.3d.dpr', String(n)); } catch { /* */ } this.hideOverlay(); } }),
+        h('button', { textContent: `3D 품질: ${(this.renderer as Board3D).quality === 'low' ? '저품질(배율 1.25·그림자·AA 끔) → 기본(배율 2)' : '기본(배율 2·그림자·AA) → 저품질(배율 1.25)'}`, onclick: () => { const low = (this.renderer as Board3D).quality !== 'low'; try { localStorage.setItem('df.3d.quality', low ? 'low' : 'high'); } catch { /* 저장소 없음 */ } void this.load3d(); this.hideOverlay(); } }),
+        h('button', { textContent: `3D 그림자(측정용, 저장 안 함): ${(this.renderer as Board3D).shadows ? '켬 → 끔' : '끔 → 켬'}`, onclick: () => { const r = this.renderer as Board3D; r.setShadows(!r.shadows); this.hideOverlay(); } }),
         h('button', { textContent: 'GLB 불러오기 시험(직접 만든 모델)', onclick: () => { void (this.renderer as Board3D).loadGlb('models/sample.glb', [5, 3]).then((r) => { (window as unknown as { __glb: unknown }).__glb = r; console.info('GLB', JSON.stringify(r)); }, (e: unknown) => { (window as unknown as { __glb: unknown }).__glb = String(e); console.warn('GLB 실패', e); }); this.hideOverlay(); } }))] : []),
       h('button', { textContent: this.renderer.attack.lowQuality ? '연출 품질: 낮음 → 기본으로' : '연출 품질: 기본 → 낮음으로', onclick: () => { this.renderer.attack.setLowQuality(!this.renderer.attack.lowQuality); this.toast(this.renderer.attack.lowQuality ? '연출 품질 낮음(입자 50%, 반동 끔)' : '연출 품질 기본'); } }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
@@ -1019,7 +1019,9 @@ export class GameApp {
     const a = [...L.times].sort((x, y) => x - y);
     const pick = (q: number) => +(a[Math.min(a.length - 1, Math.floor(a.length * q))] ?? 0).toFixed(1);
     const avg = a.reduce((s, x) => s + x, 0) / Math.max(1, a.length);
-    const r = { scene: L.title, seconds: L.secs, frames: a.length, fps: Math.round(1000 / Math.max(avg, 0.001)), p50ms: pick(0.5), p95ms: pick(0.95), p99ms: pick(0.99), worstMs: pick(1), maxEnemies: L.maxEnemies, pass: pick(0.95) <= 20, valid: !L.hidden };
+    const r = { scene: L.title, seconds: L.secs, frames: a.length, fps: Math.round(1000 / Math.max(avg, 0.001)), p50ms: pick(0.5), p95ms: pick(0.95), p99ms: pick(0.99), worstMs: pick(1), maxEnemies: L.maxEnemies, pass: pick(0.95) <= 20, valid: !L.hidden, render: this.renderer.renderInfo() };
+    const ri = r.render;
+    const renderLine = ri.renderer === '3d' ? `3D · 품질 ${ri.quality === 'low' ? '저품질' : '기본'} · 배율 ${ri.pixelRatio} · 그림자 ${ri.shadows ? '켬' : '끔'} · AA ${ri.antialias ? '켬' : '끔'} · 그리기 호출 ${ri.drawCalls}` : `2D · 배율 ${ri.pixelRatio}`;
     L.badge.remove();
     this.load = null;
     this.game!.setPaused(true);
@@ -1029,6 +1031,7 @@ export class GameApp {
       h('h2', { textContent: `부하 측정 결과 ${!r.valid ? '⚠ 무효(측정 중 화면이 백그라운드)' : r.pass ? '✓ 통과' : '✗ 초과'}` }),
       h('p', { textContent: `${r.scene} · ${r.seconds}초 · 프레임 ${r.frames}` }),
       h('p', { innerHTML: `p95 <b>${r.p95ms}ms</b> (목표 20ms) · 평균 ${r.fps}fps<br>p50 ${r.p50ms} · p99 ${r.p99ms} · 최악 ${r.worstMs}ms · 최대 적 ${r.maxEnemies}` }),
+      h('p', { cls: 'meta', textContent: renderLine }),
       h('p', { cls: 'meta', textContent: line }),
       h('button', { textContent: '결과 복사', onclick: () => void navigator.clipboard?.writeText(JSON.stringify({ ...r, env: line })).then(() => this.toast('복사했어요')) }),
       h('button', { cls: 'primary', textContent: '닫기', onclick: () => this.hideOverlay() })));

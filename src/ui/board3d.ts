@@ -3,9 +3,9 @@
 // - 모양은 시험용 맨 도형(타일·상자·원기둥·캡슐). GLB 모델은 loadGlb(개발 메뉴 시험)로 따로 확인.
 // - 고정 3/4 시점(board3dGeom.makeCamera), 방향광 1개 + 그림자(켬·끔), 픽셀 비율 상한(1·2).
 import {
-  ACESFilmicToneMapping, AdditiveBlending, Box3, AmbientLight, AnimationMixer, BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, Clock, Color,
+  ACESFilmicToneMapping, AdditiveBlending, Box3, AmbientLight, AnimationMixer, BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, Color,
   ConeGeometry, CylinderGeometry, DirectionalLight, DodecahedronGeometry, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, NormalBlending, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Points, Raycaster, Scene,
+  MeshLambertMaterial, NormalBlending, Object3D, OctahedronGeometry, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Points, Raycaster, Scene,
   ShaderMaterial, SphereGeometry, TorusGeometry, Vector2, Vector3, WebGLRenderer, type Material,
 } from 'three';
 import type { Cell, GameView, PlacementPreview } from '../core/api';
@@ -15,7 +15,7 @@ import { makeCamera, pickCell } from './board3dGeom';
 import { HIT_GLOW, type Fx } from './boardRenderer';
 import { cardKind } from './cardFrame';
 import { PK } from './fxParticles';
-import { newMarks, type BoardView, type PickMode } from './boardView';
+import { newMarks, type BoardView, type PickMode, type RenderInfo } from './boardView';
 
 type Kind = 'arrow' | 'flame' | 'shell' | 'frost';
 const TOWER_LOOK: Record<string, Kind> = { C03: 'arrow', C04: 'flame', C05: 'shell', C06: 'frost' };
@@ -111,6 +111,23 @@ function particleHeight(kind: PK, rest: number): number {
 const colorCache = new Map<string, Color>();
 const col = (s: string): Color => { let c = colorCache.get(s); if (!c) { c = new Color(s); colorCache.set(s, c); } return c; };
 
+/**
+ * 3D 품질 단계(3D-0 판정 1장·기획 4.2).
+ * - high(기본): 배율 상한 2 · 그림자 1024 · 안티에일리어싱
+ * - low(저품질): 배율 상한 1.25 · 그림자 끔 · 안티에일리어싱 끔
+ * 배율 3(아이폰 기본)은 쓰지 않는다: 픽셀 수가 2.25배라 GPU가 예산을 넘는다(QA-036 배율 2에서 이미 ~16ms).
+ */
+export type Quality3D = 'high' | 'low';
+export const QUALITY_3D: Record<Quality3D, { dpr: number; shadows: boolean; antialias: boolean; label: string }> = {
+  high: { dpr: 2, shadows: true, antialias: true, label: '기본' },
+  low: { dpr: 1.25, shadows: false, antialias: false, label: '저품질' },
+};
+/** 어떤 값이 와도 넘지 않는 배율 상한 */
+export const MAX_DPR_3D = 2;
+export function savedQuality3D(): Quality3D {
+  try { return localStorage.getItem('df.3d.quality') === 'low' ? 'low' : 'high'; } catch { return 'high'; }
+}
+
 export class Board3D implements BoardView {
   readonly kind = '3d' as const;
   onFatal?: (reason: string) => void;
@@ -149,26 +166,29 @@ export class Board3D implements BoardView {
   private shadowsOn = true;
   private dprCap = 2;
   private mixers: AnimationMixer[] = [];
-  private clock = new Clock();
+  private lastT = 0;
   /** 개발 확인: 마지막 그리기 정보(그리기 호출·삼각형) */
   info = { calls: 0, triangles: 0, geometries: 0, textures: 0 };
 
-  constructor() {
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+  readonly quality: Quality3D;
+
+  constructor(quality: Quality3D = savedQuality3D()) {
+    this.quality = quality;
+    const q = QUALITY_3D[quality];
+    // 안티에일리어싱은 문맥을 만들 때만 정할 수 있다 → 품질을 바꾸면 Board3D를 새로 만든다(app.load3d)
+    this.renderer = new WebGLRenderer({ antialias: q.antialias, alpha: true, powerPreference: 'high-performance' });
     this.canvas = this.renderer.domElement;
     this.canvas.classList.add('board3d');
     this.canvas.width = 0; // app은 너비 0이면 배치를 다시 잡는다(판 영역이 아직 0일 때)
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.shadowMap.type = PCFShadowMap; // three 0.187에서 PCFSoft는 없어지고 PCF로 바뀜
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    try {
-      this.shadowsOn = localStorage.getItem('df.3d.shadow') !== '0';
-      this.dprCap = Number(localStorage.getItem('df.3d.dpr') ?? 2) || 2;
-    } catch { /* 저장소 없음 */ }
+    this.shadowsOn = q.shadows;
+    this.dprCap = q.dpr;
     this.renderer.shadowMap.enabled = this.shadowsOn;
     this.scene.add(new HemisphereLight(0xdfe8ff, 0x3a3326, 1.1));
     this.scene.add(new AmbientLight(0xffffff, 0.25));
-    this.sun.castShadow = true;
+    this.sun.castShadow = this.shadowsOn;
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.02;
@@ -181,7 +201,11 @@ export class Board3D implements BoardView {
   // ── 개발 토글(측정용) ──
   setShadows(on: boolean): void { this.shadowsOn = on; this.renderer.shadowMap.enabled = on; this.sun.castShadow = on; for (const m of mats.values()) m.needsUpdate = true; }
   get shadows(): boolean { return this.shadowsOn; }
-  setPixelRatioCap(cap: number): void { this.dprCap = cap; this.applySize(); }
+  setPixelRatioCap(cap: number): void { this.dprCap = Math.min(MAX_DPR_3D, cap); this.applySize(); }
+  /** QA-036 결과·캡처 기록용 */
+  renderInfo(): RenderInfo {
+    return { renderer: '3d', quality: this.quality, pixelRatio: +this.renderer.getPixelRatio().toFixed(2), shadows: this.shadowsOn, antialias: QUALITY_3D[this.quality].antialias, drawCalls: this.info.calls, triangles: this.info.triangles };
+  }
   get pixelRatio(): number { return this.renderer.getPixelRatio(); }
 
   resize(w: number, h: number, cols: number, rows: number): void {
@@ -198,7 +222,7 @@ export class Board3D implements BoardView {
   }
 
   private applySize(): void {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.dprCap));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.dprCap, MAX_DPR_3D));
     this.renderer.setSize(this.w, this.h, true);
     const s = (this.h * this.renderer.getPixelRatio()) / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
     (this.normalPts.pts.material as ShaderMaterial).uniforms.uScale!.value = s;
@@ -443,7 +467,7 @@ export class Board3D implements BoardView {
       gem.scale.setScalar(1 + 0.25 * p);
       (gem.material as MeshLambertMaterial).emissive.setHex(p > 0.05 ? 0xa02a1a : 0x1a5aa0);
     }
-    const dt = this.clock.getDelta();
+    const nowT = performance.now() / 1000, dt = this.lastT ? Math.min(0.1, nowT - this.lastT) : 0; this.lastT = nowT;
     for (const m of this.mixers) m.update(dt);
     this.renderer.render(this.scene, this.cam);
     const r = this.renderer.info;
