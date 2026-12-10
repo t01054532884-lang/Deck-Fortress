@@ -1396,7 +1396,7 @@ export class GameApp {
     this.side.replaceChildren(
       h('h3', { cls: 'nextH', textContent: prep ? '다음 적' : '적' }), next,
       h('h3', { cls: 'selH', textContent: '선택' }), ctx,
-      h('div', { cls: 'hint kbdonly', textContent: 'R 회전 · Esc 취소 · Ctrl+Z 되돌리기 · Space 시작/일시정지 · Enter 확정' }),
+      h('div', { cls: 'hint kbdonly keys' }, ...['R 회전', 'Esc 취소', 'Ctrl+Z 되돌리기', 'Space 시작/일시정지', 'Enter 확정'].map((t) => h('span', { textContent: t }))), // 항목 단위로만 줄바꿈(단어 중간 X)
     );
 
     const hand = h('div', { cls: 'hand' + (prep ? '' : ' fight') });
