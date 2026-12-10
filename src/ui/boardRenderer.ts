@@ -521,6 +521,7 @@ export class BoardRenderer {
       c.globalAlpha = 1;
     }
     // VIS-08 입자(적·효과 위). 그다음 경고·체력 막대가 맨 위(기준 3장 3번)
+    this.attack.drawShellShadows(c, this.geom, now); // 착탄 예고: 적 위·경고 아래
     this.attack.drawParticles(c, this.geom, now);
     for (const [bx, top, w, hp] of bars) {
       c.fillStyle = '#000a'; c.fillRect(bx - w / 2, top - 7, w, 4);

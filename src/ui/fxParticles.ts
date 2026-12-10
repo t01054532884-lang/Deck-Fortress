@@ -27,6 +27,8 @@ export interface ParticleSpawn {
   vx: number; vy: number;
   /** 가속(칸/초², 양수 = 아래로) */
   ay?: number;
+  /** x 가속(감속 이동용, 칸/초²) */
+  ax?: number;
   /** 수명(ms, 이미 배속으로 나눈 화면 시간) */
   life: number;
   /** 시작 크기(칸 단위) */
@@ -37,8 +39,8 @@ export interface ParticleSpawn {
   owner?: number;
 }
 
-// x y vx vy ay born life size grow kind owner alive
-const F = 12;
+// x y vx vy ay born life size grow kind owner alive ax
+const F = 13;
 
 export class ParticlePool {
   readonly cap: number;
@@ -74,7 +76,7 @@ export class ParticlePool {
     }
     if (slot < 0) { slot = this.head; this.head = (this.head + 1) % this.cap; }
     const o = slot * F;
-    d[o] = p.x; d[o + 1] = p.y; d[o + 2] = p.vx; d[o + 3] = p.vy; d[o + 4] = p.ay ?? 0;
+    d[o] = p.x; d[o + 1] = p.y; d[o + 2] = p.vx; d[o + 3] = p.vy; d[o + 4] = p.ay ?? 0; d[o + 12] = p.ax ?? 0;
     d[o + 5] = now; d[o + 6] = p.life; d[o + 7] = p.size; d[o + 8] = p.grow ?? 1; d[o + 9] = p.kind; d[o + 10] = owner; d[o + 11] = 1;
   }
 
@@ -100,7 +102,7 @@ export class ParticlePool {
       const age = now - d[o + 5]!, life = d[o + 6]!;
       if (age >= life || age < 0) { if (age >= life) d[o + 11] = 0; continue; }
       const t = age / 1000, k = age / life;
-      cb(d[o + 9] as PK, d[o]! + d[o + 2]! * t, d[o + 1]! + d[o + 3]! * t + 0.5 * d[o + 4]! * t * t, d[o + 7]! * (1 + (d[o + 8]! - 1) * k), 1 - k);
+      cb(d[o + 9] as PK, d[o]! + d[o + 2]! * t + 0.5 * d[o + 12]! * t * t, d[o + 1]! + d[o + 3]! * t + 0.5 * d[o + 4]! * t * t, d[o + 7]! * (1 + (d[o + 8]! - 1) * k), 1 - k);
     }
   }
 

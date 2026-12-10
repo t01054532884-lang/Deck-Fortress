@@ -16,7 +16,7 @@ export interface Xform { dx: number; dy: number; sx: number; sy: number; glow?: 
 /** 입자 종류별 그리기 색(남은 비율 rest 1→0) */
 function tint(kind: PK, rest: number): string {
   switch (kind) {
-    case PK.Flame: return rest > 0.62 ? '#ffb23a' : rest > 0.32 ? '#ff5a1f' : '#3a2a24';
+    case PK.Flame: return rest > 0.7 ? '#ffd65a' : rest > 0.4 ? '#ff9a26' : rest > 0.15 ? '#ff4a1a' : '#3a2a24'; // 0~60% 노랑~주황, 60~85% 빨강, 뒤는 연기
     case PK.Smoke: return '#cfcac2';
     case PK.Dust: return '#d8bf92';
     case PK.Ice: return '#bff1ff';
@@ -33,6 +33,9 @@ function tint(kind: PK, rest: number): string {
 /** 더하기 섞기(빛) 종류 */
 const ADDITIVE: ReadonlySet<PK> = new Set<PK>([PK.Spark, PK.Ember, PK.Ice]);
 const SHARP: ReadonlySet<PK> = new Set<PK>([PK.Chip, PK.Splinter, PK.Crystal]); // 파편은 작은 각진 조각
+
+/** 화염 입자를 그림의 불 입구 높이로 올리는 양(칸). 판정 원뿔은 칸 중심 기준 그대로 */
+const FLAME_LIFT = 0.18;
 
 export class AttackFx {
   readonly pool = new ParticlePool(400);
@@ -111,7 +114,7 @@ export class AttackFx {
     return Math.max(0, Math.sin(k * Math.PI * 2)) * (1 - k * 0.4);
   }
 
-  clear(): void { this.pool.clear(); this.tower.clear(); this.enemy.clear(); this.core = null; this.shells.length = 0; this.bolts.length = 0; this.sync.length = 0; }
+  clear(): void { this.pool.clear(); this.tower.clear(); this.enemy.clear(); this.core = null; this.shells.length = 0; this.bolts.length = 0; this.sync.length = 0; this.lastCone.clear(); this.cones.length = 0; }
 
   // ───────── 탑별 연출(기준 2장). 코어 이벤트가 온 뒤 그리기만 ─────────
 
@@ -138,16 +141,33 @@ export class AttackFx {
     if (!this.low) this.pool.spawn({ kind: PK.Scorch, x: cx, y: cy + 0.15, vx: 0, vy: 0, life: this.ms(800), size: 0.34, grow: 1.1, owner: o }, now, 18);
   }
 
-  /** 날아가는 포탄 + 착탄 예고 땅 그림자(정보 표시, 비행 동안만) */
+  /**
+   * 착탄 예고 그림자(정보 표시, 비행 동안만): 적 위·경고 아래 층. 반지름 0.35 → 0.6칸으로 커지는 부드러운 채운 타원, 테두리 없음
+   */
+  drawShellShadows(c: CanvasRenderingContext2D, g: BoardGeom, now: number): void {
+    if (!this.shells.length) return;
+    c.save();
+    for (const sh of this.shells) {
+      const k = Math.min(1, (now - sh.t) / sh.flight);
+      if (now - sh.t > sh.flight) continue;
+      const [tx, ty] = boardPt(g, sh.to[0], sh.to[1] + 0.2);
+      const r = boardLen(g, 0.35 + 0.25 * k);
+      c.globalAlpha = 0.35 + 0.35 * k;
+      c.save(); c.translate(tx, ty); c.scale(1, 0.5); // 납작한 타원(세로 0.5)
+      c.drawImage(this.dot('#000000'), -r, -r, r * 2, r * 2);
+      c.restore();
+    }
+    c.restore();
+  }
+
+  /** 날아가는 포탄(그림자는 drawShellShadows) */
   private drawShells(c: CanvasRenderingContext2D, g: BoardGeom, now: number): void {
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const sh = this.shells[i]!;
       const k = Math.min(1, (now - sh.t) / sh.flight);
       if (now - sh.t > sh.flight + 600) { this.shells.splice(i, 1); continue; } // 이벤트가 안 오면(판 끝) 치움
       const [tx, ty] = boardPt(g, sh.to[0], sh.to[1]);
-      // 땅 그림자: 비행 동안 점점 진해짐
-      c.save(); c.globalAlpha = 0.15 + 0.4 * k; c.fillStyle = '#000';
-      c.beginPath(); c.ellipse(tx, ty + boardLen(g, 0.12), boardLen(g, 0.12 + 0.1 * k), boardLen(g, 0.05 + 0.03 * k), 0, 0, Math.PI * 2); c.fill(); c.restore();
+      void tx; void ty; // 땅 그림자는 drawShellShadows(적 위·경고 아래)
       // 포물선: 거리에 따라 높이
       const dist = Math.hypot(sh.to[0] - sh.from[0], sh.to[1] - sh.from[1]);
       const hgt = 0.9 + dist * 0.35;
@@ -206,21 +226,58 @@ export class AttackFx {
   /** C04 화염: 탑 입구 주황 발광·떨림 + 불꽃 입자 1묶음(12~18, 실제 부채꼴 100°·사거리 안에서만). 맞은 적 수와 상관없이 1묶음, 탑당 40 */
   flameFired(ent: string, from: [number, number], to: [number, number], range: number, now: number): void {
     this.kickTower(ent, now, { dur: 100, shake: 1, glow: '#ff9a2e' });
+    // 원뿔 꼭짓점 = 탑 칸 중심(코어 판정과 같음). 그림의 불 입구 높이만큼 화면에서 위로 올려 그린다(FLAME_LIFT)
     const cx = from[0] + 0.5, cy = from[1] + 0.5;
     const base = Math.atan2(to[1] + 0.5 - cy, to[0] + 0.5 - cx), half = (50 * Math.PI) / 180;
     const o = ownerId(ent);
     this.flameBursts++;
+    this.lastCone.set(ent, { cx, cy, base, range, t: now });
+    if (import.meta.env.DEV) { this.cones.push({ cx, cy, base, range, t: now }); if (this.cones.length > 16) this.cones.shift(); }
     this.burst(15, now, () => {
-      const an = base + (Math.random() * 2 - 1) * half * 0.95;
-      const life = 330 + Math.random() * 170;
-      const reach = 0.6 + Math.random() * (range - 0.7); // 끝 위치가 사거리 안(위로 뜨는 양 포함)
-      const v = reach / (life / 1000);
-      const st = 0.2 + Math.random() * 0.1;
-      return { kind: PK.Flame, x: cx + Math.cos(an) * st, y: cy + Math.sin(an) * st - 0.15, vx: Math.cos(an) * v, vy: Math.sin(an) * v, ay: -1.2, life: this.ms(life), size: 0.09 + Math.random() * 0.06, grow: 2.1, owner: o };
+      const an = base + (Math.random() * 2 - 1) * half * 0.9;
+      const T = this.ms(360 + Math.random() * 160) / 1000; // 화면 수명(초, 배속 적용 뒤)
+      const st = 0.18 + Math.random() * 0.08;
+      const reach = st + (range - 0.12 - st) * Math.sqrt(0.15 + 0.85 * Math.random()); // 끝 거리 ≤ 사거리, 먼 쪽 많이
+      const R = reach - st;
+      // 위치 = st + R·(1-(1-k)²): 처음 빠르고 끝에서 느려짐 → v0 = 2R/T, 가속 = -2R/T²
+      const v0 = (2 * R) / T, acc = (-2 * R) / (T * T);
+      return { kind: PK.Flame, x: cx + Math.cos(an) * st, y: cy + Math.sin(an) * st - FLAME_LIFT, vx: Math.cos(an) * v0, vy: Math.sin(an) * v0, ax: Math.cos(an) * acc, ay: Math.sin(an) * acc, life: T * 1000, size: 0.1 + Math.random() * 0.05, grow: 1.5, owner: o };
     }, 40);
   }
   /** 개발 확인용: 화염 입자 묶음 수(맞은 적 수와 무관해야 함) */
   flameBursts = 0;
+  /** 개발 메뉴 전용: 실제 부채꼴(100°·사거리) 외곽선 보기. 출시 빌드에서는 그리지 않는다 */
+  showCone = false;
+  private lastCone = new Map<string, { cx: number; cy: number; base: number; range: number; t: number }>();
+  /** 개발 확인용: 최근 묶음별 원뿔(입자는 자기 묶음 원뿔 안에 있어야 함 → 최근 원뿔 중 하나 안) */
+  private cones: { cx: number; cy: number; base: number; range: number; t: number }[] = [];
+  /** 개발 확인용: 지금 살아 있는 화염 입자 중 부채꼴 밖(꼭짓점 기준 각도 > 50° 또는 거리 > 사거리) 수 */
+  flameOutside(now: number): { alive: number; outside: number; maxDist: number; brightMax: number } {
+    let alive = 0, outside = 0, maxDist = 0, brightMax = 0;
+    const cones = this.cones.length ? this.cones : [...this.lastCone.values()];
+    this.pool.each(now, (kind, x, y, _size, rest) => {
+      if (kind !== PK.Flame || !cones.length) return;
+      alive++;
+      const yy = y + FLAME_LIFT;
+      let ok = false;
+      for (const c of cones) {
+        const d = Math.hypot(x - c.cx, yy - c.cy);
+        let da = Math.atan2(yy - c.cy, x - c.cx) - c.base; da = Math.atan2(Math.sin(da), Math.cos(da));
+        if (d <= c.range + 1e-6 && Math.abs(da) <= (50 * Math.PI) / 180 + 1e-6) { ok = true; maxDist = Math.max(maxDist, d); if (rest > 0.15) brightMax = Math.max(brightMax, d); break; }
+      }
+      if (!ok) outside++;
+    });
+    return { alive, outside, maxDist, brightMax };
+  }
+
+  private drawCones(c: CanvasRenderingContext2D, g: BoardGeom): void {
+    c.save(); c.strokeStyle = 'rgba(255,255,255,0.9)'; c.setLineDash([4, 3]); c.lineWidth = 1.5;
+    for (const k of this.lastCone.values()) {
+      const [px, py] = boardPt(g, k.cx, k.cy - FLAME_LIFT), r = boardLen(g, k.range), h = (50 * Math.PI) / 180;
+      c.beginPath(); c.moveTo(px, py); c.arc(px, py, r, k.base - h, k.base + h); c.closePath(); c.stroke();
+    }
+    c.restore();
+  }
 
   /** 화염 피격 불씨 1~2개(그 탑의 상한 안) */
   ember(ent: string, at: [number, number], now: number): void {
@@ -303,13 +360,14 @@ export class AttackFx {
   drawParticles(c: CanvasRenderingContext2D, g: BoardGeom, now: number): void {
     if (this.shells.length) this.drawShells(c, g, now);
     if (this.bolts.length) this.drawBolts(c, g, now);
+    if (import.meta.env.DEV && this.showCone) this.drawCones(c, g);
     let add = false;
     c.save();
     this.pool.each(now, (kind, x, y, size, rest) => {
       const [px, py] = boardPt(g, x, y);
       const r = Math.max(1, boardLen(g, size));
-      const a = Math.min(0.85, kind === PK.Flame ? 0.35 + rest * 0.6 : rest * 0.85);
-      const wantAdd = ADDITIVE.has(kind) || (kind === PK.Flame && rest > 0.32);
+      const a = Math.min(0.85, kind === PK.Flame ? (rest > 0.15 ? 0.85 : rest * 4) : rest * 0.85);
+      const wantAdd = ADDITIVE.has(kind) || (kind === PK.Flame && rest > 0.15);
       if (wantAdd !== add) { c.globalCompositeOperation = wantAdd ? 'lighter' : 'source-over'; add = wantAdd; }
       c.globalAlpha = a;
       const col = tint(kind, rest);
