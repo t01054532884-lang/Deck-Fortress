@@ -827,3 +827,9 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
 .hand::-webkit-scrollbar-thumb { background: #6a5a45; border-radius: 3px; }
 .card .tags { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
 .card .cn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* A4 좁은 카드: 가로 모바일 손패에서는 역할 줄을 아이콘만(글자 숨김) — 스크롤바가 생겨도 2줄로 접혀 그림을 덮지 않게 */
+@media (max-height: 560px) and (orientation: landscape) {
+  .card .tags { gap: 4px; }
+  .card .tags .tag > span { display: none; }
+  .card .tags .ico { width: 15px; height: 15px; }
+}

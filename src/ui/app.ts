@@ -1193,7 +1193,7 @@ export class GameApp {
 
   private renderHud(): void {
     const v = this.view!;
-    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen, this.renderer.artMode, this.waveCount]);
+    const key = JSON.stringify([v.phase, v.wave, Math.ceil(v.coreHp), v.supply, v.pileCounts, v.hand, v.canUndo, v.nextWave, v.tutorial, this.sel, this.cand, this.rot, this.handTarget, this.ghost?.valid, this.ghost?.reason, this.speed, this.userPaused, this.savedAt, this.notice, v.enemies.length, this.mulSel, this.mulOpen, this.renderer.artMode, this.waveCount, v.upcomingWave?.wave]);
     if (key === this.hudKey) return;
     const first = this.hudKey === '';
     this.hudKey = key;
@@ -1246,7 +1246,9 @@ export class GameApp {
       const byType = new Map<string, number>();
       for (const e of v.enemies) byType.set(e.enemyId, (byType.get(e.enemyId) ?? 0) + 1);
       for (const [id, n] of byType) next.append(h('div', { cls: 'etype', textContent: `${enemyName(id)} ×${n} · ${enemyRole(id)}` }));
-      if (v.nextWave.length && v.wave < v.totalWaves) next.append(h('div', { cls: 'nextsum', textContent: `다음 웨이브: ${v.nextWave.map((n) => `${enemyName(n.enemyId)} ×${n.count}`).join(' · ')}` }));
+      // V2-b: 전투 중 다음 웨이브 1줄(view().upcomingWave, 1팀 2aa8c56). 마지막 웨이브에는 없음 → 줄 숨김
+      const up = v.upcomingWave;
+      if (up?.groups.length) next.append(h('div', { cls: 'nextsum', textContent: `다음: W${up.wave} ${up.groups.map((n) => `${enemyName(n.enemyId)} ×${n.count}`).join(' · ')}` }));
     }
 
     const selBox = h('div', { cls: this.mulSel || (!this.sel && this.mulOffered()) ? 'sel mul' : 'sel' });
