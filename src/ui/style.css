@@ -395,7 +395,7 @@ button.on { outline: 2px solid var(--gold); }
 .srcard-front b { font-size: .9em; }
 .srcard-type { font-size: .7em; color: var(--muted); }
 .srcard-eff { font-size: .68em; line-height: 1.25; color: #cfd6e2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.srslots { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(78,163,255,.5); background: rgba(78,163,255,.08); font-size: .85em; }
+.srslots { display: flex; flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(78,163,255,.5); background: rgba(78,163,255,.08); font-size: .85em; }
 .srslots b { color: var(--accent); font-size: 1.05em; }
 .srunlock { font-size: .85em; color: #8fe3a0; }
 .srbtns { margin-top: auto; display: flex; gap: 6px; flex-wrap: wrap; position: sticky; bottom: 0; z-index: 2; background: var(--panel); padding-top: 6px; } /* 보상·안내가 길어도 지도·다시 하기가 늘 보이게 */
