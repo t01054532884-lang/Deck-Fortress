@@ -1,7 +1,7 @@
 // 전장 캔버스 렌더. 상태는 GameView만 읽는다.
 // 그림 모드(기본, 묶음 A 스프라이트)와 도형 모드(도형·색·문자, G1 비교용)를 artMode로 바꾼다.
 // 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
-import { boardPt, boxHitsCell, cellCenter, cellRect, fitBoard, inBoard as onBoard, screenToCell, type BoardGeom } from './boardGeom';
+import { boardLen, boardPt, boxHitsCell, cellCenter, cellRect, fitBoard, inBoard as onBoard, screenToCell, type BoardGeom } from './boardGeom';
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ArtSet, CARD_ART, ENEMY_ART } from './art';
 import enemiesData from '../../docs/gdd/data/enemies.json';
@@ -94,6 +94,8 @@ export class BoardRenderer {
 
   /** VIS-09: 판↔화면 변환(순수 함수 boardGeom). 입력·그리기·확대경·고스트·사거리가 같은 값을 쓴다 */
   geom: BoardGeom = { cell: 1, cols: 12, rows: 8 };
+  /** 칸 단위 길이 → px(boardGeom.boardLen). 반지름·두께·여백도 같은 변환을 거친다 */
+  private len(v: number): number { return boardLen(this.geom, v); }
 
   resize(w: number, h: number, cols: number, rows: number): void {
     this.dpr = window.devicePixelRatio || 1;
@@ -134,7 +136,7 @@ export class BoardRenderer {
     const bgKey = `${W}x${H}@${s}/${this.dpr}/${tiles.length}/${gridOn ? 1 : 0}`;
     if (this.bgKey !== bgKey || !this.bg) {
       const bg = this.bg ?? document.createElement('canvas');
-      bg.width = Math.round(W * s * this.dpr); bg.height = Math.round(H * s * this.dpr);
+      bg.width = Math.round(this.len(W) * this.dpr); bg.height = Math.round(this.len(H) * this.dpr);
       const b = bg.getContext('2d')!;
       b.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       for (let y = 0; y < H; y++)
@@ -162,13 +164,13 @@ export class BoardRenderer {
 
     // 장애물(바위): 지을 수 없고 적도 못 지나가는 칸
     for (const [ox, oy] of v.board.obstacles ?? []) {
-      const [x, y] = boardPt(this.geom, ox, oy), m = Math.max(2, s * 0.08), rr = s * 0.22;
+      const [x, y] = boardPt(this.geom, ox, oy), m = Math.max(2, this.len(0.08)), rr = this.len(0.22);
       // VIS-06 C1: 바위 아래쪽 옆면 띠(4~6px) — 칸 안에서만
-      { const band = Math.max(4, Math.min(6, s * 0.12)); c.fillStyle = 'rgba(40,36,32,0.9)'; c.beginPath(); c.roundRect(x + m, y + s - m - band + 2, s - 2 * m, band, rr * 0.5); c.fill(); }
+      { const band = Math.max(4, Math.min(6, this.len(0.12))); c.fillStyle = 'rgba(40,36,32,0.9)'; c.beginPath(); c.roundRect(x + m, y + s - m - band + 2, s - 2 * m, band, rr * 0.5); c.fill(); }
       c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.roundRect(x + m + 2, y + m + 3, s - 2 * m, s - 2 * m, rr); c.fill();
       c.fillStyle = '#5b616b'; c.beginPath(); c.roundRect(x + m, y + m, s - 2 * m, s - 2 * m, rr); c.fill();
-      c.fillStyle = '#737a85'; c.beginPath(); c.roundRect(x + m + s * 0.1, y + m + s * 0.08, s * 0.5, s * 0.3, rr * 0.7); c.fill();
-      c.strokeStyle = '#2f343b'; c.lineWidth = Math.max(1, s * 0.04); c.beginPath(); c.roundRect(x + m, y + m, s - 2 * m, s - 2 * m, rr); c.stroke();
+      c.fillStyle = '#737a85'; c.beginPath(); c.roundRect(x + m + this.len(0.1), y + m + this.len(0.08), this.len(0.5), this.len(0.3), rr * 0.7); c.fill();
+      c.strokeStyle = '#2f343b'; c.lineWidth = Math.max(1, this.len(0.04)); c.beginPath(); c.roundRect(x + m, y + m, s - 2 * m, s - 2 * m, rr); c.stroke();
     }
 
     // 입구 / 기지
@@ -256,10 +258,10 @@ export class BoardRenderer {
       c.save();
       for (const it of items) {
         const [cx, by] = boardPt(this.geom, it.cell[0] + 0.5, it.cell[1] + 0.9);
-        c.fillStyle = 'rgba(0,0,0,0.28)'; c.beginPath(); c.ellipse(cx, by, s * 0.38, s * 0.12, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = 'rgba(0,0,0,0.28)'; c.beginPath(); c.ellipse(cx, by, this.len(0.38), this.len(0.12), 0, 0, Math.PI * 2); c.fill();
         if (it.name?.startsWith('wall_block')) {
-          const band = Math.max(4, Math.min(6, s * 0.12));
-          c.fillStyle = 'rgba(70,52,36,0.85)'; { const [bx0, by0] = boardPt(this.geom, it.cell[0] + 0.1, it.cell[1] + 1); c.fillRect(bx0, by0 - band, s * 0.8, band); };
+          const band = Math.max(4, Math.min(6, this.len(0.12)));
+          c.fillStyle = 'rgba(70,52,36,0.85)'; { const [bx0, by0] = boardPt(this.geom, it.cell[0] + 0.1, it.cell[1] + 1); c.fillRect(bx0, by0 - band, this.len(0.8), band); };
         }
       }
       c.restore();
@@ -272,13 +274,13 @@ export class BoardRenderer {
       if (multi) spawns.forEach((sp, i) => this.spawnNo(sp, i));
       // 기지 체력(그림 위 글자)
       const t = `${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`;
-      c.font = `bold ${Math.max(10, s * 0.26)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
-      const tw = c.measureText(t).width + 8, [tx, ty0] = boardPt(this.geom, core[0] + 0.5, core[1] + 1), ty = ty0 - Math.max(7, s * 0.16);
-      c.fillStyle = 'rgba(10,14,22,0.75)'; c.fillRect(tx - tw / 2, ty - Math.max(7, s * 0.15), tw, Math.max(14, s * 0.3));
+      c.font = `bold ${Math.max(10, this.len(0.26))}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const tw = c.measureText(t).width + 8, [tx, ty0] = boardPt(this.geom, core[0] + 0.5, core[1] + 1), ty = ty0 - Math.max(7, this.len(0.16));
+      c.fillStyle = 'rgba(10,14,22,0.75)'; c.fillRect(tx - tw / 2, ty - Math.max(7, this.len(0.15)), tw, Math.max(14, this.len(0.3)));
       c.fillStyle = v.coreHp < v.coreMaxHp * 0.3 ? '#ff8080' : '#ffe6a8'; c.fillText(t, tx, ty); c.textBaseline = 'alphabetic';
     } else {
       c.fillStyle = '#cfe3ff';
-      c.font = `${Math.max(10, s * 0.24)}px system-ui`;
+      c.font = `${Math.max(10, this.len(0.24))}px system-ui`;
       c.textAlign = 'center';
       c.fillText(`${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`, ...boardPt(this.geom, core[0] + 0.5, core[1] + 0.9));
       for (const st of structs) {
@@ -362,7 +364,7 @@ export class BoardRenderer {
         c.lineWidth = 2;
         c.beginPath();
         const [rcx, rcy] = cellCenter({ cell: s, cols: W, rows: H }, g0);
-        c.arc(rcx, rcy, ghost.range * s, 0, Math.PI * 2);
+        c.arc(rcx, rcy, this.len(ghost.range), 0, Math.PI * 2);
         c.fill();
         c.stroke();
         c.setLineDash([]);
@@ -370,8 +372,8 @@ export class BoardRenderer {
       // 체크·금지 아이콘(색상만으로 구분하지 않음)
       // 그림이 있으면 그림을 가리지 않게 칸 오른쪽 위에 작게(원 배경)
       const [mx, my] = ghostArt ? boardPt(this.geom, g0[0] + 0.8, g0[1] + 0.2) : boardPt(this.geom, g0[0] + 0.5, g0[1] + 0.5);
-      if (ghostArt) { c.fillStyle = ghost.valid ? '#1f8f4a' : '#b23b3b'; c.beginPath(); c.arc(mx, my, s * 0.2, 0, Math.PI * 2); c.fill(); }
-      c.font = `bold ${s * (ghostArt ? 0.3 : 0.5)}px system-ui`;
+      if (ghostArt) { c.fillStyle = ghost.valid ? '#1f8f4a' : '#b23b3b'; c.beginPath(); c.arc(mx, my, this.len(0.2), 0, Math.PI * 2); c.fill(); }
+      c.font = `bold ${this.len((ghostArt ? 0.3 : 0.5))}px system-ui`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = '#fff';
@@ -388,7 +390,7 @@ export class BoardRenderer {
       if (!ar) continue;
       const [ax, ay] = boardPt(this.geom, e.x + 0.5, e.y + 0.5);
       c.save(); c.fillStyle = 'rgba(150,110,255,0.12)'; c.strokeStyle = 'rgba(170,130,255,0.55)'; c.lineWidth = 2; c.setLineDash([6, 5]);
-      c.beginPath(); c.arc(ax, ay, ar * s, 0, Math.PI * 2); c.fill(); c.stroke(); c.restore();
+      c.beginPath(); c.arc(ax, ay, this.len(ar), 0, Math.PI * 2); c.fill(); c.stroke(); c.restore();
     }
     const crowd = v.enemies.length > 12; // 몰리면 적을 조금 투명하게(경로·타워 가독성)
     const enemies = art ? [...v.enemies].sort((a, b) => a.y - b.y) : v.enemies;
@@ -397,24 +399,24 @@ export class BoardRenderer {
       if (e.poisoned) { // 독: 발밑 초록 고리 + 올라가는 점(두 모드 공통, 감속 고리와 겹쳐도 구분)
         const [px0, py0] = boardPt(this.geom, e.x + 0.5, e.y + 0.5);
         c.save(); c.strokeStyle = POISON; c.lineWidth = 2; c.setLineDash([3, 2]);
-        c.beginPath(); c.ellipse(px0, py0 + s * 0.26, s * 0.24, s * 0.08, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+        c.beginPath(); c.ellipse(px0, py0 + this.len(0.26), this.len(0.24), this.len(0.08), 0, 0, Math.PI * 2); c.stroke(); c.restore();
         const ph = ((now / 600 + e.spawnId * 0.37) % 1);
         c.fillStyle = POISON; c.globalAlpha = 1 - ph;
-        c.beginPath(); c.arc(px0 + s * 0.14, py0 - s * 0.1 - ph * s * 0.3, s * 0.05, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(px0 + this.len(0.14), py0 - this.len(0.1) - this.len(ph) * 0.3, this.len(0.05), 0, Math.PI * 2); c.fill();
         c.globalAlpha = 1;
       }
       const st = ENEMY_STYLE[e.enemyId] ?? { color: '#fff', r: 0.25, glyph: '' };
       const [px, py] = boardPt(this.geom, e.x + 0.5, e.y + 0.5);
-      let r = st.r * s, top = py - r;
+      let r = this.len(st.r), top = py - r;
       const name = art ? ENEMY_ART[e.enemyId] : undefined;
       if (art && name && art.get(name)) {
         const f = this.facing.get(e.spawnId);
         const dir: 1 | -1 = !f ? 1 : e.x < f.x - 1e-4 ? -1 : e.x > f.x + 1e-4 ? 1 : f.dir;
         this.facing.set(e.spawnId, { x: e.x, dir });
-        const bob = Math.abs(Math.sin(now / 140 + e.spawnId)) * s * 0.04; // 걷기 대신 통통 튀기
-        if (e.slowed) { c.fillStyle = 'rgba(111,227,255,0.45)'; c.beginPath(); c.ellipse(px, py + s * 0.24, s * 0.3, s * 0.1, 0, 0, Math.PI * 2); c.fill(); }
-        const d = art.draw(c, name, px, py + s * 0.26 - bob, s, dir < 0, crowd ? 0.82 : 1);
-        if (d) { top = d.top; r = s * 0.3; }
+        const bob = Math.abs(Math.sin(now / 140 + e.spawnId)) * this.len(0.04); // 걷기 대신 통통 튀기
+        if (e.slowed) { c.fillStyle = 'rgba(111,227,255,0.45)'; c.beginPath(); c.ellipse(px, py + this.len(0.24), this.len(0.3), this.len(0.1), 0, 0, Math.PI * 2); c.fill(); }
+        const d = art.draw(c, name, px, py + this.len(0.26) - bob, s, dir < 0, crowd ? 0.82 : 1);
+        if (d) { top = d.top; r = this.len(0.3); }
       } else {
         c.fillStyle = st.color;
         c.beginPath(); c.arc(px, py, r, 0, Math.PI * 2); c.fill();
@@ -422,12 +424,12 @@ export class BoardRenderer {
         if (st.glyph) { c.fillStyle = '#111'; c.font = `bold ${r}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(st.glyph, px, py); c.textBaseline = 'alphabetic'; }
       }
       if (e.frontShield !== undefined && e.heading) this.frontShield(px, py, r, e.heading, now - (this.shieldHit.get(e.spawnId) ?? -1e9));
-      if (e.auraArmor) this.armorIcon(px + r * 0.75, top - s * 0.02, Math.max(6, s * 0.13));
+      if (e.auraArmor) this.armorIcon(px + r * 0.75, top - this.len(0.02), Math.max(6, this.len(0.13)));
       // E07 균열 도약 준비(view.leap, 준비 중일 때만): 머리 위 "!" 깜빡 + 착지 칸 빨간 테두리(적 다 그린 뒤)
       const lp = (e as { leap?: { to: Cell; secondsLeft: number } }).leap;
       if (lp) leaps.push({ px, top, to: lp.to });
-      if (e.boss) { c.save(); c.strokeStyle = '#ffd25a'; c.lineWidth = 2; c.setLineDash([4, 3]); c.beginPath(); c.arc(px, py, r + s * 0.1, 0, Math.PI * 2); c.stroke(); c.restore(); continue; } // 보스 체력은 위 막대로
-      const w = s * 0.6, hp = Math.max(0, e.hp / e.maxHp);
+      if (e.boss) { c.save(); c.strokeStyle = '#ffd25a'; c.lineWidth = 2; c.setLineDash([4, 3]); c.beginPath(); c.arc(px, py, r + this.len(0.1), 0, Math.PI * 2); c.stroke(); c.restore(); continue; } // 보스 체력은 위 막대로
+      const w = this.len(0.6), hp = Math.max(0, e.hp / e.maxHp);
       if (hp >= 0.999) continue; // 다친 적만 체력바(밀집 시 가독성)
       c.fillStyle = '#000a'; c.fillRect(px - w / 2, top - 7, w, 4);
       c.fillStyle = hp > 0.5 ? '#3ecf6e' : hp > 0.25 ? '#f2c14e' : '#ff5a5a';
@@ -451,13 +453,13 @@ export class BoardRenderer {
         c.beginPath(); c.moveTo(ax, ay); c.lineTo(...boardPt(this.geom, f.b[0] + 0.5, f.b[1] + 0.5)); c.stroke();
       } else if (f.kind === 'boom') {
         c.strokeStyle = f.color; c.lineWidth = 4;
-        c.beginPath(); c.arc(ax, ay, (f.r ?? 1) * s * (0.5 + 0.5 * k), 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.arc(ax, ay, this.len((f.r ?? 1)) * (0.5 + 0.5 * k), 0, Math.PI * 2); c.stroke();
       } else if (f.kind === 'die') {
         c.fillStyle = f.color;
-        for (let i = 0; i < 6; i++) { const an = (i / 6) * Math.PI * 2; c.fillRect(ax + Math.cos(an) * s * 0.4 * k - 2, ay + Math.sin(an) * s * 0.4 * k - 2, 4, 4); }
+        for (let i = 0; i < 6; i++) { const an = (i / 6) * Math.PI * 2; c.fillRect(ax + this.len(Math.cos(an)) * 0.4 * k - 2, ay + this.len(Math.sin(an)) * 0.4 * k - 2, 4, 4); }
       } else if (f.kind === 'place') {
         c.strokeStyle = f.color; c.lineWidth = 4;
-        const g = s * 0.5 * k;
+        const g = this.len(0.5) * k;
         { const [fx, fy] = boardPt(this.geom, f.a[0], f.a[1]); c.strokeRect(fx - g, fy - g, s + 2 * g, s + 2 * g); };
       } else if (f.kind === 'leak') {
         c.fillStyle = f.color; c.fillRect(ax - s / 2, ay - s / 2, s, s);
@@ -465,46 +467,46 @@ export class BoardRenderer {
         c.fillStyle = f.color; c.fillRect(...cellRect(this.geom, f.a, 2));
       } else if (f.kind === 'poison') { // 독 묻음: 초록 방울 퍼짐
         c.strokeStyle = f.color; c.lineWidth = 2;
-        c.beginPath(); c.arc(ax, ay, s * (0.15 + 0.25 * k), 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.arc(ax, ay, this.len((0.15 + 0.25 * k)), 0, Math.PI * 2); c.stroke();
       } else if (f.kind === 'shield' && f.text) { // 앞 방패에 막힌 피해: 회색 숫자가 위로
-        c.font = `bold ${Math.max(10, s * 0.26)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; c.strokeText(f.text, ax, ay - s * (0.35 + 0.35 * k));
-        c.fillStyle = f.color; c.fillText(f.text, ax, ay - s * (0.35 + 0.35 * k)); c.textBaseline = 'alphabetic';
+        c.font = `bold ${Math.max(10, this.len(0.26))}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.7)'; c.strokeText(f.text, ax, ay - this.len((0.35 + 0.35 * k)));
+        c.fillStyle = f.color; c.fillText(f.text, ax, ay - this.len((0.35 + 0.35 * k))); c.textBaseline = 'alphabetic';
       } else if (f.kind === 'stun') { // 망치가 내려침: 회색 충격파
         c.strokeStyle = f.color; c.lineWidth = 5;
-        c.beginPath(); c.arc(ax, ay, s * (0.3 + 0.7 * k), 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.arc(ax, ay, this.len((0.3 + 0.7 * k)), 0, Math.PI * 2); c.stroke();
       } else if (f.kind === 'chain' && f.b) { // 번개 연쇄: 지그재그 선
         const [bx, by] = boardPt(this.geom, f.b[0] + 0.5, f.b[1] + 0.5);
         const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
         c.strokeStyle = f.color; c.lineWidth = 2.5; c.beginPath(); c.moveTo(ax, ay);
-        for (let i = 1; i < 6; i++) { const q = i / 6, w = (i % 2 ? 1 : -1) * s * 0.12; c.lineTo(ax + dx * q + nx * w, ay + dy * q + ny * w); }
+        for (let i = 1; i < 6; i++) { const q = i / 6, w = this.len((i % 2 ? 1 : -1)) * 0.12; c.lineTo(ax + dx * q + nx * w, ay + dy * q + ny * w); }
         c.lineTo(bx, by); c.stroke();
       } else if (f.kind === 'split') { // 분열: 금이 벌어지며 조각 둘이 양옆으로
         c.strokeStyle = f.color; c.lineWidth = 2;
-        c.beginPath(); c.moveTo(ax - s * 0.12, ay - s * 0.2); c.lineTo(ax + s * 0.04, ay); c.lineTo(ax - s * 0.06, ay + s * 0.2); c.stroke();
+        c.beginPath(); c.moveTo(ax - this.len(0.12), ay - this.len(0.2)); c.lineTo(ax + this.len(0.04), ay); c.lineTo(ax - this.len(0.06), ay + this.len(0.2)); c.stroke();
         c.fillStyle = f.color;
-        for (const d of [-1, 1]) { c.beginPath(); c.arc(ax + d * s * (0.1 + 0.35 * k), ay - s * 0.15 * Math.sin(k * Math.PI), s * 0.1, 0, Math.PI * 2); c.fill(); }
+        for (const d of [-1, 1]) { c.beginPath(); c.arc(ax + this.len(d) * (0.1 + 0.35 * k), ay - this.len(0.15) * Math.sin(k * Math.PI), this.len(0.1), 0, Math.PI * 2); c.fill(); }
       } else if (f.kind === 'flash') { // 균열 도약: 출발·착지 칸이 번쩍(밝은 칸 + 퍼지는 테두리)
         c.fillStyle = f.color; c.globalAlpha = a * 0.75; c.fillRect(...cellRect(this.geom, f.a));
         c.globalAlpha = a; c.strokeStyle = '#ffffff'; c.lineWidth = 3;
-        const g = s * 0.35 * k; { const [fx, fy] = boardPt(this.geom, f.a[0], f.a[1]); c.strokeRect(fx - g, fy - g, s + 2 * g, s + 2 * g); };
+        const g = this.len(0.35) * k; { const [fx, fy] = boardPt(this.geom, f.a[0], f.a[1]); c.strokeRect(fx - g, fy - g, s + 2 * g, s + 2 * g); };
       } else if (f.kind === 'summon') { // 그림자 부르기: 보라 고리가 커짐
         c.strokeStyle = f.color; c.lineWidth = 4;
-        c.beginPath(); c.arc(ax, ay, s * (0.4 + 1.4 * k), 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.arc(ax, ay, this.len((0.4 + 1.4 * k)), 0, Math.PI * 2); c.stroke();
       }
       c.globalAlpha = 1;
     }
     const boss = v.enemies.find((e) => e.boss);
     // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
-    if (boss) this.bossBar(boss, W * s, v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
+    if (boss) this.bossBar(boss, this.len(W), v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
     let mag: [number, number, number] | null = null;
     if (focus && s < this.magnifyBelow) mag = this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns], [...paths.flat(), ...pills.flatMap(([x, y]) => { const cx = Math.floor(x / s), cy = Math.floor(y / s); return [[cx - 1, cy], [cx, cy], [cx + 1, cy]] as Cell[]; })], (gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat());
     // 건물·적·확대경 위에(확대경이 글자를 복사하지 않게). 그래도 확대경과 겹치는 알약은 길 반대쪽(위↔아래)으로 비켜 놓는다
     for (const pl of pills) {
       if (mag) {
-        const [mx, my, mb] = mag, ph = s * 0.55;
-        const over = (y: number) => pl[0] + s * 1.6 > mx && pl[0] - s * 1.6 < mx + mb && y + ph / 2 > my && y - ph / 2 < my + mb;
-        if (over(pl[1])) { const up = pl[1] - s * 0.9, dn = pl[1] + s * 0.9; pl[1] = !over(up) && up > ph ? up : !over(dn) ? dn : pl[1]; }
+        const [mx, my, mb] = mag, ph = this.len(0.55);
+        const over = (y: number) => pl[0] + this.len(1.6) > mx && pl[0] - this.len(1.6) < mx + mb && y + ph / 2 > my && y - ph / 2 < my + mb;
+        if (over(pl[1])) { const up = pl[1] - this.len(0.9), dn = pl[1] + this.len(0.9); pl[1] = !over(up) && up > ph ? up : !over(dn) ? dn : pl[1]; }
       }
       this.pill(pl[0], pl[1], pl[2], pl[3], W, H);
     }
@@ -542,13 +544,13 @@ export class BoardRenderer {
     const c = this.ctx, s = this.cell;
     const ang = Math.atan2(h[1], h[0]);
     const flash = since < 160;
-    const rr = r + s * 0.09;
+    const rr = r + this.len(0.09);
     c.save();
     c.lineCap = 'round';
-    c.lineWidth = Math.max(3, s * 0.1);
+    c.lineWidth = Math.max(3, this.len(0.1));
     c.strokeStyle = 'rgba(0,0,0,.55)';
     c.beginPath(); c.arc(px, py, rr + 1, ang - Math.PI / 2, ang + Math.PI / 2); c.stroke();
-    c.lineWidth = Math.max(2, s * 0.07);
+    c.lineWidth = Math.max(2, this.len(0.07));
     c.strokeStyle = flash ? '#ffffff' : '#9fd0ff';
     c.beginPath(); c.arc(px, py, rr, ang - Math.PI / 2, ang + Math.PI / 2); c.stroke();
     c.restore();
@@ -561,13 +563,13 @@ export class BoardRenderer {
     c.fillStyle = 'rgba(60,64,72,0.62)'; c.fillRect(...cellRect(this.geom, cell, 1));
     c.strokeStyle = '#9aa0aa'; c.lineWidth = 2; c.setLineDash([4, 3]); c.strokeRect(...cellRect(this.geom, cell, 2));
     c.setLineDash([]);
-    c.font = `bold ${Math.max(9, s * 0.24)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `bold ${Math.max(9, this.len(0.24))}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillStyle = '#e6e9ef'; c.fillText('멈춤', ...boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5));
     // 머리 위 도는 별 두 개
     for (let i = 0; i < 2; i++) {
       const an = now / 260 + i * Math.PI;
       c.fillStyle = '#ffd25a';
-      { const [sx0, sy0] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.12); c.fillText('✦', sx0 + Math.cos(an) * s * 0.28, sy0 + Math.sin(an) * s * 0.06); };
+      { const [sx0, sy0] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.12); c.fillText('✦', sx0 + this.len(Math.cos(an)) * 0.28, sy0 + this.len(Math.sin(an)) * 0.06); };
     }
     c.restore();
   }
@@ -592,7 +594,7 @@ export class BoardRenderer {
     c.strokeStyle = `rgba(255,60,60,${a})`; c.lineWidth = 4;
     c.strokeRect(...cellRect(this.geom, to, 2));
     c.fillStyle = `rgba(255,60,60,${0.2 * a})`; c.fillRect(...cellRect(this.geom, to, 2));
-    const br = Math.max(9, s * 0.22), by = Math.max(br, top - br - 2);
+    const br = Math.max(9, this.len(0.22)), by = Math.max(br, top - br - 2);
     c.globalAlpha = a; c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(px, by, br, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
     c.fillStyle = '#fff'; c.font = `bold ${br * 1.4}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -606,7 +608,7 @@ export class BoardRenderer {
     c.save();
     c.strokeStyle = `rgba(255,70,70,${a})`; c.lineWidth = 4;
     c.strokeRect(...cellRect(this.geom, cell, 2));
-    const [bx, by] = boardPt(this.geom, cell[0] + 0.5, cell[1] - 0.05), br = Math.max(8, s * 0.2);
+    const [bx, by] = boardPt(this.geom, cell[0] + 0.5, cell[1] - 0.05), br = Math.max(8, this.len(0.2));
     c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(bx, Math.max(br, by), br, 0, Math.PI * 2); c.fill();
     c.fillStyle = '#fff'; c.font = `bold ${br * 1.4}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText('!', bx, Math.max(br, by) + 1);
@@ -616,7 +618,7 @@ export class BoardRenderer {
   /** 보스 체력 막대(전장 위쪽 가운데). 50% 지점에 눈금(그림자 부르기) */
   private bossBar(e: GameView['enemies'][number], width: number, alpha = 1): void {
     const c = this.ctx, s = this.cell;
-    const w = Math.min(width * 0.62, s * 9), h = Math.max(10, s * 0.22), x = (width - w) / 2, y = Math.max(16, s * 0.42);
+    const w = Math.min(width * 0.62, this.len(9)), h = Math.max(10, this.len(0.22)), x = (width - w) / 2, y = Math.max(16, this.len(0.42));
     const hp = Math.max(0, e.hp / e.maxHp);
     c.save();
     c.globalAlpha = alpha;
@@ -624,7 +626,7 @@ export class BoardRenderer {
     c.fillStyle = '#3a1d1d'; c.fillRect(x, y, w, h);
     c.fillStyle = hp > 0.5 ? '#e0603a' : '#ff3b3b'; c.fillRect(x, y, w * hp, h);
     c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + w * 0.5 + 0.5, y); c.lineTo(x + w * 0.5 + 0.5, y + h); c.stroke();
-    c.font = `bold ${Math.max(10, s * 0.24)}px system-ui`; c.textBaseline = 'bottom'; c.textAlign = 'left';
+    c.font = `bold ${Math.max(10, this.len(0.24))}px system-ui`; c.textBaseline = 'bottom'; c.textAlign = 'left';
     c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.8)';
     const label = `${enemyName(e.enemyId)}  ${Math.ceil(e.hp)}/${e.maxHp}`;
     c.strokeText(label, x, y - 4); c.fillStyle = '#ffd9c8'; c.fillText(label, x, y - 4);
@@ -641,7 +643,7 @@ export class BoardRenderer {
     const c = this.ctx, s = this.cell, d = this.dpr;
     const span = 2;
     // VIS-02 P1: 2.5칸 이하(기존 3.2칸), 판 높이 40% 이하. 아래에서 다 겹치면 2칸으로 줄인다
-    let box = Math.min(span * s * 1.25, H * s * 0.4);
+    let box = Math.min(this.len(span) * 1.25, this.len(H) * 0.4);
     const sx = Math.min(Math.max(f[0] + 0.5 - span / 2, 0), W - span);
     const sy = Math.min(Math.max(f[1] + 0.3 - span / 2, 0), H - span); // 건물 그림이 위로 솟아서 위쪽을 조금 더
     const m = 6;
@@ -650,7 +652,7 @@ export class BoardRenderer {
     const hit = (bx: number, by: number, cell: Cell) => boxHitsCell(gm, bx, by, box, cell);
     // 손가락은 보통 아래에서 오므로 위 모서리 우선: 반대쪽 위 → 반대쪽 아래 → 같은 쪽 위 → 같은 쪽 아래
     const corners = (): [number, number][] => {
-      const xs = { l: m, r: W * s - box - m }, ys = { t: m, b: H * s - box - m };
+      const xs = { l: m, r: this.len(W) - box - m }, ys = { t: m, b: this.len(H) - box - m };
       return [[xs[oppX], ys.t], [xs[oppX], ys.b], [xs[sameX], ys.t], [xs[sameX], ys.b]];
     };
     // 총괄 판정(ad81aff) 순서: ① 고른 칸·지금 경로·기지·입구·바뀔 길을 하나도 안 덮는 모서리
@@ -665,17 +667,17 @@ export class BoardRenderer {
     let at = pick();
     // 모서리가 모두 걸리면(가장자리를 도는 길) 판 안 빈 자리를 반 칸 간격으로 찾는다 — 고른 칸 반대쪽 위에 가까운 곳 우선
     if (!at || n(at[0], at[1], pathCells) > 0) {
-      const tx = oppX === 'r' ? W * s : 0;
+      const tx = oppX === 'r' ? this.len(W) : 0;
       let best: [number, number] | null = null, bd = Infinity;
-      for (let y = m; y <= H * s - box - m; y += s / 2)
-        for (let x = m; x <= W * s - box - m; x += s / 2) {
+      for (let y = m; y <= this.len(H) - box - m; y += s / 2)
+        for (let x = m; x <= this.len(W) - box - m; x += s / 2) {
           if (hit(x, y, f) || n(x, y, avoid) || n(x, y, pathCells)) continue;
           const dd = Math.hypot(x + box / 2 - tx, y);
           if (dd < bd) { bd = dd; best = [x, y]; }
         }
       if (best) at = best;
     }
-    if (!at || n(at[0], at[1], pathCells) > 0) { const big = box; box = Math.min(box, span * s); const small = pick(); if (small) at = small; else if (at) box = big; }
+    if (!at || n(at[0], at[1], pathCells) > 0) { const big = box; box = Math.min(box, this.len(span)); const small = pick(); if (small) at = small; else if (at) box = big; }
     // 판 가장자리에 길이 도는 맵(2-3 등): 2칸 크기로, 고른 칸·기지·입구는 절대 피하고 경로를 가장 적게 덮는 모서리
     const cost = ([x, y]: [number, number]) => (hit(x, y, f) ? 1e6 : 0) + n(x, y, hard) * 1e4 + n(x, y, curCells) + n(x, y, pathCells);
     const [bx, by] = at ?? corners().reduce((best, cnd) => (cost(cnd) < cost(best) ? cnd : best));
@@ -683,7 +685,7 @@ export class BoardRenderer {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = true;
     c.fillStyle = '#000'; c.globalAlpha = 0.5; c.fillRect((bx + 3) * d, (by + 3) * d, box * d, box * d); c.globalAlpha = 1;
-    c.drawImage(this.canvas, sx * s * d, sy * s * d, span * s * d, span * s * d, bx * d, by * d, box * d, box * d);
+    c.drawImage(this.canvas, this.len(sx) * d, this.len(sy) * d, this.len(span) * d, this.len(span) * d, bx * d, by * d, box * d, box * d);
     c.restore();
     c.strokeStyle = ghost ? (ghost.valid ? '#3ecf6e' : '#ff5a5a') : '#fff'; c.lineWidth = 3;
     c.strokeRect(bx, by, box, box);
@@ -707,7 +709,7 @@ export class BoardRenderer {
 
   /** 입구 번호 배지(입구 2개 맵, 그림 모드): 문 왼쪽 위에 경로 색 동그라미 + 번호 */
   private spawnNo(cell: Cell, i: number): void {
-    const c = this.ctx, s = this.cell, r = Math.max(8, s * 0.2);
+    const c = this.ctx, s = this.cell, r = Math.max(8, this.len(0.2));
     const [x0c, y0c] = boardPt(this.geom, cell[0], cell[1]), x = x0c + r + 1, y = y0c + r + 1;
     c.fillStyle = SPAWN_COLORS[i] ?? SPAWN_COLORS[0]; c.strokeStyle = '#141820'; c.lineWidth = 2;
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
@@ -718,18 +720,18 @@ export class BoardRenderer {
   /** 두 입구 길이 만나는 칸: 흰 고리 */
   private joinMark(cell: Cell): void {
     const c = this.ctx, s = this.cell;
-    c.save(); c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, s * 0.06); c.setLineDash([s * 0.12, s * 0.08]);
-    c.beginPath(); c.arc(...boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5), s * 0.32, 0, Math.PI * 2); c.stroke(); c.restore();
+    c.save(); c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, this.len(0.06)); c.setLineDash([this.len(0.12), this.len(0.08)]);
+    c.beginPath(); c.arc(...boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5), this.len(0.32), 0, Math.PI * 2); c.stroke(); c.restore();
   }
 
   /** 판 위 알약 글자(숫자 외곽선). 판 밖으로 나가지 않게 안쪽으로 민다 */
   private pill(cx: number, cy: number, text: string, color: string, W: number, H: number): void {
     const c = this.ctx, s = this.cell;
-    const px = Math.max(12, Math.round(s * 0.36));
+    const px = Math.max(12, Math.round(this.len(0.36)));
     c.save();
     c.font = `800 ${px}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
     const w = c.measureText(text).width + px * 0.9, h = px * 1.45;
-    const x = Math.min(Math.max(cx, w / 2 + 2), W * s - w / 2 - 2), y = Math.min(Math.max(cy, h / 2 + 2), H * s - h / 2 - 2);
+    const x = Math.min(Math.max(cx, w / 2 + 2), this.len(W) - w / 2 - 2), y = Math.min(Math.max(cy, h / 2 + 2), this.len(H) - h / 2 - 2);
     c.fillStyle = 'rgba(20,16,12,0.88)'; c.strokeStyle = color; c.lineWidth = 2;
     c.beginPath(); c.roundRect(x - w / 2, y - h / 2, w, h, h / 2); c.fill(); c.stroke();
     c.lineJoin = 'round'; c.lineWidth = Math.max(2, px * 0.2); c.strokeStyle = '#000'; c.strokeText(text, x, y + 1);
@@ -742,7 +744,7 @@ export class BoardRenderer {
     c.fillStyle = bg;
     c.fillRect(...cellRect(this.geom, cell, 1));
     c.fillStyle = fg;
-    c.font = `bold ${Math.max(9, s * (text.length > 2 ? 0.24 : 0.34))}px system-ui`;
+    c.font = `bold ${Math.max(9, this.len((text.length > 2 ? 0.24 : 0.34)))}px system-ui`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(text, ...boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.42));
@@ -752,7 +754,7 @@ export class BoardRenderer {
   private shape(cell: Cell, color: string, shape: string, glyph: string, alpha: number, edge?: string): void {
     const c = this.ctx, s = this.cell;
     const [cx, cy] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5);
-    const r = s * (shape === 'hexs' ? 0.3 : shape === 'hex' ? 0.38 : shape === 'wall' ? 0.46 : 0.4);
+    const r = this.len((shape === 'hexs' ? 0.3 : shape === 'hex' ? 0.38 : shape === 'wall' ? 0.46 : 0.4));
     c.globalAlpha = alpha;
     c.fillStyle = color;
     c.beginPath();
@@ -762,13 +764,13 @@ export class BoardRenderer {
     else if (shape === 'hex' || shape === 'hexs') { for (let i = 0; i < 6; i++) { const an = Math.PI / 6 + (i * Math.PI) / 3; i ? c.lineTo(cx + Math.cos(an) * r, cy + Math.sin(an) * r) : c.moveTo(cx + Math.cos(an) * r, cy + Math.sin(an) * r); } c.closePath(); }
     else { c.moveTo(cx, cy - r); c.lineTo(cx + r, cy); c.lineTo(cx, cy + r); c.lineTo(cx - r, cy); c.closePath(); }
     c.fill();
-    if (edge) { c.strokeStyle = edge; c.lineWidth = Math.max(2, s * 0.06); c.stroke(); }
+    if (edge) { c.strokeStyle = edge; c.lineWidth = Math.max(2, this.len(0.06)); c.stroke(); }
     if (glyph) {
       c.fillStyle = '#111';
-      c.font = `bold ${s * 0.36}px system-ui`;
+      c.font = `bold ${this.len(0.36)}px system-ui`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText(glyph, cx, cy + (shape === 'tri' ? s * 0.1 : 0));
+      c.fillText(glyph, cx, cy + (shape === 'tri' ? this.len(0.1) : 0));
       c.textBaseline = 'alphabetic';
     }
     c.globalAlpha = 1;
@@ -777,13 +779,13 @@ export class BoardRenderer {
   /** 덫: 칸 안쪽 납작한 격자 판 + 작은 가시(적·경로보다 아래 층) */
   private trap(cell: Cell, color: string, alpha: number): void {
     const c = this.ctx, s = this.cell;
-    const [x0, y0] = boardPt(this.geom, cell[0] + 0.12, cell[1] + 0.12), w = s * 0.76;
+    const [x0, y0] = boardPt(this.geom, cell[0] + 0.12, cell[1] + 0.12), w = this.len(0.76);
     c.save(); c.globalAlpha = 0.7 * alpha;
     c.fillStyle = 'rgba(40,30,20,0.55)'; c.fillRect(x0, y0, w, w);
-    c.strokeStyle = color; c.lineWidth = Math.max(1.5, s * 0.04); c.strokeRect(x0, y0, w, w);
+    c.strokeStyle = color; c.lineWidth = Math.max(1.5, this.len(0.04)); c.strokeRect(x0, y0, w, w);
     c.fillStyle = color;
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { // 3×3 가시
-      const px = x0 + w * (0.2 + 0.3 * i), py = y0 + w * (0.25 + 0.3 * j), z = s * 0.07;
+      const px = x0 + w * (0.2 + 0.3 * i), py = y0 + w * (0.25 + 0.3 * j), z = this.len(0.07);
       c.beginPath(); c.moveTo(px, py - z); c.lineTo(px + z, py + z); c.lineTo(px - z, py + z); c.closePath(); c.fill();
     }
     c.restore();
@@ -794,7 +796,7 @@ export class BoardRenderer {
     const c = this.ctx, s = this.cell;
     const [dx, dy] = dirStep(rot);
     const [cx, cy] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5);
-    const tx = cx + dx * s * 0.48, ty = cy + dy * s * 0.48, z = s * 0.16;
+    const tx = cx + this.len(dx) * 0.48, ty = cy + this.len(dy) * 0.48, z = this.len(0.16);
     c.save();
     c.fillStyle = color; c.strokeStyle = '#1a1030'; c.lineWidth = 1.5;
     c.beginPath(); c.moveTo(tx, ty);
@@ -814,7 +816,7 @@ export class BoardRenderer {
       c.strokeStyle = on ? 'rgba(255,204,51,0.85)' : prep ? 'rgba(255,204,51,0.45)' : 'rgba(150,158,170,0.6)';
       c.fillStyle = on ? 'rgba(255,204,51,0.10)' : 'rgba(0,0,0,0)';
       c.lineWidth = on ? 2.5 : 1.5; c.setLineDash(on ? [] : [6, 5]);
-      c.beginPath(); c.arc(...boardPt(this.geom, ring.cell[0] + 0.5, ring.cell[1] + 0.5), ring.r * s, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.beginPath(); c.arc(...boardPt(this.geom, ring.cell[0] + 0.5, ring.cell[1] + 0.5), this.len(ring.r), 0, Math.PI * 2); c.fill(); c.stroke();
     }
     c.setLineDash([]);
     // L04 아래 글자: 켜짐 n초 / 냉각 n초
@@ -822,8 +824,8 @@ export class BoardRenderer {
       if (ring.left === undefined || ring.state === 'prep') continue;
       const on = ring.state === 'on', [tx, ty] = boardPt(this.geom, ring.cell[0] + 0.5, ring.cell[1] + 1.02);
       const label = `${on ? '켜짐' : '냉각'} ${Math.ceil(ring.left)}초`;
-      c.font = `bold ${Math.max(10, s * 0.22)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
-      const w = c.measureText(label).width + 8, hgt = Math.max(13, s * 0.28);
+      c.font = `bold ${Math.max(10, this.len(0.22))}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const w = c.measureText(label).width + 8, hgt = Math.max(13, this.len(0.28));
       c.fillStyle = on ? 'rgba(255,204,51,0.92)' : 'rgba(60,66,78,0.92)'; c.fillRect(tx - w / 2, ty - hgt / 2, w, hgt);
       c.fillStyle = on ? '#3a2a00' : '#e5e7eb'; c.fillText(label, tx, ty + 0.5); c.textBaseline = 'alphabetic';
     }
@@ -844,7 +846,7 @@ export class BoardRenderer {
   /** L04 상태 점: 왼쪽 아래. 켜짐 = 금색 번쩍, 냉각 = 회색 모래시계 */
   private pulsePip(cell: Cell, st: 'on' | 'cool', now: number): void {
     const c = this.ctx, s = this.cell;
-    const [x, y] = boardPt(this.geom, cell[0] + 0.16, cell[1] + 0.84), r = Math.max(6, s * 0.13);
+    const [x, y] = boardPt(this.geom, cell[0] + 0.16, cell[1] + 0.84), r = Math.max(6, this.len(0.13));
     c.fillStyle = st === 'on' ? `rgba(255,204,51,${0.8 + 0.2 * Math.sin(now / 120)})` : '#6b7280';
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = st === 'on' ? '#fff7c2' : '#2a2f38'; c.lineWidth = 1.5; c.stroke();
@@ -855,7 +857,7 @@ export class BoardRenderer {
   /** 과부하 걸린 탑: 왼쪽 위 주황 번개 */
   private boltBadge(cell: Cell): void {
     const c = this.ctx, s = this.cell;
-    const [x, y] = boardPt(this.geom, cell[0] + 0.16, cell[1] + 0.16), r = Math.max(6, s * 0.13);
+    const [x, y] = boardPt(this.geom, cell[0] + 0.16, cell[1] + 0.16), r = Math.max(6, this.len(0.13));
     c.fillStyle = '#ff8c1a'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#3a1a00'; c.lineWidth = 1; c.stroke();
     c.fillStyle = '#fff'; c.font = `bold ${r * 1.3}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -865,7 +867,7 @@ export class BoardRenderer {
   /** 인접 효과를 받는 탑: 오른쪽 위 작은 청록 점 + 개수 */
   private buffDot(cell: Cell, n: number): void {
     const c = this.ctx, s = this.cell;
-    const [x, y] = boardPt(this.geom, cell[0] + 0.86, cell[1] + 0.14), r = Math.max(5, s * 0.12);
+    const [x, y] = boardPt(this.geom, cell[0] + 0.86, cell[1] + 0.14), r = Math.max(5, this.len(0.12));
     c.fillStyle = '#18a999'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#0b2b28'; c.lineWidth = 1; c.stroke();
     c.fillStyle = '#fff'; c.font = `bold ${r * 1.3}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -875,7 +877,7 @@ export class BoardRenderer {
   /** 그림 위 작은 글자 표시(보강 성벽 등 그림 없는 방벽 변형) */
   private badge(cell: Cell, glyph: string, color: string): void {
     const c = this.ctx, s = this.cell;
-    const [x, y] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.45), r = Math.max(6, s * 0.15);
+    const [x, y] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.45), r = Math.max(6, this.len(0.15));
     c.fillStyle = 'rgba(20,16,10,0.75)'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = color; c.lineWidth = 2; c.stroke();
     c.fillStyle = color; c.font = `bold ${r * 1.5}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -886,7 +888,7 @@ export class BoardRenderer {
     if (p.length < 2) return;
     const c = this.ctx, s = this.cell;
     c.save();
-    c.strokeStyle = (SPAWN_COLORS[spawnIdx] ?? SPAWN_COLORS[0]) + 'b3'; c.lineWidth = Math.max(1.5, s * 0.035); c.lineJoin = 'round'; c.setLineDash([s * 0.18, s * 0.14]);
+    c.strokeStyle = (SPAWN_COLORS[spawnIdx] ?? SPAWN_COLORS[0]) + 'b3'; c.lineWidth = Math.max(1.5, this.len(0.035)); c.lineJoin = 'round'; c.setLineDash([this.len(0.18), this.len(0.14)]);
     c.beginPath();
     p.forEach((q, i) => (i ? c.lineTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)) : c.moveTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5))));
     c.stroke();
@@ -902,16 +904,16 @@ export class BoardRenderer {
     c.globalAlpha = dim ? 0.45 : 1;
     c.lineJoin = 'round'; c.lineCap = 'round';
     // 가장자리(그늘): 알파를 낮추고 바깥 1~2px을 흐리게 — 균일한 짙은 외곽선이 도형처럼 보이지 않게
-    c.save(); c.shadowColor = 'rgba(40,28,16,0.45)'; c.shadowBlur = 2; c.strokeStyle = 'rgba(60,40,22,0.32)'; c.lineWidth = s * 0.6; trace(); c.stroke(); c.restore();
-    c.strokeStyle = 'rgba(150,112,70,0.78)'; c.lineWidth = s * 0.52; trace(); c.stroke(); // 흙
-    c.strokeStyle = 'rgba(196,160,110,0.45)'; c.lineWidth = s * 0.22; trace(); c.stroke(); // 밟혀 밝은 가운데
+    c.save(); c.shadowColor = 'rgba(40,28,16,0.45)'; c.shadowBlur = 2; c.strokeStyle = 'rgba(60,40,22,0.32)'; c.lineWidth = this.len(0.6); trace(); c.stroke(); c.restore();
+    c.strokeStyle = 'rgba(150,112,70,0.78)'; c.lineWidth = this.len(0.52); trace(); c.stroke(); // 흙
+    c.strokeStyle = 'rgba(196,160,110,0.45)'; c.lineWidth = this.len(0.22); trace(); c.stroke(); // 밟혀 밝은 가운데
     // 작은 점선 + 방향 화살표(입구 색)
-    c.strokeStyle = tint; c.lineWidth = Math.max(1.5, s * 0.05); c.setLineDash([s * 0.08, s * 0.16]); trace(); c.stroke(); c.setLineDash([]);
+    c.strokeStyle = tint; c.lineWidth = Math.max(1.5, this.len(0.05)); c.setLineDash([this.len(0.08), this.len(0.16)]); trace(); c.stroke(); c.setLineDash([]);
     c.fillStyle = tint;
     for (let i = 1; i < p.length - 1; i += 2) {
       const a = p[i]!, b = p[i + 1]!;
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const [mx, my] = boardPt(this.geom, (a[0] + b[0] + 1) / 2, (a[1] + b[1] + 1) / 2), z = s * 0.11;
+      const [mx, my] = boardPt(this.geom, (a[0] + b[0] + 1) / 2, (a[1] + b[1] + 1) / 2), z = this.len(0.11);
       c.beginPath();
       c.moveTo(mx + Math.cos(ang) * z, my + Math.sin(ang) * z);
       c.lineTo(mx + Math.cos(ang + 2.5) * z, my + Math.sin(ang + 2.5) * z);
@@ -925,11 +927,11 @@ export class BoardRenderer {
     if (p.length < 2) return;
     const c = this.ctx, s = this.cell;
     if (this.art && this.artMode) { // 풀밭 위 대비: 어두운 테두리 먼저
-      c.save(); c.strokeStyle = 'rgba(20,24,30,0.55)'; c.lineWidth = Math.max(5, s * 0.16); c.lineJoin = 'round'; if (dashed) c.setLineDash([8, 6]);
+      c.save(); c.strokeStyle = 'rgba(20,24,30,0.55)'; c.lineWidth = Math.max(5, this.len(0.16)); c.lineJoin = 'round'; if (dashed) c.setLineDash([8, 6]);
       c.beginPath(); p.forEach((q, i) => (i ? c.lineTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)) : c.moveTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)))); c.stroke(); c.restore();
     }
     c.strokeStyle = color;
-    c.lineWidth = Math.max(3, s * 0.1);
+    c.lineWidth = Math.max(3, this.len(0.1));
     c.lineJoin = 'round';
     if (dashed) c.setLineDash([8, 6]);
     c.beginPath();
@@ -941,7 +943,7 @@ export class BoardRenderer {
     for (let i = 1; i < p.length - 1; i += 2) {
       const a = p[i]!, b = p[i + 1]!;
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const [mx, my] = boardPt(this.geom, (a[0] + b[0] + 1) / 2, (a[1] + b[1] + 1) / 2), z = s * 0.16;
+      const [mx, my] = boardPt(this.geom, (a[0] + b[0] + 1) / 2, (a[1] + b[1] + 1) / 2), z = this.len(0.16);
       c.beginPath();
       c.moveTo(mx + Math.cos(ang) * z, my + Math.sin(ang) * z);
       c.lineTo(mx + Math.cos(ang + 2.5) * z, my + Math.sin(ang + 2.5) * z);
