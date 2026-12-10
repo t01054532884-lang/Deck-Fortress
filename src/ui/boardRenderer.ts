@@ -126,10 +126,13 @@ export class BoardRenderer {
         if (tiles.length === 2) c.drawImage(tiles[hash2(x, y) & 1]!, x * s, y * s, s, s);
         else { c.fillStyle = (x + y) % 2 ? '#1d2430' : '#1a202b'; c.fillRect(this.ox + x * s, this.oy + y * s, s, s); }
       }
-    c.strokeStyle = tiles.length ? 'rgba(10,30,20,0.28)' : '#2a3342';
-    c.lineWidth = 1;
-    for (let x = 0; x <= W; x++) { c.beginPath(); c.moveTo(x * s + 0.5, 0); c.lineTo(x * s + 0.5, H * s); c.stroke(); }
-    for (let y = 0; y <= H; y++) { c.beginPath(); c.moveTo(0, y * s + 0.5); c.lineTo(W * s, y * s + 0.5); c.stroke(); }
+    // VIS-05 B2: 그림 모드 격자는 준비 단계에만 은은하게(전투 중에는 숨김). 도형 모드는 그대로
+    if (!tiles.length || v.phase === 'prep') {
+      c.strokeStyle = tiles.length ? 'rgba(10,30,20,0.14)' : '#2a3342';
+      c.lineWidth = 1;
+      for (let x = 0; x <= W; x++) { c.beginPath(); c.moveTo(x * s + 0.5, 0); c.lineTo(x * s + 0.5, H * s); c.stroke(); }
+      for (let y = 0; y <= H; y++) { c.beginPath(); c.moveTo(0, y * s + 0.5); c.lineTo(W * s, y * s + 0.5); c.stroke(); }
+    }
 
     // 장애물(바위): 지을 수 없고 적도 못 지나가는 칸
     for (const [ox, oy] of v.board.obstacles ?? []) {
@@ -183,7 +186,7 @@ export class BoardRenderer {
     for (const { cur, pv, i } of [...lines].reverse()) { // 입구 1이 위에 오도록 입구 2부터
       const col = SPAWN_COLORS[i] ?? SPAWN_COLORS[0];
       const cc = i ? clip(cur, paths[0]) : { p: cur, join: null };
-      this.path(cc.p, pv ? col + '59' : col, false);
+      if (this.art && this.artMode) this.dirtPath(cc.p, col, !!pv); else this.path(cc.p, pv ? col + '59' : col, false);
       if (cc.join) joins.push(cc.join);
       if (pv) {
         const pc = i ? clip(pv, prevPaths?.[0] ?? paths[0]) : { p: pv, join: null };
@@ -807,6 +810,33 @@ export class BoardRenderer {
     c.beginPath();
     p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s)));
     c.stroke();
+    c.restore();
+  }
+
+  /** VIS-05 B2: 지금 경로 = 흙길(넓은 갈색 띠 + 밝은 가운데) + 작은 점선 화살표(입구 색). 미리보기가 있으면 흐리게 */
+  private dirtPath(p: Cell[], tint: string, dim: boolean): void {
+    if (p.length < 2) return;
+    const c = this.ctx, s = this.cell;
+    const trace = () => { c.beginPath(); p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s))); };
+    c.save();
+    c.globalAlpha = dim ? 0.45 : 1;
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    c.strokeStyle = 'rgba(60,40,22,0.55)'; c.lineWidth = s * 0.62; trace(); c.stroke(); // 가장자리(그늘)
+    c.strokeStyle = 'rgba(150,112,70,0.78)'; c.lineWidth = s * 0.52; trace(); c.stroke(); // 흙
+    c.strokeStyle = 'rgba(196,160,110,0.45)'; c.lineWidth = s * 0.22; trace(); c.stroke(); // 밟혀 밝은 가운데
+    // 작은 점선 + 방향 화살표(입구 색)
+    c.strokeStyle = tint; c.lineWidth = Math.max(1.5, s * 0.05); c.setLineDash([s * 0.08, s * 0.16]); trace(); c.stroke(); c.setLineDash([]);
+    c.fillStyle = tint;
+    for (let i = 1; i < p.length - 1; i += 2) {
+      const a = p[i]!, b = p[i + 1]!;
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const mx = (a[0] + b[0] + 1) / 2 * s, my = (a[1] + b[1] + 1) / 2 * s, z = s * 0.11;
+      c.beginPath();
+      c.moveTo(mx + Math.cos(ang) * z, my + Math.sin(ang) * z);
+      c.lineTo(mx + Math.cos(ang + 2.5) * z, my + Math.sin(ang + 2.5) * z);
+      c.lineTo(mx + Math.cos(ang - 2.5) * z, my + Math.sin(ang - 2.5) * z);
+      c.closePath(); c.fill();
+    }
     c.restore();
   }
 
