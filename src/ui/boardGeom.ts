@@ -34,3 +34,11 @@ export function boxHitsCell(g: BoardGeom, x: number, y: number, size: number, c:
   const s = g.cell;
   return x < (c[0] + 1) * s && x + size > c[0] * s && y < (c[1] + 1) * s && y + size > c[1] * s;
 }
+
+/** 판 좌표(칸 단위, 소수 가능: 칸 가운데 = x + 0.5) → 판 안 px. 건물·적·흙길·효과 그리기가 모두 이것을 쓴다 */
+export function boardPt(g: BoardGeom, x: number, y: number): [number, number] {
+  return [x * g.cell, y * g.cell];
+}
+
+/** 칸 단위 길이(반지름·사거리·두께) → px */
+export const boardLen = (g: BoardGeom, v: number): number => v * g.cell;

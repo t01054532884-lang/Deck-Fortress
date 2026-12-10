@@ -1,7 +1,7 @@
 // 전장 캔버스 렌더. 상태는 GameView만 읽는다.
 // 그림 모드(기본, 묶음 A 스프라이트)와 도형 모드(도형·색·문자, G1 비교용)를 artMode로 바꾼다.
 // 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
-import { boxHitsCell, cellCenter, cellRect, fitBoard, inBoard as onBoard, screenToCell, type BoardGeom } from './boardGeom';
+import { boardPt, boxHitsCell, cellCenter, cellRect, fitBoard, inBoard as onBoard, screenToCell, type BoardGeom } from './boardGeom';
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ArtSet, CARD_ART, ENEMY_ART } from './art';
 import enemiesData from '../../docs/gdd/data/enemies.json';
@@ -139,14 +139,14 @@ export class BoardRenderer {
       b.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       for (let y = 0; y < H; y++)
         for (let x = 0; x < W; x++) {
-          if (tiles.length === 2) b.drawImage(tiles[hash2(x, y) & 1]!, x * s, y * s, s, s);
-          else { b.fillStyle = (x + y) % 2 ? '#1d2430' : '#1a202b'; b.fillRect(x * s, y * s, s, s); }
+          if (tiles.length === 2) b.drawImage(tiles[hash2(x, y) & 1]!, ...cellRect(this.geom, [x, y]));
+          else { b.fillStyle = (x + y) % 2 ? '#1d2430' : '#1a202b'; b.fillRect(...cellRect(this.geom, [x, y])); }
         }
       if (gridOn) {
         b.strokeStyle = tiles.length ? 'rgba(10,30,20,0.14)' : '#2a3342';
         b.lineWidth = 1;
-        for (let x = 0; x <= W; x++) { b.beginPath(); b.moveTo(x * s + 0.5, 0); b.lineTo(x * s + 0.5, H * s); b.stroke(); }
-        for (let y = 0; y <= H; y++) { b.beginPath(); b.moveTo(0, y * s + 0.5); b.lineTo(W * s, y * s + 0.5); b.stroke(); }
+        for (let x = 0; x <= W; x++) { const [lx, ly] = boardPt(this.geom, x, H); b.beginPath(); b.moveTo(lx + 0.5, 0); b.lineTo(lx + 0.5, ly); b.stroke(); }
+        for (let y = 0; y <= H; y++) { const [lx, ly] = boardPt(this.geom, W, y); b.beginPath(); b.moveTo(0, ly + 0.5); b.lineTo(lx, ly + 0.5); b.stroke(); }
       }
       this.bg = bg; this.bgKey = bgKey;
     }
@@ -156,13 +156,13 @@ export class BoardRenderer {
       const r = Math.max(1, Math.ceil(ghost?.range ?? 1));
       c.save(); c.strokeStyle = 'rgba(235,245,255,0.35)'; c.lineWidth = 1;
       for (let y = Math.max(0, focus[1] - r); y <= Math.min(H - 1, focus[1] + r); y++)
-        for (let x = Math.max(0, focus[0] - r); x <= Math.min(W - 1, focus[0] + r); x++) c.strokeRect(x * s + 0.5, y * s + 0.5, s - 1, s - 1);
+        for (let x = Math.max(0, focus[0] - r); x <= Math.min(W - 1, focus[0] + r); x++) c.strokeRect(...cellRect(this.geom, [x, y], 0.5));
       c.restore();
     }
 
     // 장애물(바위): 지을 수 없고 적도 못 지나가는 칸
     for (const [ox, oy] of v.board.obstacles ?? []) {
-      const x = ox * s, y = oy * s, m = Math.max(2, s * 0.08), rr = s * 0.22;
+      const [x, y] = boardPt(this.geom, ox, oy), m = Math.max(2, s * 0.08), rr = s * 0.22;
       // VIS-06 C1: 바위 아래쪽 옆면 띠(4~6px) — 칸 안에서만
       { const band = Math.max(4, Math.min(6, s * 0.12)); c.fillStyle = 'rgba(40,36,32,0.9)'; c.beginPath(); c.roundRect(x + m, y + s - m - band + 2, s - 2 * m, band, rr * 0.5); c.fill(); }
       c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.roundRect(x + m + 2, y + m + 3, s - 2 * m, s - 2 * m, rr); c.fill();
@@ -176,8 +176,8 @@ export class BoardRenderer {
     const multi = spawns.length > 1;
     const paths = pathsOf(v);
     if (art?.get('spawn_gate') && art.get('core_beacon')) {
-      for (const sp of spawns) { c.fillStyle = 'rgba(122,35,35,0.35)'; c.fillRect(sp[0] * s, sp[1] * s, s, s); }
-      c.fillStyle = coreSelected ? 'rgba(80,150,255,0.55)' : 'rgba(29,63,115,0.35)'; c.fillRect(core[0] * s, core[1] * s, s, s);
+      for (const sp of spawns) { c.fillStyle = 'rgba(122,35,35,0.35)'; c.fillRect(...cellRect(this.geom, sp)); }
+      c.fillStyle = coreSelected ? 'rgba(80,150,255,0.55)' : 'rgba(29,63,115,0.35)'; c.fillRect(...cellRect(this.geom, core));
     } else {
       spawns.forEach((sp, i) => this.label(sp, '#7a2323', multi ? `IN${i + 1}` : 'IN', '#ffb3b3'));
       this.label(core, coreSelected ? '#2b5ea8' : '#1d3f73', 'CORE', '#cfe3ff');
@@ -193,7 +193,7 @@ export class BoardRenderer {
       const onPath = new Set(paths.flat().map((p) => `${p[0]},${p[1]}`));
       for (const q of gv.line) {
         c.fillStyle = onPath.has(`${q[0]},${q[1]}`) ? 'rgba(180,140,255,0.55)' : 'rgba(180,140,255,0.2)';
-        c.fillRect(q[0] * s + 1, q[1] * s + 1, s - 2, s - 2);
+        c.fillRect(...cellRect(this.geom, q, 1));
       }
     }
 
@@ -231,12 +231,12 @@ export class BoardRenderer {
         const pv = prevPaths[i] ?? paths[i]!;
         const at = pv[Math.max(0, pv.length - 3)] ?? pv[pv.length - 1]!; // 길 끝(기지) 조금 앞
         const txt = (multi ? `입구${i + 1} ` : '') + (d > 0 ? `+${d}칸` : d < 0 ? `−${-d}칸` : '+0');
-        pills.push([(at[0] + 0.5) * s, (at[1] - 0.15 - i * 0.55) * s, txt, d > 0 ? '#6ec8ff' : d < 0 ? '#ffb36e' : '#b3a690']);
+        pills.push([...boardPt(this.geom, at[0] + 0.5, at[1] - 0.15 - i * 0.55), txt, d > 0 ? '#6ec8ff' : d < 0 ? '#ffb36e' : '#b3a690']);
       });
     } else if (ghost && !ghost.valid && ghost.reason === 'BLOCKS_PATH') {
       const f = ghost.cells[0];
       const b = (ghost as { blockedSpawn?: number[] }).blockedSpawn;
-      if (f) pills.push([(f[0] + 0.5) * s, (f[1] - 0.2) * s, b?.length ? `길 막힘 · 입구 ${b.map((i) => i + 1).join('·')}` : '길 막힘 · 기지까지 길이 없어요', '#ff5a5a']);
+      if (f) pills.push([...boardPt(this.geom, f[0] + 0.5, f[1] - 0.2), b?.length ? `길 막힘 · 입구 ${b.map((i) => i + 1).join('·')}` : '길 막힘 · 기지까지 길이 없어요', '#ff5a5a']);
     }
 
     // 건물(그림 모드: 아래 줄이 앞에 오도록 y 순서로, 입구·기지 포함)
@@ -255,16 +255,16 @@ export class BoardRenderer {
       // VIS-06 C1: 건물 바닥 접지 그림자(타원) + 방벽은 아래쪽 옆면 띠(4~6px). 그림은 그대로, 코드로 덧그림
       c.save();
       for (const it of items) {
-        const cx = (it.cell[0] + 0.5) * s, by = (it.cell[1] + 0.9) * s;
+        const [cx, by] = boardPt(this.geom, it.cell[0] + 0.5, it.cell[1] + 0.9);
         c.fillStyle = 'rgba(0,0,0,0.28)'; c.beginPath(); c.ellipse(cx, by, s * 0.38, s * 0.12, 0, 0, Math.PI * 2); c.fill();
         if (it.name?.startsWith('wall_block')) {
           const band = Math.max(4, Math.min(6, s * 0.12));
-          c.fillStyle = 'rgba(70,52,36,0.85)'; c.fillRect(it.cell[0] * s + s * 0.1, (it.cell[1] + 1) * s - band, s * 0.8, band);
+          c.fillStyle = 'rgba(70,52,36,0.85)'; { const [bx0, by0] = boardPt(this.geom, it.cell[0] + 0.1, it.cell[1] + 1); c.fillRect(bx0, by0 - band, s * 0.8, band); };
         }
       }
       c.restore();
       for (const it of items) {
-        if (it.name) art.draw(c, it.name, (it.cell[0] + 0.5) * s, (it.cell[1] + 0.92) * s, s);
+        if (it.name) art.draw(c, it.name, ...boardPt(this.geom, it.cell[0] + 0.5, it.cell[1] + 0.92), s);
         const sty = it.card ? STRUCT_STYLE[it.card] : undefined;
         if (it.card && !it.name) this.shape(it.cell, sty?.color ?? '#888', sty?.shape ?? 'square', sty?.glyph ?? '?', 1, sty?.edge);
         else if (sty?.glyph && it.name?.startsWith('wall_block')) this.badge(it.cell, sty.glyph, sty.edge ?? '#fff');
@@ -273,14 +273,14 @@ export class BoardRenderer {
       // 기지 체력(그림 위 글자)
       const t = `${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`;
       c.font = `bold ${Math.max(10, s * 0.26)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
-      const tw = c.measureText(t).width + 8, tx = (core[0] + 0.5) * s, ty = (core[1] + 1) * s - Math.max(7, s * 0.16);
+      const tw = c.measureText(t).width + 8, [tx, ty0] = boardPt(this.geom, core[0] + 0.5, core[1] + 1), ty = ty0 - Math.max(7, s * 0.16);
       c.fillStyle = 'rgba(10,14,22,0.75)'; c.fillRect(tx - tw / 2, ty - Math.max(7, s * 0.15), tw, Math.max(14, s * 0.3));
       c.fillStyle = v.coreHp < v.coreMaxHp * 0.3 ? '#ff8080' : '#ffe6a8'; c.fillText(t, tx, ty); c.textBaseline = 'alphabetic';
     } else {
       c.fillStyle = '#cfe3ff';
       c.font = `${Math.max(10, s * 0.24)}px system-ui`;
       c.textAlign = 'center';
-      c.fillText(`${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`, (core[0] + 0.5) * s, (core[1] + 0.9) * s);
+      c.fillText(`${Math.max(0, Math.ceil(v.coreHp))}/${v.coreMaxHp}`, ...boardPt(this.geom, core[0] + 0.5, core[1] + 0.9));
       for (const st of structs) {
         if (isTrap(st)) continue;
         const style = STRUCT_STYLE[st.cardId] ?? { color: '#888', glyph: '?', shape: 'square' as const };
@@ -310,8 +310,8 @@ export class BoardRenderer {
         for (const id of gv.buffTargets) {
           const t = structs.find((q) => q.entityId === id)?.cells[0];
           if (!t) continue;
-          c.strokeRect(t[0] * s + 3, t[1] * s + 3, s - 6, s - 6);
-          c.beginPath(); c.moveTo((g0[0] + 0.5) * s, (g0[1] + 0.5) * s); c.lineTo((t[0] + 0.5) * s, (t[1] + 0.5) * s); c.stroke();
+          c.strokeRect(...cellRect(this.geom, t, 3));
+          c.beginPath(); c.moveTo(...boardPt(this.geom, g0[0] + 0.5, g0[1] + 0.5)); c.lineTo(...boardPt(this.geom, t[0] + 0.5, t[1] + 0.5)); c.stroke();
         }
         c.restore();
       }
@@ -321,7 +321,7 @@ export class BoardRenderer {
     if (hlCells.length) {
       const c2 = this.ctx; c2.save();
       c2.strokeStyle = `rgba(110,200,255,${0.45 + 0.45 * Math.abs(Math.sin(now / 300))})`; c2.lineWidth = 3; c2.setLineDash([5, 4]);
-      for (const hc of hlCells) c2.strokeRect(hc[0] * s + 3, hc[1] * s + 3, s - 6, s - 6);
+      for (const hc of hlCells) c2.strokeRect(...cellRect(this.geom, hc, 3));
       c2.restore();
     }
 
@@ -348,7 +348,7 @@ export class BoardRenderer {
       const inBoard = ghost.cells.filter((g) => g[0] >= 0 && g[1] >= 0 && g[0] < W && g[1] < H).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
       if (ghostArt) {
         for (const g of inBoard)
-          ghostArt.draw(c, gNamed && ghostArt.get(gNamed) ? gNamed : ((g[0] + g[1]) & 1 ? 'wall_block_b' : 'wall_block_a'), (g[0] + 0.5) * s, (g[1] + 0.92) * s, s, false, ghost.valid ? 0.8 : 0.55);
+          ghostArt.draw(c, gNamed && ghostArt.get(gNamed) ? gNamed : ((g[0] + g[1]) & 1 ? 'wall_block_b' : 'wall_block_a'), ...boardPt(this.geom, g[0] + 0.5, g[1] + 0.92), s, false, ghost.valid ? 0.8 : 0.55);
       } else if (art && gSty) { // 그림 없는 새 카드: 도형을 반투명으로
         for (const g of inBoard) gSty.shape === 'flat' ? this.trap(g, gSty.color, 0.75) : this.shape(g, gSty.color, gSty.shape, gSty.glyph, 0.75, gSty.edge);
       }
@@ -369,7 +369,7 @@ export class BoardRenderer {
       }
       // 체크·금지 아이콘(색상만으로 구분하지 않음)
       // 그림이 있으면 그림을 가리지 않게 칸 오른쪽 위에 작게(원 배경)
-      const mx = ghostArt ? (g0[0] + 0.8) * s : (g0[0] + 0.5) * s, my = ghostArt ? (g0[1] + 0.2) * s : (g0[1] + 0.5) * s;
+      const [mx, my] = ghostArt ? boardPt(this.geom, g0[0] + 0.8, g0[1] + 0.2) : boardPt(this.geom, g0[0] + 0.5, g0[1] + 0.5);
       if (ghostArt) { c.fillStyle = ghost.valid ? '#1f8f4a' : '#b23b3b'; c.beginPath(); c.arc(mx, my, s * 0.2, 0, Math.PI * 2); c.fill(); }
       c.font = `bold ${s * (ghostArt ? 0.3 : 0.5)}px system-ui`;
       c.textAlign = 'center';
@@ -386,7 +386,7 @@ export class BoardRenderer {
     for (const e of v.enemies) {
       const ar = AURA_R.get(e.enemyId);
       if (!ar) continue;
-      const ax = (e.x + 0.5) * s, ay = (e.y + 0.5) * s;
+      const [ax, ay] = boardPt(this.geom, e.x + 0.5, e.y + 0.5);
       c.save(); c.fillStyle = 'rgba(150,110,255,0.12)'; c.strokeStyle = 'rgba(170,130,255,0.55)'; c.lineWidth = 2; c.setLineDash([6, 5]);
       c.beginPath(); c.arc(ax, ay, ar * s, 0, Math.PI * 2); c.fill(); c.stroke(); c.restore();
     }
@@ -395,7 +395,7 @@ export class BoardRenderer {
     for (const e of enemies as EnemyV[]) {
       seen.add(e.spawnId);
       if (e.poisoned) { // 독: 발밑 초록 고리 + 올라가는 점(두 모드 공통, 감속 고리와 겹쳐도 구분)
-        const px0 = (e.x + 0.5) * s, py0 = (e.y + 0.5) * s;
+        const [px0, py0] = boardPt(this.geom, e.x + 0.5, e.y + 0.5);
         c.save(); c.strokeStyle = POISON; c.lineWidth = 2; c.setLineDash([3, 2]);
         c.beginPath(); c.ellipse(px0, py0 + s * 0.26, s * 0.24, s * 0.08, 0, 0, Math.PI * 2); c.stroke(); c.restore();
         const ph = ((now / 600 + e.spawnId * 0.37) % 1);
@@ -404,7 +404,7 @@ export class BoardRenderer {
         c.globalAlpha = 1;
       }
       const st = ENEMY_STYLE[e.enemyId] ?? { color: '#fff', r: 0.25, glyph: '' };
-      const px = (e.x + 0.5) * s, py = (e.y + 0.5) * s;
+      const [px, py] = boardPt(this.geom, e.x + 0.5, e.y + 0.5);
       let r = st.r * s, top = py - r;
       const name = art ? ENEMY_ART[e.enemyId] : undefined;
       if (art && name && art.get(name)) {
@@ -445,10 +445,10 @@ export class BoardRenderer {
       const k = Math.min(1, Math.max(0, (now - f.t) / f.dur)); // 이번 프레임 시작보다 늦게 생긴 효과는 0부터(음수 반지름 → arc 예외 → 그리기 멈춤 방지)
       const a = 1 - k;
       c.globalAlpha = a;
-      const ax = (f.a[0] + 0.5) * s, ay = (f.a[1] + 0.5) * s;
+      const [ax, ay] = boardPt(this.geom, f.a[0] + 0.5, f.a[1] + 0.5);
       if (f.kind === 'shot' && f.b) {
         c.strokeStyle = f.color; c.lineWidth = 3;
-        c.beginPath(); c.moveTo(ax, ay); c.lineTo((f.b[0] + 0.5) * s, (f.b[1] + 0.5) * s); c.stroke();
+        c.beginPath(); c.moveTo(ax, ay); c.lineTo(...boardPt(this.geom, f.b[0] + 0.5, f.b[1] + 0.5)); c.stroke();
       } else if (f.kind === 'boom') {
         c.strokeStyle = f.color; c.lineWidth = 4;
         c.beginPath(); c.arc(ax, ay, (f.r ?? 1) * s * (0.5 + 0.5 * k), 0, Math.PI * 2); c.stroke();
@@ -458,11 +458,11 @@ export class BoardRenderer {
       } else if (f.kind === 'place') {
         c.strokeStyle = f.color; c.lineWidth = 4;
         const g = s * 0.5 * k;
-        c.strokeRect(f.a[0] * s - g, f.a[1] * s - g, s + 2 * g, s + 2 * g);
+        { const [fx, fy] = boardPt(this.geom, f.a[0], f.a[1]); c.strokeRect(fx - g, fy - g, s + 2 * g, s + 2 * g); };
       } else if (f.kind === 'leak') {
         c.fillStyle = f.color; c.fillRect(ax - s / 2, ay - s / 2, s, s);
       } else if (f.kind === 'trap') { // 덫 발동: 칸이 잠깐 밝아짐
-        c.fillStyle = f.color; c.fillRect(f.a[0] * s + 2, f.a[1] * s + 2, s - 4, s - 4);
+        c.fillStyle = f.color; c.fillRect(...cellRect(this.geom, f.a, 2));
       } else if (f.kind === 'poison') { // 독 묻음: 초록 방울 퍼짐
         c.strokeStyle = f.color; c.lineWidth = 2;
         c.beginPath(); c.arc(ax, ay, s * (0.15 + 0.25 * k), 0, Math.PI * 2); c.stroke();
@@ -474,7 +474,7 @@ export class BoardRenderer {
         c.strokeStyle = f.color; c.lineWidth = 5;
         c.beginPath(); c.arc(ax, ay, s * (0.3 + 0.7 * k), 0, Math.PI * 2); c.stroke();
       } else if (f.kind === 'chain' && f.b) { // 번개 연쇄: 지그재그 선
-        const bx = (f.b[0] + 0.5) * s, by = (f.b[1] + 0.5) * s;
+        const [bx, by] = boardPt(this.geom, f.b[0] + 0.5, f.b[1] + 0.5);
         const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
         c.strokeStyle = f.color; c.lineWidth = 2.5; c.beginPath(); c.moveTo(ax, ay);
         for (let i = 1; i < 6; i++) { const q = i / 6, w = (i % 2 ? 1 : -1) * s * 0.12; c.lineTo(ax + dx * q + nx * w, ay + dy * q + ny * w); }
@@ -485,9 +485,9 @@ export class BoardRenderer {
         c.fillStyle = f.color;
         for (const d of [-1, 1]) { c.beginPath(); c.arc(ax + d * s * (0.1 + 0.35 * k), ay - s * 0.15 * Math.sin(k * Math.PI), s * 0.1, 0, Math.PI * 2); c.fill(); }
       } else if (f.kind === 'flash') { // 균열 도약: 출발·착지 칸이 번쩍(밝은 칸 + 퍼지는 테두리)
-        c.fillStyle = f.color; c.globalAlpha = a * 0.75; c.fillRect(f.a[0] * s, f.a[1] * s, s, s);
+        c.fillStyle = f.color; c.globalAlpha = a * 0.75; c.fillRect(...cellRect(this.geom, f.a));
         c.globalAlpha = a; c.strokeStyle = '#ffffff'; c.lineWidth = 3;
-        const g = s * 0.35 * k; c.strokeRect(f.a[0] * s - g, f.a[1] * s - g, s + 2 * g, s + 2 * g);
+        const g = s * 0.35 * k; { const [fx, fy] = boardPt(this.geom, f.a[0], f.a[1]); c.strokeRect(fx - g, fy - g, s + 2 * g, s + 2 * g); };
       } else if (f.kind === 'summon') { // 그림자 부르기: 보라 고리가 커짐
         c.strokeStyle = f.color; c.lineWidth = 4;
         c.beginPath(); c.arc(ax, ay, s * (0.4 + 1.4 * k), 0, Math.PI * 2); c.stroke();
@@ -558,16 +558,16 @@ export class BoardRenderer {
   private stunnedCell(cell: Cell, now: number): void {
     const c = this.ctx, s = this.cell;
     c.save();
-    c.fillStyle = 'rgba(60,64,72,0.62)'; c.fillRect(cell[0] * s + 1, cell[1] * s + 1, s - 2, s - 2);
-    c.strokeStyle = '#9aa0aa'; c.lineWidth = 2; c.setLineDash([4, 3]); c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
+    c.fillStyle = 'rgba(60,64,72,0.62)'; c.fillRect(...cellRect(this.geom, cell, 1));
+    c.strokeStyle = '#9aa0aa'; c.lineWidth = 2; c.setLineDash([4, 3]); c.strokeRect(...cellRect(this.geom, cell, 2));
     c.setLineDash([]);
     c.font = `bold ${Math.max(9, s * 0.24)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillStyle = '#e6e9ef'; c.fillText('멈춤', (cell[0] + 0.5) * s, (cell[1] + 0.5) * s);
+    c.fillStyle = '#e6e9ef'; c.fillText('멈춤', ...boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5));
     // 머리 위 도는 별 두 개
     for (let i = 0; i < 2; i++) {
       const an = now / 260 + i * Math.PI;
       c.fillStyle = '#ffd25a';
-      c.fillText('✦', (cell[0] + 0.5) * s + Math.cos(an) * s * 0.28, cell[1] * s + s * 0.12 + Math.sin(an) * s * 0.06);
+      { const [sx0, sy0] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.12); c.fillText('✦', sx0 + Math.cos(an) * s * 0.28, sy0 + Math.sin(an) * s * 0.06); };
     }
     c.restore();
   }
@@ -578,9 +578,9 @@ export class BoardRenderer {
     const c = this.ctx, s = this.cell;
     const a = 0.4 + 0.6 * Math.abs(Math.sin(now / 110));
     c.save();
-    c.fillStyle = `rgba(150,90,255,${0.35 * a})`; c.fillRect(cell[0] * s, cell[1] * s, s, s);
+    c.fillStyle = `rgba(150,90,255,${0.35 * a})`; c.fillRect(...cellRect(this.geom, cell));
     c.strokeStyle = `rgba(190,140,255,${a})`; c.lineWidth = 5; c.setLineDash([6, 4]); c.lineDashOffset = -now / 40;
-    c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
+    c.strokeRect(...cellRect(this.geom, cell, 2));
     c.restore();
   }
 
@@ -590,8 +590,8 @@ export class BoardRenderer {
     const a = 0.45 + 0.55 * Math.abs(Math.sin(now / 80));
     c.save();
     c.strokeStyle = `rgba(255,60,60,${a})`; c.lineWidth = 4;
-    c.strokeRect(to[0] * s + 2, to[1] * s + 2, s - 4, s - 4);
-    c.fillStyle = `rgba(255,60,60,${0.2 * a})`; c.fillRect(to[0] * s + 2, to[1] * s + 2, s - 4, s - 4);
+    c.strokeRect(...cellRect(this.geom, to, 2));
+    c.fillStyle = `rgba(255,60,60,${0.2 * a})`; c.fillRect(...cellRect(this.geom, to, 2));
     const br = Math.max(9, s * 0.22), by = Math.max(br, top - br - 2);
     c.globalAlpha = a; c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(px, by, br, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
@@ -605,8 +605,8 @@ export class BoardRenderer {
     const a = 0.45 + 0.55 * Math.abs(Math.sin(now / 90));
     c.save();
     c.strokeStyle = `rgba(255,70,70,${a})`; c.lineWidth = 4;
-    c.strokeRect(cell[0] * s + 2, cell[1] * s + 2, s - 4, s - 4);
-    const bx = (cell[0] + 0.5) * s, by = cell[1] * s - s * 0.05, br = Math.max(8, s * 0.2);
+    c.strokeRect(...cellRect(this.geom, cell, 2));
+    const [bx, by] = boardPt(this.geom, cell[0] + 0.5, cell[1] - 0.05), br = Math.max(8, s * 0.2);
     c.fillStyle = '#e23b3b'; c.beginPath(); c.arc(bx, Math.max(br, by), br, 0, Math.PI * 2); c.fill();
     c.fillStyle = '#fff'; c.font = `bold ${br * 1.4}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText('!', bx, Math.max(br, by) + 1);
@@ -708,7 +708,7 @@ export class BoardRenderer {
   /** 입구 번호 배지(입구 2개 맵, 그림 모드): 문 왼쪽 위에 경로 색 동그라미 + 번호 */
   private spawnNo(cell: Cell, i: number): void {
     const c = this.ctx, s = this.cell, r = Math.max(8, s * 0.2);
-    const x = cell[0] * s + r + 1, y = cell[1] * s + r + 1;
+    const [x0c, y0c] = boardPt(this.geom, cell[0], cell[1]), x = x0c + r + 1, y = y0c + r + 1;
     c.fillStyle = SPAWN_COLORS[i] ?? SPAWN_COLORS[0]; c.strokeStyle = '#141820'; c.lineWidth = 2;
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
     c.fillStyle = '#141820'; c.font = `bold ${r * 1.3}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -719,7 +719,7 @@ export class BoardRenderer {
   private joinMark(cell: Cell): void {
     const c = this.ctx, s = this.cell;
     c.save(); c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, s * 0.06); c.setLineDash([s * 0.12, s * 0.08]);
-    c.beginPath(); c.arc((cell[0] + 0.5) * s, (cell[1] + 0.5) * s, s * 0.32, 0, Math.PI * 2); c.stroke(); c.restore();
+    c.beginPath(); c.arc(...boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5), s * 0.32, 0, Math.PI * 2); c.stroke(); c.restore();
   }
 
   /** 판 위 알약 글자(숫자 외곽선). 판 밖으로 나가지 않게 안쪽으로 민다 */
@@ -740,18 +740,18 @@ export class BoardRenderer {
   private label(cell: Cell, bg: string, text: string, fg: string): void {
     const c = this.ctx, s = this.cell;
     c.fillStyle = bg;
-    c.fillRect(cell[0] * s + 1, cell[1] * s + 1, s - 2, s - 2);
+    c.fillRect(...cellRect(this.geom, cell, 1));
     c.fillStyle = fg;
     c.font = `bold ${Math.max(9, s * (text.length > 2 ? 0.24 : 0.34))}px system-ui`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(text, (cell[0] + 0.5) * s, (cell[1] + 0.42) * s);
+    c.fillText(text, ...boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.42));
     c.textBaseline = 'alphabetic';
   }
 
   private shape(cell: Cell, color: string, shape: string, glyph: string, alpha: number, edge?: string): void {
     const c = this.ctx, s = this.cell;
-    const cx = (cell[0] + 0.5) * s, cy = (cell[1] + 0.5) * s;
+    const [cx, cy] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5);
     const r = s * (shape === 'hexs' ? 0.3 : shape === 'hex' ? 0.38 : shape === 'wall' ? 0.46 : 0.4);
     c.globalAlpha = alpha;
     c.fillStyle = color;
@@ -777,7 +777,7 @@ export class BoardRenderer {
   /** 덫: 칸 안쪽 납작한 격자 판 + 작은 가시(적·경로보다 아래 층) */
   private trap(cell: Cell, color: string, alpha: number): void {
     const c = this.ctx, s = this.cell;
-    const x0 = cell[0] * s + s * 0.12, y0 = cell[1] * s + s * 0.12, w = s * 0.76;
+    const [x0, y0] = boardPt(this.geom, cell[0] + 0.12, cell[1] + 0.12), w = s * 0.76;
     c.save(); c.globalAlpha = 0.7 * alpha;
     c.fillStyle = 'rgba(40,30,20,0.55)'; c.fillRect(x0, y0, w, w);
     c.strokeStyle = color; c.lineWidth = Math.max(1.5, s * 0.04); c.strokeRect(x0, y0, w, w);
@@ -793,7 +793,7 @@ export class BoardRenderer {
   private dirArrow(cell: Cell, rot: number, color: string): void {
     const c = this.ctx, s = this.cell;
     const [dx, dy] = dirStep(rot);
-    const cx = (cell[0] + 0.5) * s, cy = (cell[1] + 0.5) * s;
+    const [cx, cy] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.5);
     const tx = cx + dx * s * 0.48, ty = cy + dy * s * 0.48, z = s * 0.16;
     c.save();
     c.fillStyle = color; c.strokeStyle = '#1a1030'; c.lineWidth = 1.5;
@@ -814,13 +814,13 @@ export class BoardRenderer {
       c.strokeStyle = on ? 'rgba(255,204,51,0.85)' : prep ? 'rgba(255,204,51,0.45)' : 'rgba(150,158,170,0.6)';
       c.fillStyle = on ? 'rgba(255,204,51,0.10)' : 'rgba(0,0,0,0)';
       c.lineWidth = on ? 2.5 : 1.5; c.setLineDash(on ? [] : [6, 5]);
-      c.beginPath(); c.arc((ring.cell[0] + 0.5) * s, (ring.cell[1] + 0.5) * s, ring.r * s, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.beginPath(); c.arc(...boardPt(this.geom, ring.cell[0] + 0.5, ring.cell[1] + 0.5), ring.r * s, 0, Math.PI * 2); c.fill(); c.stroke();
     }
     c.setLineDash([]);
     // L04 아래 글자: 켜짐 n초 / 냉각 n초
     for (const ring of m.pulseRings) {
       if (ring.left === undefined || ring.state === 'prep') continue;
-      const on = ring.state === 'on', tx = (ring.cell[0] + 0.5) * s, ty = (ring.cell[1] + 1.02) * s;
+      const on = ring.state === 'on', [tx, ty] = boardPt(this.geom, ring.cell[0] + 0.5, ring.cell[1] + 1.02);
       const label = `${on ? '켜짐' : '냉각'} ${Math.ceil(ring.left)}초`;
       c.font = `bold ${Math.max(10, s * 0.22)}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
       const w = c.measureText(label).width + 8, hgt = Math.max(13, s * 0.28);
@@ -833,18 +833,18 @@ export class BoardRenderer {
     for (const id of m.targetable) {
       const p = at(id); if (!p || id === m.target) continue;
       c.strokeStyle = `rgba(255,255,255,${0.45 + 0.4 * Math.abs(Math.sin(now / 280))})`; c.lineWidth = 2; c.setLineDash([5, 4]);
-      c.strokeRect(p[0] * s + 3, p[1] * s + 3, s - 6, s - 6);
+      c.strokeRect(...cellRect(this.geom, p, 3));
     }
     c.setLineDash([]);
     const tp = m.target ? at(m.target) : undefined;
-    if (tp) { c.strokeStyle = '#ffb347'; c.lineWidth = 4; c.strokeRect(tp[0] * s + 2, tp[1] * s + 2, s - 4, s - 4); }
+    if (tp) { c.strokeStyle = '#ffb347'; c.lineWidth = 4; c.strokeRect(...cellRect(this.geom, tp, 2)); }
     c.restore();
   }
 
   /** L04 상태 점: 왼쪽 아래. 켜짐 = 금색 번쩍, 냉각 = 회색 모래시계 */
   private pulsePip(cell: Cell, st: 'on' | 'cool', now: number): void {
     const c = this.ctx, s = this.cell;
-    const x = (cell[0] + 0.16) * s, y = (cell[1] + 0.84) * s, r = Math.max(6, s * 0.13);
+    const [x, y] = boardPt(this.geom, cell[0] + 0.16, cell[1] + 0.84), r = Math.max(6, s * 0.13);
     c.fillStyle = st === 'on' ? `rgba(255,204,51,${0.8 + 0.2 * Math.sin(now / 120)})` : '#6b7280';
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = st === 'on' ? '#fff7c2' : '#2a2f38'; c.lineWidth = 1.5; c.stroke();
@@ -855,7 +855,7 @@ export class BoardRenderer {
   /** 과부하 걸린 탑: 왼쪽 위 주황 번개 */
   private boltBadge(cell: Cell): void {
     const c = this.ctx, s = this.cell;
-    const x = (cell[0] + 0.16) * s, y = (cell[1] + 0.16) * s, r = Math.max(6, s * 0.13);
+    const [x, y] = boardPt(this.geom, cell[0] + 0.16, cell[1] + 0.16), r = Math.max(6, s * 0.13);
     c.fillStyle = '#ff8c1a'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#3a1a00'; c.lineWidth = 1; c.stroke();
     c.fillStyle = '#fff'; c.font = `bold ${r * 1.3}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -865,7 +865,7 @@ export class BoardRenderer {
   /** 인접 효과를 받는 탑: 오른쪽 위 작은 청록 점 + 개수 */
   private buffDot(cell: Cell, n: number): void {
     const c = this.ctx, s = this.cell;
-    const x = (cell[0] + 0.86) * s, y = (cell[1] + 0.14) * s, r = Math.max(5, s * 0.12);
+    const [x, y] = boardPt(this.geom, cell[0] + 0.86, cell[1] + 0.14), r = Math.max(5, s * 0.12);
     c.fillStyle = '#18a999'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#0b2b28'; c.lineWidth = 1; c.stroke();
     c.fillStyle = '#fff'; c.font = `bold ${r * 1.3}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -875,7 +875,7 @@ export class BoardRenderer {
   /** 그림 위 작은 글자 표시(보강 성벽 등 그림 없는 방벽 변형) */
   private badge(cell: Cell, glyph: string, color: string): void {
     const c = this.ctx, s = this.cell;
-    const x = (cell[0] + 0.5) * s, y = (cell[1] + 0.45) * s, r = Math.max(6, s * 0.15);
+    const [x, y] = boardPt(this.geom, cell[0] + 0.5, cell[1] + 0.45), r = Math.max(6, s * 0.15);
     c.fillStyle = 'rgba(20,16,10,0.75)'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
     c.strokeStyle = color; c.lineWidth = 2; c.stroke();
     c.fillStyle = color; c.font = `bold ${r * 1.5}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -888,7 +888,7 @@ export class BoardRenderer {
     c.save();
     c.strokeStyle = (SPAWN_COLORS[spawnIdx] ?? SPAWN_COLORS[0]) + 'b3'; c.lineWidth = Math.max(1.5, s * 0.035); c.lineJoin = 'round'; c.setLineDash([s * 0.18, s * 0.14]);
     c.beginPath();
-    p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s)));
+    p.forEach((q, i) => (i ? c.lineTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)) : c.moveTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5))));
     c.stroke();
     c.restore();
   }
@@ -897,7 +897,7 @@ export class BoardRenderer {
   private dirtPath(p: Cell[], tint: string, dim: boolean): void {
     if (p.length < 2) return;
     const c = this.ctx, s = this.cell;
-    const trace = () => { c.beginPath(); p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s))); };
+    const trace = () => { c.beginPath(); p.forEach((q, i) => (i ? c.lineTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)) : c.moveTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)))); };
     c.save();
     c.globalAlpha = dim ? 0.45 : 1;
     c.lineJoin = 'round'; c.lineCap = 'round';
@@ -911,7 +911,7 @@ export class BoardRenderer {
     for (let i = 1; i < p.length - 1; i += 2) {
       const a = p[i]!, b = p[i + 1]!;
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const mx = (a[0] + b[0] + 1) / 2 * s, my = (a[1] + b[1] + 1) / 2 * s, z = s * 0.11;
+      const [mx, my] = boardPt(this.geom, (a[0] + b[0] + 1) / 2, (a[1] + b[1] + 1) / 2), z = s * 0.11;
       c.beginPath();
       c.moveTo(mx + Math.cos(ang) * z, my + Math.sin(ang) * z);
       c.lineTo(mx + Math.cos(ang + 2.5) * z, my + Math.sin(ang + 2.5) * z);
@@ -926,14 +926,14 @@ export class BoardRenderer {
     const c = this.ctx, s = this.cell;
     if (this.art && this.artMode) { // 풀밭 위 대비: 어두운 테두리 먼저
       c.save(); c.strokeStyle = 'rgba(20,24,30,0.55)'; c.lineWidth = Math.max(5, s * 0.16); c.lineJoin = 'round'; if (dashed) c.setLineDash([8, 6]);
-      c.beginPath(); p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s))); c.stroke(); c.restore();
+      c.beginPath(); p.forEach((q, i) => (i ? c.lineTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)) : c.moveTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)))); c.stroke(); c.restore();
     }
     c.strokeStyle = color;
     c.lineWidth = Math.max(3, s * 0.1);
     c.lineJoin = 'round';
     if (dashed) c.setLineDash([8, 6]);
     c.beginPath();
-    p.forEach((q, i) => (i ? c.lineTo((q[0] + 0.5) * s, (q[1] + 0.5) * s) : c.moveTo((q[0] + 0.5) * s, (q[1] + 0.5) * s)));
+    p.forEach((q, i) => (i ? c.lineTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5)) : c.moveTo(...boardPt(this.geom, q[0] + 0.5, q[1] + 0.5))));
     c.stroke();
     c.setLineDash([]);
     // 방향 화살표(색상만이 아닌 모양 병행)
@@ -941,7 +941,7 @@ export class BoardRenderer {
     for (let i = 1; i < p.length - 1; i += 2) {
       const a = p[i]!, b = p[i + 1]!;
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      const mx = (a[0] + b[0] + 1) / 2 * s, my = (a[1] + b[1] + 1) / 2 * s, z = s * 0.16;
+      const [mx, my] = boardPt(this.geom, (a[0] + b[0] + 1) / 2, (a[1] + b[1] + 1) / 2), z = s * 0.16;
       c.beginPath();
       c.moveTo(mx + Math.cos(ang) * z, my + Math.sin(ang) * z);
       c.lineTo(mx + Math.cos(ang + 2.5) * z, my + Math.sin(ang + 2.5) * z);
