@@ -97,7 +97,10 @@ export class DeckFortressGame implements Game {
     const cs = this.combat;
     const wave = c.waves[s.wave - 1];
     const multi = c.board.spawns.length > 1;
-    const upcoming = s.phase === 'prep' && wave ? wave.groups.map((g) => (multi ? { enemyId: g.enemyId, count: g.count, spawn: g.spawn } : { enemyId: g.enemyId, count: g.count })) : [];
+    const groupsOf = (w: NonNullable<typeof wave>) => w.groups.map((g) => (multi ? { enemyId: g.enemyId, count: g.count, spawn: g.spawn } : { enemyId: g.enemyId, count: g.count }));
+    const upcoming = s.phase === 'prep' && wave ? groupsOf(wave) : [];
+    // VIS-02 V2-b: 전투 중 다음 웨이브(읽기만, 상태·저장 그대로)
+    const after = (s.phase === 'combat' || s.phase === 'paused') && s.wave < s.maxWave ? c.waves[s.wave] : undefined;
     return {
       wave: s.wave,
       totalWaves: s.maxWave,
@@ -135,6 +138,7 @@ export class DeckFortressGame implements Game {
       }),
       pileCounts: { draw: s.zones.draw.length, discard: s.zones.discard.length, pending: s.zones.pending.length },
       nextWave: upcoming,
+      ...(after ? { upcomingWave: { wave: s.wave + 1, groups: groupsOf(after) } } : {}),
       canUndo: s.phase === 'prep' && this.undoStack.length > 0,
     };
   }
