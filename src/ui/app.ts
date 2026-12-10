@@ -784,6 +784,9 @@ export class GameApp {
     this.mulSel = null;
     if (this.mazeTipOn()) this.markMazeTip(); // 첫 준비에서 봤으면 그 스테이지는 끝(다시 안 띄움)
     this.simSec = 0; this.lastShot.clear(); this.notice = ''; // 전투 시작: 화면 시계·사격 위치·준비 중 설명 정리
+    // VIS-02: 웨이브 진행(남은 적/전체)의 전체 = combatStarted.enemies(execute 결과라 handleEvents를 거치지 않음)
+    const cs = res.events.find((e) => e.type === 'combatStarted') as { enemies?: number } | undefined;
+    this.waveCount = { total: cs?.enemies ?? 0, done: 0 };
     this.clearSel();
     this.userPaused = false;
     this.refresh();
