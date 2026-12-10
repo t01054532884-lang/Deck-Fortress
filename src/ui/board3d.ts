@@ -16,6 +16,7 @@ import { HIT_GLOW, type Fx } from './boardRenderer';
 import { cardKind } from './cardFrame';
 import { PK } from './fxParticles';
 import { Batch, mergedLook, pickBatches } from './board3dBatch';
+import { PathPreview3D } from './board3dPath';
 import { newMarks, type BoardView, type PickMode, type RenderInfo } from './boardView';
 
 type Kind = 'arrow' | 'flame' | 'shell' | 'frost';
@@ -195,6 +196,8 @@ export class Board3D implements BoardView {
   faded = new Set<string>();
   private coreFaded = false;
   /** 세로 카메라 방향(입구 위·기지 아래)을 정하는 입구·기지 x */
+  /** ⑥ 길 미리보기 띠·+n칸(깊이 무시, 맨 위) */
+  readonly pathFx = new PathPreview3D();
   private gateX = 0;
   private coreX = 11;
   private cols = 12;
@@ -243,6 +246,7 @@ export class Board3D implements BoardView {
     // 문맥 잃음: 기본 동작(영구 잃음)을 막아 되살릴 기회를 얻고, 3초 안에 안 돌아오면 2D로(app.onFatal)
     this.canvas.addEventListener('webglcontextlost', this.onLost, false);
     this.canvas.addEventListener('webglcontextrestored', this.onRestored, false);
+    this.scene.add(this.pathFx.group);
     this.scene.add(this.sun, this.sun.target, this.boardGroup, this.marksGroup, this.projGroup, this.normalPts.pts, this.addPts.pts);
   }
 
@@ -545,6 +549,7 @@ export class Board3D implements BoardView {
     this.syncProjectiles(now);
     this.syncParticles(now);
     this.syncMarks(ghost, hlCells, focus);
+    this.pathFx.update(v.paths ?? [v.path], ghost, now, this.cam, this.h, this.renderer.getPixelRatio());
     if (this.coreObj) {
       const p = this.attack.coreGlow(now);
       const gem = this.coreObj.children[1] as Mesh;
@@ -620,6 +625,7 @@ export class Board3D implements BoardView {
     clearTimeout(this.lostTimer);
     this.canvas.removeEventListener('webglcontextlost', this.onLost, false);
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored, false);
+    this.pathFx.dispose();
     const geos = new Set<BufferGeometry>(), mts = new Set<Material>();
     this.scene.traverse((o) => {
       const m = o as Mesh;
