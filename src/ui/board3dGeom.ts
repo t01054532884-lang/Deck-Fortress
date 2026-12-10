@@ -1,6 +1,6 @@
 // 3D 시험(dev2-3d-spike): 판(칸) ↔ 3D 세계 ↔ 화면(px) 변환. DOM·WebGL 없이 three 수학만 써서 테스트에서도 같은 함수를 쓴다.
 // 세계 좌표: X = 판 x(칸), Z = 판 y(칸), Y = 높이(칸). 칸 [x, y]의 가운데 = (x + 0.5, 0, y + 0.5). 타일 윗면 = Y 0.
-import { PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { Box3, PerspectiveCamera, Plane, Ray, Raycaster, Vector2, Vector3 } from 'three';
 import type { Cell } from '../core/api';
 
 /** 내려다보는 각도(수평에서 위로, 도). 요청: 약 50~60° */
@@ -74,3 +74,37 @@ export function boardToScreen(cam: PerspectiveCamera, w: number, h: number, bx: 
 
 /** 판 좌표 → 세계 좌표 */
 export const boardToWorld = (bx: number, by: number, height = 0, out = new Vector3()): Vector3 => out.set(bx, height, by);
+
+/** 가림 검사용 물체: 칸 하나 + 높이(칸 단위) */
+export interface Occluder { cell: Cell; height: number }
+
+const occRay = new Ray();
+const occBox = new Box3();
+const occPt = new Vector3();
+const occHit = new Vector3();
+/**
+ * 가림 처리(3D-전환-기획 2.3·3D-0 판정 2장): 카메라에서 목표 칸 바닥(가운데 + 안쪽 네 귀)으로 가는 선이 지나는 물체 번호.
+ * 물체는 칸 상자(가로·세로 0.92칸, 높이 height)로 본다. 목표 칸에 있는 물체는 넣지 않는다.
+ */
+export function occluders(cam: PerspectiveCamera, targets: readonly Cell[], objs: readonly Occluder[]): Set<number> {
+  const out = new Set<number>();
+  if (!targets.length || !objs.length) return out;
+  const tk = new Set(targets.map((c) => `${c[0]},${c[1]}`));
+  cam.updateMatrixWorld();
+  const eye = cam.getWorldPosition(new Vector3());
+  for (const t of targets) {
+    for (const [dx, dz] of [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]] as const) {
+      occPt.set(t[0] + dx, 0.01, t[1] + dz);
+      const len = eye.distanceTo(occPt);
+      occRay.origin.copy(eye);
+      occRay.direction.copy(occPt).sub(eye).normalize();
+      objs.forEach((o, i) => {
+        if (out.has(i) || o.height <= 0.1 || tk.has(`${o.cell[0]},${o.cell[1]}`)) return;
+        occBox.min.set(o.cell[0] + 0.04, 0, o.cell[1] + 0.04);
+        occBox.max.set(o.cell[0] + 0.96, o.height, o.cell[1] + 0.96);
+        if (occRay.intersectBox(occBox, occHit) && eye.distanceTo(occHit) < len - 0.01) out.add(i);
+      });
+    }
+  }
+  return out;
+}
