@@ -1352,6 +1352,7 @@ export class GameApp {
     // VIS-02: 상태는 최대 2줄. 1줄 = 단계·웨이브·메뉴, 2줄 = 기지·보급(+덱 더미는 작은 아이콘, 탭하면 자세히)
     const pc = v.pileCounts;
     const pileText = `덱 ${pc.draw}장 · 버림 ${pc.discard}장 · 보류 ${pc.pending}장`;
+    const nSpawnsTop = spawnsOf(v).length;
     this.top.replaceChildren(
       h('div', { cls: 'toprow' },
         h('span', { cls: 'phase', textContent: phaseName }),
@@ -1363,6 +1364,9 @@ export class GameApp {
         h('span', { cls: 'stat', innerHTML: `기지 <b>${Math.max(0, Math.ceil(v.coreHp))}</b>/${v.coreMaxHp}` }),
         h('span', { cls: 'stat', innerHTML: `보급 <b>${v.supply}</b>` }),
         h('span', { cls: 'spacer' }),
+        // 3D 세로(판정 3D-1단계 세로카메라 2번): 다음 웨이브 한 줄을 손패 위 대신 HUD 둘째 줄 오른쪽에(style.css .root.r3d에서만 보임)
+        ...(prep && v.nextWave.length ? [h('span', { cls: 'topnext', textContent: v.nextWave.map((n) => `${nSpawnsTop > 1 ? `${(n.spawn ?? 0) + 1}·` : ''}${enemyName(n.enemyId)} ×${n.count}`).join(' · ') },
+          ...(v.nextWave.length === 1 ? [h('span', { cls: 'role', textContent: ` · ${enemyRole(v.nextWave[0]!.enemyId).split(' / ')[0]}` })] : []))] : []),
         h('button', { cls: 'piles', title: pileText, ariaLabel: pileText, onclick: () => this.toast(pileText) },
           h('span', { textContent: `🂠${pc.draw}` }), h('span', { textContent: `↻${pc.discard}` }), h('span', { textContent: `⏸${pc.pending}` }))),
     );

@@ -105,6 +105,8 @@ export class PathPreview3D {
     this.bands = []; this.pills = [];
   }
 
+  setPillsVisible(on: boolean): void { for (const p of this.pills) p.sprite.visible = on; }
+
   dispose(): void { this.clear(); this.key = ''; }
 }
 

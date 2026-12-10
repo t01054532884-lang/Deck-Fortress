@@ -18,6 +18,8 @@ export const SIDE_H = 0.45;
  */
 /** 세로 화면 카메라(3D-0 판정 3장): 판을 90° 돌려 입구 쪽이 화면 위, 기지 쪽이 화면 아래 */
 export const PORTRAIT_TILT_DEG = 60;
+/** 세로 시야각(3D-1단계 세로카메라 판정: 원근 차이를 1.15배 안으로). 가로는 FOV_DEG 30 */
+export const PORTRAIT_FOV_DEG = 20;
 /** 세로 좌우 여백(CSS px) */
 export const PORTRAIT_SIDE_PX = 8;
 
@@ -36,10 +38,11 @@ export interface CamOpts {
 }
 
 /** 화면이 세로이고 판이 가로로 길면 90° 돌려 본다. 입구가 기지보다 왼쪽이면 +90(입구 위), 오른쪽이면 -90 */
-export function cameraFor(w: number, h: number, gateX: number, coreX: number): CamOpts {
-  // 판 영역이 거의 정사각형 이상(세로 휴대폰에서 HUD~손패 사이)이면 돌린다. 가로 휴대폰 판 영역은 약 0.68
-  if (h < w * 0.9) return {};
-  return { yaw: coreX >= gateX ? 90 : -90, tilt: PORTRAIT_TILT_DEG, margin: 0.02, marginX: (2 * PORTRAIT_SIDE_PX) / Math.max(1, w), topH: 1.3 };
+export function cameraFor(w: number, h: number, gateX: number, coreX: number, portraitLayout = false): CamOpts {
+  // 세로 휴대폰 배치(.root.r3d 세로 CSS와 같은 조건)이거나 판 영역이 거의 정사각형 이상이면 돌린다. 가로 휴대폰 판 영역은 약 0.68.
+  // 배치로 정하는 까닭: 세로에서 카드를 고르면 아래 선택 칸이 커져 판 영역이 납작해져도 카메라가 가로로 뒤집히지 않게
+  if (!portraitLayout && h < w * 0.9) return {};
+  return { yaw: coreX >= gateX ? 90 : -90, tilt: PORTRAIT_TILT_DEG, fov: PORTRAIT_FOV_DEG, margin: 0.02, marginX: (2 * PORTRAIT_SIDE_PX) / Math.max(1, w), topH: 1.3 };
 }
 
 export function makeCamera(w: number, h: number, cols: number, rows: number, opts: CamOpts | number = {}): PerspectiveCamera {

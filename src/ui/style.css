@@ -970,4 +970,12 @@ html.kbd-on .hint.keys.kbdonly { display: flex !important; flex-wrap: wrap; colu
   .root.r3d .boardWrap { aspect-ratio: auto; width: 100%; height: 100%; }
   .root.r3d .boardWrap canvas.board3d { position: absolute; inset: 0; }
   .root.r3d .handbar { max-height: 38vh; }
+  /* 다음 웨이브 줄 → HUD 둘째 줄 오른쪽(시스템 13px). 손패 위 줄은 준비 단계에서 숨김(전투 중 패널은 그대로) */
+  .root.r3d { grid-template-columns: minmax(0, 1fr); }
+  .root.r3d .top, .root.r3d .top .toprow { min-width: 0; }
+  /* 둘째 줄 오른쪽에 자리가 모자라면(375) 그 줄 아래로 내려 한 줄 전체를 쓴다 */
+  .root.r3d .top .toprow { flex-wrap: wrap; row-gap: 0; }
+  .root.r3d .top .topnext { display: block; order: 9; flex: 1 0 auto; max-width: 100%; text-align: right; font: 600 13px system-ui, sans-serif; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .root.r3d .side .next:not(.combat), .root.r3d .side .nextH { display: none; }
 }
+.top .topnext { display: none; }
