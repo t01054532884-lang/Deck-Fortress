@@ -49,7 +49,7 @@ type PreviewV = PlacementPreview & { line?: Cell[]; buffTargets?: string[] };
 export const SPAWN_COLORS = ['#f2c14e', '#5fd3c6'] as const;
 // VIS-05 B1: 바뀔 길 = 하늘(--ally #6ec8ff) 반투명. 입구 2는 조금 밝게
 // VIS-05 B2: 흙길 위 점선·화살표 색(금색 계열 안 씀). 입구 2는 청록
-const DIRT_TINT = ['rgba(246,236,214,0.85)', 'rgba(127,224,212,0.9)'] as const;
+const DIRT_TINT = ['rgba(240,226,196,0.65)', 'rgba(127,224,212,0.7)'] as const; // 크림·베이지 알파 0.65(판정 073c4f1)
 const SPAWN_PREVIEW = ['rgba(110,200,255,0.85)', 'rgba(170,230,255,0.85)'] as const;
 /** 입구 목록·입구별 경로(입구 1개 맵이면 [spawn]·[path]) */
 export function spawnsOf(v: GameView): Cell[] { return v.board.spawns ?? [v.board.spawn]; }
@@ -193,7 +193,7 @@ export class BoardRenderer {
       }
     }
 
-    // 경로: 현재(금색 실선) + 미리보기(다르면 점선)
+    // 경로: 현재(그림 모드 = 흙길 + 크림 점선, 도형 모드 = 입구 색 실선) + 미리보기(다르면 하늘 점선)
     // 입구 2개: 입구별 색. 입구 2 경로는 입구 1 경로와 만나는 칸까지만 그리고 그 칸에 합류 표시
     const prevPaths = ghost && ghost.valid ? (gv?.paths ?? [ghost.path]) : null;
     const lines = paths.map((p, i) => {
@@ -490,7 +490,7 @@ export class BoardRenderer {
     const boss = v.enemies.find((e) => e.boss);
     // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
     if (boss) this.bossBar(boss, W * s, v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
-    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns], paths.flat(), (gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat());
+    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns], [...paths.flat(), ...pills.flatMap(([x, y]) => { const cx = Math.floor(x / s), cy = Math.floor(y / s); return [[cx - 1, cy], [cx, cy], [cx + 1, cy]] as Cell[]; })], (gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat());
     for (const [x, y, t, col] of pills) this.pill(x, y, t, col, W, H); // 건물·적·확대경 위에(확대경이 글자를 복사하지 않게)
   }
 
@@ -883,7 +883,8 @@ export class BoardRenderer {
     c.save();
     c.globalAlpha = dim ? 0.45 : 1;
     c.lineJoin = 'round'; c.lineCap = 'round';
-    c.strokeStyle = 'rgba(60,40,22,0.55)'; c.lineWidth = s * 0.62; trace(); c.stroke(); // 가장자리(그늘)
+    // 가장자리(그늘): 알파를 낮추고 바깥 1~2px을 흐리게 — 균일한 짙은 외곽선이 도형처럼 보이지 않게
+    c.save(); c.shadowColor = 'rgba(40,28,16,0.45)'; c.shadowBlur = 2; c.strokeStyle = 'rgba(60,40,22,0.32)'; c.lineWidth = s * 0.6; trace(); c.stroke(); c.restore();
     c.strokeStyle = 'rgba(150,112,70,0.78)'; c.lineWidth = s * 0.52; trace(); c.stroke(); // 흙
     c.strokeStyle = 'rgba(196,160,110,0.45)'; c.lineWidth = s * 0.22; trace(); c.stroke(); // 밟혀 밝은 가운데
     // 작은 점선 + 방향 화살표(입구 색)
