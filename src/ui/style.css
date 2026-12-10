@@ -833,3 +833,24 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
   .card .tags .tag > span { display: none; }
   .card .tags .ico { width: 15px; height: 15px; }
 }
+
+/* ───────── VIS-06 C1(S): 섬처럼 뜬 판 — 흙·바위 옆면(판 칸의 약 15%) + 판 아래 그림자, 판 밖 숲 가장자리(기존 타일, 코드 그라데이션) ─────────
+   옆면은 캔버스 밖 box-shadow라 클릭 판정(cellAt = 캔버스 사각형)에는 영향 없음. 옆면을 누르면 아무 칸도 안 골라진다 */
+.boardWrap canvas { border-radius: 3px;
+  box-shadow: 0 2px 0 #6e4f31, 0 4px 0 #5d4128, 0 6px 0 #4c3520, 0 7px 0 #3b2918, 0 16px 22px rgba(0, 0, 0, .65); }
+.root { isolation: isolate; }
+.boardWrap::before { content: ''; position: absolute; z-index: -1; pointer-events: none; inset: -6px -8px -10px;
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 50%, rgba(20, 30, 18, 0) 55%, rgba(14, 22, 12, .85) 100%),
+    linear-gradient(rgba(16, 30, 16, .62), rgba(16, 30, 16, .62)),
+    url('/art/tiles/tile_ground_a.png') 0 0 / 48px 48px repeat;
+  border-radius: 12px; filter: saturate(.8) brightness(.75); }
+/* 세로: 숲 가장자리가 판 아래로 이어져 판과 손패 사이가 빈 단색이 아니게(아래로 갈수록 어두워짐) */
+@media (orientation: portrait) and (max-width: 700px) {
+  .boardWrap::before { inset: -8px -8px auto; height: calc(100% + 60vh);
+    background:
+      linear-gradient(180deg, rgba(20, 17, 14, 0) 0%, rgba(20, 17, 14, 0) 45%, rgba(20, 17, 14, .7) 75%, var(--bg) 100%),
+      linear-gradient(rgba(16, 30, 16, .6), rgba(16, 30, 16, .6)),
+      url('/art/tiles/tile_ground_b.png') 0 0 / 40px 40px repeat;
+    border-radius: 0; }
+}
