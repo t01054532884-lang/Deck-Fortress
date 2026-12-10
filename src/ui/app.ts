@@ -142,6 +142,8 @@ export class GameApp {
     this.boardWrap.append(this.renderer.canvas);
     this.root.append(this.top, this.boardWrap, this.side, this.handbar);
     // VIS-03: 안내는 판 밖 자리(가로 = 오른쪽 패널 위, 세로 = 판과 손패 사이)에 둔다 — 판을 가리지 않고, 닫아도 판이 안 움직임
+    // VIS-06 C1: 판 밖 숲(판·안내·빈 자리 칸 뒤에 깔리는 배경). 기존 잔디 타일을 어둡게 — 묶음 F가 오면 교체
+    this.root.append(h('div', { cls: 'forest', ariaHidden: 'true' }));
     this.root.append(this.tutBox);
     // VIS-01/02: 개발 빌드는 빌드 줄을 판 밖(패널 맨 아래)에. 캡처마다 어떤 빌드인지 남도록. 제출 빌드는 없음
     if (DEV_MENU) { const tag = this.buildMeta(); tag.classList.add('buildtag'); this.root.append(tag); }
