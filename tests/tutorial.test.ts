@@ -35,6 +35,7 @@ describe('첫 플레이 안내(튜토리얼)', () => {
     const pv = g.view().tutorial!;
     expect(pv.highlight.cells).toEqual([cell]);
     expect(pv.popups.find((p) => p.id === 'preview')!.dismissible).toBe(true);
+    expect(pv.popups.find((p) => p.id === 'preview')!.text).toContain('하늘색 점선'); // VIS-05 B2
     // 추천 칸은 실제로 유효한 칸
     expect(g.preview(card, cell).valid).toBe(true);
 
@@ -77,6 +78,9 @@ describe('첫 플레이 안내(튜토리얼)', () => {
     expect(g.view().tutorial!.popups.length).toBeLessThanOrEqual(2);
     g.tutorialInput({ kind: 'dismiss', popupId: 'hint' });
     expect(g.view().tutorial!.popups.map((p) => p.id)).toEqual(['selectCell']);
+    // VIS-05 B2: 경로는 흙길(금색 아님)
+    expect(g.view().tutorial!.popups[0]!.text).toContain('흙길');
+    expect(g.view().tutorial!.popups[0]!.text).not.toContain('금색');
   });
 
   it('전술 카드를 고르면 타워 카드를 고르라는 힌트', () => {

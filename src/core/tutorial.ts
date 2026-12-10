@@ -34,8 +34,8 @@ const STEP_WAVE: Partial<Record<TutorialStep, number>> = { wave2Walls: 2, newEne
 const TEXT: Record<string, string> = {
   'tutorial.selectCard': '손패에서 공격 타워 카드를 눌러 고르세요.',
   'tutorial.selectCard.notBuilding': '이번에는 공격 타워 카드를 골라 보세요.',
-  'tutorial.selectCell': '적이 지나갈 금색 길 옆의 빈 칸을 누르세요. 표시한 칸은 사거리 안에 길이 많이 들어옵니다.',
-  'tutorial.preview': '초록 칸이면 설치할 수 있어요. 원은 사거리, 금색 선은 설치 뒤 적이 갈 길입니다.',
+  'tutorial.selectCell': '적이 지나갈 흙길 옆의 빈 칸을 누르세요. 표시한 칸은 사거리 안에 길이 많이 들어옵니다.',
+  'tutorial.preview': '초록 칸이면 설치할 수 있어요. 원은 사거리, 하늘색 점선은 설치 뒤 적이 갈 길입니다.',
   'tutorial.confirm': '확정 버튼을 누르면 보급을 쓰고 타워가 지어집니다.',
   'tutorial.undo': '잘못 놓았다면 되돌리기로 카드와 보급까지 원래대로 돌아갑니다. 한 번 눌러 보세요.',
   'tutorial.startCombat': '타워를 다시 놓고 전투 시작을 누르세요. 남은 손패는 다음 웨이브에 다시 섞입니다.',
