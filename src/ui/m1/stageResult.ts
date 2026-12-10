@@ -3,8 +3,7 @@
 // 오른쪽: 첫 클리어 보상 카드 — 뒷면으로 나왔다가 차례로 앞면이 된다(탭하면 바로). 덱 칸 늘어남·새로 열린 스테이지 안내.
 // 보상을 받았으면 "덱에 넣기" 바로가기(덱 편집에서 새 카드 표시).
 import type { StageCompletion } from '../../core/api';
-import { cardArtUrl } from '../art';
-import { applyCardFrame } from '../cardFrame';
+import { applyCardFrame, cardArtEl } from '../cardFrame';
 import { cardInfo } from '../cardInfo';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -29,10 +28,9 @@ export function outcomeTag(outcomes?: readonly string[]): { kind: string; text: 
 /** 뒷면 → 탭하면 앞면으로 뒤집히는 카드(결과 화면·팩 열기 공용). onOpen은 처음 뒤집힐 때 1번 */
 export function flipCard(cardId: string, title: string, ariaBack: string, onOpen?: () => void): { el: HTMLButtonElement; flip: () => void } {
   const ci = cardInfo(cardId);
-  const art = cardArtUrl(cardId);
   const front = h('div', { cls: 'srcard-front' },
     h('span', { cls: 'dcost', textContent: String(ci.cost) }),
-    h('div', { cls: 'srcard-art' }, ...(art ? [h('img', { src: art, alt: '' })] : [h('span', { textContent: ci.name.slice(0, 1) })])),
+    h('div', { cls: 'srcard-art' }, cardArtEl(cardId)),
     h('b', { textContent: title }),
     h('span', { cls: 'srcard-type', textContent: ci.type }),
     h('span', { cls: 'srcard-eff', textContent: ci.effect }));
@@ -93,7 +91,8 @@ export function renderStageResult(c: StageCompletion, info: StageResultInfo, act
     const row = h('div', { cls: 'srcards' });
     const flips: (() => void)[] = [];
     for (const [i, r] of reward.entries()) {
-      const fc = flipCard(r.cardId, r.count > 1 ? `${r.name} ×${r.count}` : r.name, `보상 카드 ${i + 1}`);
+      const nm = cardInfo(r.cardId).name; // 이름은 카드 데이터에서
+      const fc = flipCard(r.cardId, r.count > 1 ? `${nm} ×${r.count}` : nm, `보상 카드 ${i + 1}`);
       flips.push(fc.flip);
       // M2: 장마다 들어간 결과(§3) — 덱 제한이 차 있으면 강화 재료로 들어감
       const tag = outcomeTag(r.outcomes);
@@ -120,19 +119,20 @@ export function renderStageResult(c: StageCompletion, info: StageResultInfo, act
       h('span', { textContent: `이제 덱은 정확히 ${c.deckSlots.after}장이어야 출전할 수 있어요. 덱 편집에서 카드를 채워 주세요.` })));
   if (c.unlocked.length) right.append(h('div', { cls: 'srunlock', textContent: `새로 열림: ${c.unlocked.join(', ')}` }));
 
-  // 버튼: 보상을 받았으면 "덱에 넣기"가 먼저, 아니면 승리 = 지도, 패배 = 다시 하기
-  const btn = (label: string, fn: () => void, primary = false) => h('button', { cls: primary ? 'primary' : '', textContent: label, onclick: fn });
+  // 버튼(A4 판정): 승리 = "지도"(다음 판)가 금 버튼 1개, "덱에 넣기"는 초록 보조. 패배 = 다시 하기가 금
+  const btn = (label: string, fn: () => void, cls = '') => h('button', { cls, textContent: label, onclick: fn });
   // 덱에 넣을 수 있는 보상 = 장수가 늘어난 카드(새 카드·+1장). 강화 재료·조각으로만 들어갔으면 덱 편집 안내 안 함
   const addable = reward.filter((r) => !r.outcomes || r.outcomes.some((o) => o === 'new' || o === 'copy'));
   const ids = addable.map((r) => r.cardId);
   const needDeck = addable.length > 0 || c.deckSlots.after !== c.deckSlots.before;
   const buttons = won
-    ? [btn(needDeck ? '덱에 넣기' : '덱 편집', () => (needDeck ? act.onAddToDeck(ids) : act.onDeck()), needDeck), btn('지도', act.onMap, !needDeck), btn('다시 하기', act.onRetry)]
-    : [btn('다시 하기', act.onRetry, true), btn('덱 편집', act.onDeck), btn('지도', act.onMap)];
-  right.append(h('div', { cls: 'srbtns' }, ...buttons, h('button', { cls: 'srlog', textContent: '로그', title: '로그 내보내기', onclick: () => act.onExportLog() })));
+    ? [btn(needDeck ? '덱에 넣기' : '덱 편집', () => (needDeck ? act.onAddToDeck(ids) : act.onDeck()), needDeck ? 'ok' : ''), btn('다시 하기', act.onRetry), btn('지도', act.onMap, 'gold')]
+    : [btn('덱 편집', act.onDeck), btn('지도', act.onMap), btn('다시 하기', act.onRetry, 'gold')];
+  // 버튼 줄은 스크롤 영역 밖 아래 고정 줄
+  const bar = (h('div', { cls: 'srbtns' }, ...buttons, h('button', { cls: 'srlog', textContent: '로그', title: '로그 내보내기', onclick: () => act.onExportLog() })));
 
   const top = h('header', { cls: 'm1top' },
     h('b', { cls: 'm1title', textContent: `${info.stageId} ${info.stageName}` }),
     h('span', { cls: 'm1grow' }));
-  return h('div', { cls: 'm1screen stageresult' + (won ? ' won' : ' lost') }, top, h('div', { cls: 'srbody' }, left, right));
+  return h('div', { cls: 'm1screen stageresult' + (won ? ' won' : ' lost') }, top, h('div', { cls: 'srbody' }, left, right), bar);
 }

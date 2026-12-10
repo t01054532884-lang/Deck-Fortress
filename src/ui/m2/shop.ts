@@ -4,7 +4,7 @@
 import type { AdRewardKind, AdRewardStatus, DailySingle, PackOdds, ProfileData } from '../../core/api';
 import type { ShopConfig } from '../../content/types';
 import { cardArtUrl } from '../art';
-import { applyCardFrame } from '../cardFrame';
+import { applyCardFrame, cardPlaceholder } from '../cardFrame';
 import { cardInfo } from '../cardInfo';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -182,6 +182,7 @@ function shardsTab(p: ProfileData, cfg: ShopConfig, shards: number, act: ShopAct
       h('span', { cls: 'cname', textContent: ci.name }),
       h('span', { cls: 'cfoot', textContent: maxed(id) ? `${r} · 최대` : `${r} · 조각 ${num(craft[r] ?? 0)}` }));
     applyCardFrame(b, id);
+    if (!art) b.prepend(cardPlaceholder(id));
     if (art) b.style.setProperty('--art', `url("${art}")`);
     b.dataset.card = id;
     return b;
