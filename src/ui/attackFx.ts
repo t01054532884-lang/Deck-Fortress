@@ -149,11 +149,13 @@ export class AttackFx {
     if (!this.shells.length) return;
     c.save();
     for (const sh of this.shells) {
-      const k = Math.min(1, (now - sh.t) / sh.flight);
-      if (now - sh.t > sh.flight) continue;
+      // 비행 동안 0.35 → 0.6칸으로 커지고 처음부터 잘 보이게(2배속 비행 ~0.2초), 착탄 뒤 0.1초 동안 옅어짐
+      const age = now - sh.t, after = age - sh.flight, fade = this.ms(100);
+      if (after > fade) continue;
+      const k = Math.min(1, age / sh.flight);
       const [tx, ty] = boardPt(g, sh.to[0], sh.to[1] + 0.2);
       const r = boardLen(g, 0.35 + 0.25 * k);
-      c.globalAlpha = 0.35 + 0.35 * k;
+      c.globalAlpha = (0.5 + 0.3 * k) * (after > 0 ? 1 - after / fade : 1);
       c.save(); c.translate(tx, ty); c.scale(1, 0.5); // 납작한 타원(세로 0.5)
       c.drawImage(this.dot('#000000'), -r, -r, r * 2, r * 2);
       c.restore();
@@ -236,7 +238,7 @@ export class AttackFx {
     if (import.meta.env.DEV) { this.cones.push({ cx, cy, base, range, t: now }); if (this.cones.length > 16) this.cones.shift(); }
     this.burst(15, now, () => {
       const an = base + (Math.random() * 2 - 1) * half * 0.9;
-      const T = this.ms(360 + Math.random() * 160) / 1000; // 화면 수명(초, 배속 적용 뒤)
+      const T = this.ms(420 + Math.random() * 180) / 1000; // 화면 수명(초, 배속 적용 뒤). 밝은 구간(85%)이 발사 간격 0.5초를 덮어 사이가 끊기지 않게
       const st = 0.18 + Math.random() * 0.08;
       const reach = st + (range - 0.12 - st) * Math.sqrt(0.15 + 0.85 * Math.random()); // 끝 거리 ≤ 사거리, 먼 쪽 많이
       const R = reach - st;
