@@ -818,3 +818,6 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
   .root { grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto auto auto; align-content: stretch;
     grid-template-areas: 'top' 'board' 'tut' 'next' '.' 'hand' 'ctx' 'start' 'build'; }
 }
+/* 조작 줄 대기 상태: 순서 안내 글자는 숨기고 되돌리기만 */
+.ctx.idle .sel > .idlehint { display: none !important; }
+.ctx.idle .sel:not(:has(> :not(.idlehint))) { display: none; }
