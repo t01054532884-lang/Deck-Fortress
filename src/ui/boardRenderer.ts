@@ -490,7 +490,7 @@ export class BoardRenderer {
     const boss = v.enemies.find((e) => e.boss);
     // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
     if (boss) this.bossBar(boss, W * s, v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
-    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns, ...paths.flat()], (gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat());
+    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns], paths.flat(), (gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat());
     for (const [x, y, t, col] of pills) this.pill(x, y, t, col, W, H); // 건물·적·확대경 위에(확대경이 글자를 복사하지 않게)
   }
 
@@ -619,8 +619,9 @@ export class BoardRenderer {
    * 선택 확대경: 고른 칸 둘레(2칸 폭, 위로 조금 더)를 확대해 모서리에 그린다.
    * 크기 = 전장 높이의 40% 이하. 고른 칸의 반대쪽(좌우) 위 모서리부터, 고른 칸이나 기지·입구와 겹치면 다음 모서리.
    */
-  /** avoid = 기지·입구·지금 경로 칸, pathCells = 바뀔 경로 칸 */
-  private magnifier(f: Cell, W: number, H: number, ghost: PlacementPreview | null, avoid: Cell[], pathCells: Cell[] = []): void {
+  /** hard = 기지·입구(절대 안 덮음), curCells = 지금 경로 칸, pathCells = 바뀔 경로 칸 */
+  private magnifier(f: Cell, W: number, H: number, ghost: PlacementPreview | null, hard: Cell[], curCells: Cell[] = [], pathCells: Cell[] = []): void {
+    const avoid = [...hard, ...curCells];
     const c = this.ctx, s = this.cell, d = this.dpr;
     const span = 2;
     // VIS-02 P1: 2.5칸 이하(기존 3.2칸), 판 높이 40% 이하. 아래에서 다 겹치면 2칸으로 줄인다
@@ -645,8 +646,9 @@ export class BoardRenderer {
       return cs.length ? cs.reduce((b, q) => (n(q[0], q[1], pathCells) < n(b[0], b[1], pathCells) ? q : b)) : null;
     };
     let at = pick();
-    if (!at || n(at[0], at[1], pathCells) > 0) { const big = box; box = Math.min(box, span * s); const small = pick(); if (small) at = small; else box = big; }
-    const cost = ([x, y]: [number, number]) => (hit(x, y, f) ? 1e6 : 0) + n(x, y, avoid) * 1000 + n(x, y, pathCells);
+    if (!at || n(at[0], at[1], pathCells) > 0) { const big = box; box = Math.min(box, span * s); const small = pick(); if (small) at = small; else if (at) box = big; }
+    // 판 가장자리에 길이 도는 맵(2-3 등): 2칸 크기로, 고른 칸·기지·입구는 절대 피하고 경로를 가장 적게 덮는 모서리
+    const cost = ([x, y]: [number, number]) => (hit(x, y, f) ? 1e6 : 0) + n(x, y, hard) * 1e4 + n(x, y, curCells) + n(x, y, pathCells);
     const [bx, by] = at ?? corners().reduce((best, cnd) => (cost(cnd) < cost(best) ? cnd : best));
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
