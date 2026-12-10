@@ -873,3 +873,10 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
 }
 /* ③ 판 옆면 아래 흙 가장자리가 숲 바닥에 살짝 번져 판과 이어지게 */
 .boardWrap canvas { box-shadow: 0 2px 0 #6e4f31, 0 4px 0 #5d4128, 0 6px 0 #4c3520, 0 7px 0 #3b2918, 0 10px 8px -1px rgba(110, 80, 50, .55), 0 18px 22px rgba(0, 0, 0, .45); }
+/* VIS-06 C1(219da3c 판정): 숲 아래쪽 — 가장 어두운 곳도 잔디 기준 55~60%까지만, 끝은 검정 대신 --panel 갈색으로 녹임 */
+@media (orientation: portrait) and (max-width: 700px) {
+  .forest { background:
+      linear-gradient(180deg, rgba(41, 35, 28, 0) 70%, rgba(41, 35, 28, .55) 90%, var(--panel) 100%),
+      linear-gradient(rgba(12, 18, 10, .3), rgba(12, 18, 10, .3)),
+      url('/art/tiles/tile_ground_a.png') 0 0 / 31px 31px repeat; }
+}
