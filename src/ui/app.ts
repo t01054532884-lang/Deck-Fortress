@@ -1365,7 +1365,8 @@ export class GameApp {
         h('span', { cls: 'stat', innerHTML: `보급 <b>${v.supply}</b>` }),
         h('span', { cls: 'spacer' }),
         // 3D 세로(판정 3D-1단계 세로카메라 2번): 다음 웨이브 한 줄을 손패 위 대신 HUD 둘째 줄 오른쪽에(style.css .root.r3d에서만 보임)
-        ...(prep && v.nextWave.length ? [h('span', { cls: 'topnext', textContent: v.nextWave.map((n) => `${nSpawnsTop > 1 ? `${(n.spawn ?? 0) + 1}·` : ''}${enemyName(n.enemyId)} ×${n.count}`).join(' · ') },
+        // 준비 단계면 비어도 늘 만든다: 카드를 고른 동안 같은 자리·같은 높이에 상태 줄을 넣는다(⑥ 메모 교체형, 판 이동 0)
+        ...(prep ? [h('span', { cls: 'topnext', textContent: v.nextWave.map((n) => `${nSpawnsTop > 1 ? `${(n.spawn ?? 0) + 1}·` : ''}${enemyName(n.enemyId)} ×${n.count}`).join(' · ') },
           ...(v.nextWave.length === 1 ? [h('span', { cls: 'role', textContent: ` · ${enemyRole(v.nextWave[0]!.enemyId).split(' / ')[0]}` })] : []))] : []),
         h('button', { cls: 'piles', title: pileText, ariaLabel: pileText, onclick: () => this.toast(pileText) },
           h('span', { textContent: `🂠${pc.draw}` }), h('span', { textContent: `↻${pc.discard}` }), h('span', { textContent: `⏸${pc.pending}` }))),
@@ -1436,6 +1437,12 @@ export class GameApp {
       const hc = v.hand.find((c) => c.instanceId === this.sel!.inst);
       if (hc && !hc.playable) why = [`⊘ ${R(hc.reason) || '사용 불가'}`, false];
       if (why) selBox.append(h('div', { cls: `why ${why[1] ? 'ok' : 'bad'}`, textContent: why[0] }));
+      // 3D 세로: HUD 다음 웨이브 줄 자리를 상태 줄로(같은 높이). 예: "화염탑 · 보급 3 ✓ 설치 가능"
+      const tn = this.top.querySelector<HTMLElement>('.topnext');
+      if (tn) {
+        tn.replaceChildren(h('b', { textContent: `${ci.name} · 보급 ${ci.cost}` }), ...(why ? [h('span', { cls: why[1] ? 'ok' : 'bad', textContent: ` ${why[0].replace(/ — ③ 확정$/, '')}` })] : []));
+        tn.classList.add('status');
+      }
     } else {
       selBox.append(h('div', { cls: 'hint idlehint', textContent: prep ? '① 카드 탭 → ② 칸 탭 → ③ 확정' : '전투 중에는 건설할 수 없습니다.' }));
       if (this.mazeTipOn()) selBox.append(h('div', { cls: 'mazetip' }, h('span', { textContent: '💡 방벽으로 길을 늘리면 탑이 더 오래 쏴요' }), h('button', { cls: 'small', textContent: '✕', title: '닫기', ariaLabel: '안내 닫기', onclick: () => this.markMazeTip() })));
@@ -1453,7 +1460,9 @@ export class GameApp {
     // 상황별 조작 줄: 카드를 골랐을 때만 취소·회전(회전 가능한 카드만)·확정, 아니면 되돌리기 하나(할 게 있을 때만)
     const row: HTMLElement[] = this.sel ? [cancelBtn, ...(canRotate(this.sel.cardId) ? [rotBtn] : []), okBtn] : v.canUndo ? [undoSmall] : [];
     const idle = !this.sel && !this.mulSel;
-    const ctx = h('div', { cls: 'ctx' + (prep ? '' : ' fight') + (idle ? ' idle' : '') + (idle && !row.length && selBox.children.length <= 1 ? ' empty' : '') }, selBox,
+    // extra: 쉬는 중에도 보여 줄 것(안내 팁·알림·첫 손패 교체)이 있음 → 3D 세로는 이것만 판 아래쪽에 띄운다
+    const idleExtra = idle && !!selBox.querySelector(':scope > :not(.idlehint)');
+    const ctx = h('div', { cls: 'ctx' + (prep ? '' : ' fight') + (idle ? ' idle' : '') + (idleExtra ? ' extra' : '') + (idle && !row.length && selBox.children.length <= 1 ? ' empty' : '') }, selBox,
       ...(prep && !this.mulSel && row.length ? [h('div', { cls: 'btnrow n' + row.length }, ...row)] : []));
     this.side.replaceChildren(
       h('h3', { cls: 'nextH', textContent: prep ? '다음 적' : '적' }), next,
@@ -1496,13 +1505,23 @@ export class GameApp {
 
 
     const actions = h('div', { cls: 'actions' });
-    if (prep) actions.append(h('button', { cls: 'primary big' + hlBtn('startCombat'), onclick: () => this.startCombat() }, '전투 시작', kb('Space')));
-    else if (fighting) {
+    if (prep) {
+      // 3D 세로(⑥ 메모 교체형): 카드를 고르면 [전투 시작] 자리가 같은 높이의 [취소 | (회전) | 확정]으로 바뀐다. 확정은 금색, 엄지 쪽(오른쪽).
+      // 되돌리기도 이 줄의 작은 단추로(선택 칸이 생겼다 없어지며 판이 움직이지 않게). 다른 화면에서는 CSS로 숨김
+      if (v.canUndo && !this.sel) actions.append(h('button', { cls: 'big undomini' + hlBtn('undo'), title: '되돌리기 (Ctrl+Z)', ariaLabel: '되돌리기', onclick: () => this.undo() }, '↶'));
+      actions.append(h('button', { cls: 'primary big startbtn' + hlBtn('startCombat'), onclick: () => this.startCombat() }, '전투 시작', kb('Space')));
+      if (this.sel && !this.mulSel)
+        actions.append(h('div', { cls: 'selswap' },
+          h('button', { cls: 'big', onclick: () => this.clearSel() }, '취소'),
+          ...(canRotate(this.sel.cardId) ? [h('button', { cls: 'big', onclick: () => this.rotate() }, isDirectional(this.sel.cardId) ? '방향' : '회전')] : []),
+          h('button', { cls: 'big ok' + hlBtn('confirm'), disabled: !this.canConfirm(), onclick: () => this.confirmPlay() }, okBtn.textContent ?? '확정')));
+    } else if (fighting) {
       actions.append(h('button', { cls: 'big', onclick: () => this.togglePause() }, this.userPaused ? '▶ 계속' : '⏸ 일시정지', kb('Space')));
       actions.append(h('div', { cls: 'speedrow' },
         h('button', { cls: this.speed === 1 ? 'on' : '', textContent: '1x', onclick: () => this.setSpeed(1) }),
         h('button', { cls: this.speed === 2 ? 'on' : '', textContent: '2x', onclick: () => this.setSpeed(2) })));
     }
+    this.root.classList.toggle('selecting', prep && !!this.sel && !this.mulSel);
     this.handbar.replaceChildren(hand, actions);
     // VIS-02 V2-a: 안내가 가리키는 카드가 손패 스크롤 밖이면 그 카드로 스크롤(손패 칸 안에서만)
     const tgt = hand.querySelector<HTMLElement>('.card.tut-hl');
