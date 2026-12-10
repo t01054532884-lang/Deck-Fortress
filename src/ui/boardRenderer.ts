@@ -1,6 +1,7 @@
 // 전장 캔버스 렌더. 상태는 GameView만 읽는다.
 // 그림 모드(기본, 묶음 A 스프라이트)와 도형 모드(도형·색·문자, G1 비교용)를 artMode로 바꾼다.
 // 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
+import { AttackFx } from './attackFx';
 import { boardLen, boardPt, boxHitsCell, cellCenter, cellRect, fitBoard, inBoard as onBoard, screenToCell, type BoardGeom } from './boardGeom';
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ArtSet, CARD_ART, ENEMY_ART } from './art';
@@ -8,6 +9,13 @@ import enemiesData from '../../docs/gdd/data/enemies.json';
 import { cardInfo, dirStep, enemyName, isDirectional } from './cardInfo';
 
 /** shield = 앞 방패에 막힌 타격(회색 숫자 text가 위로), warn = 공성 망치 경고, stun = 탑 멈춤 순간, summon = 그림자 부르기 */
+/** VIS-08 피격 물듦: 피해 유형 색(물리=흰, 화염=주황, 냉기=하늘) → canvas filter */
+const HIT_FILTER: Record<string, string> = {
+  white: 'brightness(2.4) saturate(0.2)',
+  fire: 'sepia(1) saturate(6) hue-rotate(-18deg) brightness(1.35)',
+  cold: 'sepia(1) saturate(3) hue-rotate(150deg) brightness(1.45)',
+};
+
 export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison' | 'shield' | 'stun' | 'summon' | 'split' | 'chain' | 'flash'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string; text?: string }
 
 type Shape = 'square' | 'tri' | 'circle' | 'diamond' | 'hex' | 'hexs' | 'flat' | 'wall';
@@ -96,6 +104,8 @@ export class BoardRenderer {
   geom: BoardGeom = { cell: 1, cols: 12, rows: 8 };
   /** 칸 단위 길이 → px(boardGeom.boardLen). 반지름·두께·여백도 같은 변환을 거친다 */
   private len(v: number): number { return boardLen(this.geom, v); }
+  /** VIS-08 공격 연출 공통 장치(입자 풀·탑/적 변형·기지 맥동). app이 이벤트를 넣고 여기서 그린다 */
+  readonly attack = new AttackFx();
 
   resize(w: number, h: number, cols: number, rows: number): void {
     this.dpr = window.devicePixelRatio || 1;
@@ -244,13 +254,13 @@ export class BoardRenderer {
     // 건물(그림 모드: 아래 줄이 앞에 오도록 y 순서로, 입구·기지 포함)
     if (art?.get('core_beacon')) {
       // 그림이 없는 새 카드는 도형으로(방벽 계열은 방벽 블록 + 표시)
-      const items: { cell: Cell; name?: string; card?: string }[] = [...spawns.map((cell) => ({ cell, name: 'spawn_gate' })), { cell: core, name: 'core_beacon' }];
+      const items: { cell: Cell; name?: string; card?: string; ent?: string }[] = [...spawns.map((cell) => ({ cell, name: 'spawn_gate' })), { cell: core, name: 'core_beacon' }];
       for (const st of structs) {
         if (isTrap(st)) continue;
         for (const cell of st.cells) {
           const named = CARD_ART[st.cardId];
           const wall = cardInfo(st.cardId).tags.includes('wall');
-          items.push(named && art.get(named) ? { cell, name: named } : wall ? { cell, name: (cell[0] + cell[1]) & 1 ? 'wall_block_b' : 'wall_block_a', card: st.cardId } : { cell, card: st.cardId });
+          items.push(named && art.get(named) ? { cell, name: named, ent: st.entityId } : wall ? { cell, name: (cell[0] + cell[1]) & 1 ? 'wall_block_b' : 'wall_block_a', card: st.cardId } : { cell, card: st.cardId });
         }
       }
       items.sort((a, b) => a.cell[1] - b.cell[1] || a.cell[0] - b.cell[0]);
@@ -266,7 +276,16 @@ export class BoardRenderer {
       }
       c.restore();
       for (const it of items) {
-        if (it.name) art.draw(c, it.name, ...boardPt(this.geom, it.cell[0] + 0.5, it.cell[1] + 0.92), s);
+        if (it.name) {
+          const [ix, iy] = boardPt(this.geom, it.cell[0] + 0.5, it.cell[1] + 0.92);
+          const xf = it.ent ? this.attack.towerXform(it.ent, now) : it.name === 'core_beacon' ? this.corePulseXf(now) : null;
+          if (xf) { // VIS-08: 반동·눌림·떨림(그림 발 위치 기준 변형) + 발광
+            c.save(); c.translate(ix + xf.dx, iy + xf.dy); c.scale(xf.sx, xf.sy); c.translate(-ix, -iy);
+            const d = art.draw(c, it.name, ix, iy, s);
+            c.restore();
+            if (xf.glow && d) { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.7 * xf.glow.a; const g = this.len(0.42); c.drawImage(this.attack.dot(xf.glow.color), ix - g, (d.top + iy) / 2 - g, g * 2, g * 2); c.restore(); }
+          } else art.draw(c, it.name, ix, iy, s);
+        }
         const sty = it.card ? STRUCT_STYLE[it.card] : undefined;
         if (it.card && !it.name) this.shape(it.cell, sty?.color ?? '#888', sty?.shape ?? 'square', sty?.glyph ?? '?', 1, sty?.edge);
         else if (sty?.glyph && it.name?.startsWith('wall_block')) this.badge(it.cell, sty.glyph, sty.edge ?? '#fff');
@@ -385,6 +404,7 @@ export class BoardRenderer {
     const seen = new Set<number>();
     // 균열 갑옷(보스 오라): 반경 원(옅게). 적보다 먼저 바닥에
     const leaps: { px: number; top: number; to: Cell }[] = [];
+    const bars: [number, number, number, number][] = [];
     for (const e of v.enemies) {
       const ar = AURA_R.get(e.enemyId);
       if (!ar) continue;
@@ -415,7 +435,13 @@ export class BoardRenderer {
         this.facing.set(e.spawnId, { x: e.x, dir });
         const bob = Math.abs(Math.sin(now / 140 + e.spawnId)) * this.len(0.04); // 걷기 대신 통통 튀기
         if (e.slowed) { c.fillStyle = 'rgba(111,227,255,0.45)'; c.beginPath(); c.ellipse(px, py + this.len(0.24), this.len(0.3), this.len(0.1), 0, 0, Math.PI * 2); c.fill(); }
-        const d = art.draw(c, name, px, py + this.len(0.26) - bob, s, dir < 0, crowd ? 0.82 : 1);
+        const hx = this.attack.enemyXform(e.spawnId, now);
+        let d: { top: number } | null;
+        if (hx) { // VIS-08 피격: 피해 유형 색으로 물듦 + 맞은 반대쪽으로 1~2px 밀림
+          c.save(); c.filter = HIT_FILTER[hx.color] ?? 'none';
+          d = art.draw(c, name, px + hx.dx, py + this.len(0.26) - bob + hx.dy, s, dir < 0, crowd ? 0.82 : 1);
+          c.restore();
+        } else d = art.draw(c, name, px, py + this.len(0.26) - bob, s, dir < 0, crowd ? 0.82 : 1);
         if (d) { top = d.top; r = this.len(0.3); }
       } else {
         c.fillStyle = st.color;
@@ -431,11 +457,8 @@ export class BoardRenderer {
       if (e.boss) { c.save(); c.strokeStyle = '#ffd25a'; c.lineWidth = 2; c.setLineDash([4, 3]); c.beginPath(); c.arc(px, py, r + this.len(0.1), 0, Math.PI * 2); c.stroke(); c.restore(); continue; } // 보스 체력은 위 막대로
       const w = this.len(0.6), hp = Math.max(0, e.hp / e.maxHp);
       if (hp >= 0.999) continue; // 다친 적만 체력바(밀집 시 가독성)
-      c.fillStyle = '#000a'; c.fillRect(px - w / 2, top - 7, w, 4);
-      c.fillStyle = hp > 0.5 ? '#3ecf6e' : hp > 0.25 ? '#f2c14e' : '#ff5a5a';
-      c.fillRect(px - w / 2, top - 7, w * hp, 4);
+      bars.push([px, top, w, hp]); // VIS-08: 체력 막대는 효과·입자 위에(나중에 그림)
     }
-    for (const l of leaps) this.leapMark(l.px, l.top, l.to, now);
     if (this.facing.size > seen.size) for (const id of this.facing.keys()) if (!seen.has(id)) this.facing.delete(id);
     if (this.shieldHit.size > seen.size) for (const id of this.shieldHit.keys()) if (!seen.has(id)) this.shieldHit.delete(id);
     // 적이 경로를 덮어도 길이 보이도록 얇은 경로선을 적 위에 한 번 더(W8 가독성)
@@ -496,6 +519,14 @@ export class BoardRenderer {
       }
       c.globalAlpha = 1;
     }
+    // VIS-08 입자(적·효과 위). 그다음 경고·체력 막대가 맨 위(기준 3장 3번)
+    this.attack.drawParticles(c, this.geom, now);
+    for (const [bx, top, w, hp] of bars) {
+      c.fillStyle = '#000a'; c.fillRect(bx - w / 2, top - 7, w, 4);
+      c.fillStyle = hp > 0.5 ? '#3ecf6e' : hp > 0.25 ? '#f2c14e' : '#ff5a5a';
+      c.fillRect(bx - w / 2, top - 7, w * hp, 4);
+    }
+    for (const l of leaps) this.leapMark(l.px, l.top, l.to, now);
     const boss = v.enemies.find((e) => e.boss);
     // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
     if (boss) this.bossBar(boss, this.len(W), v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
@@ -532,6 +563,14 @@ export class BoardRenderer {
   };
 
   /** 균열 갑옷으로 방어가 오른 적: 머리 위 작은 보라 방패(앞 방패 반원과 다른 모양) */
+  /** VIS-08 누출: 기지 그림이 2회 맥동(커졌다 돌아옴) + 빨간 빛 */
+  private corePulseXf(now: number): { dx: number; dy: number; sx: number; sy: number; glow?: { color: string; a: number } } | null {
+    const k = this.attack.corePulse(now);
+    if (!k) return null;
+    const m = this.attack.motion ? 0.08 * k : 0;
+    return { dx: 0, dy: 0, sx: 1 + m, sy: 1 + m, glow: { color: '#ff4a3a', a: k } };
+  }
+
   private armorIcon(x: number, y: number, h: number): void {
     const c = this.ctx;
     c.save(); c.fillStyle = '#9a7bff'; c.strokeStyle = '#1b1430'; c.lineWidth = 1.5;
