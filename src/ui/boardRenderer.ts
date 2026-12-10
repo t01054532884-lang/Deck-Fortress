@@ -190,6 +190,22 @@ export class BoardRenderer {
       }
     }
     for (const j of joins) this.joinMark(j);
+    const pills: [number, number, string, string][] = [];
+    // VIS-05 B1: 길 +n칸 — 미리보기 경로 길이 − 지금 경로 길이(UI 계산, 코어 그대로). 입구 2개면 입구마다, 막히면 빨강 '길 막힘'
+    if (ghost && prevPaths) {
+      const ds = paths.map((cur, i) => (prevPaths[i] ? prevPaths[i]!.length - cur.length : 0));
+      if (ds.some((d) => d !== 0)) ds.forEach((d, i) => {
+        if (!multi && d === 0) return;
+        const pv = prevPaths[i] ?? paths[i]!;
+        const at = pv[Math.max(0, pv.length - 3)] ?? pv[pv.length - 1]!; // 길 끝(기지) 조금 앞
+        const txt = (multi ? `입구${i + 1} ` : '') + (d > 0 ? `+${d}칸` : d < 0 ? `−${-d}칸` : '+0');
+        pills.push([(at[0] + 0.5) * s, (at[1] - 0.15 - i * 0.55) * s, txt, d > 0 ? '#6ec8ff' : d < 0 ? '#ffb36e' : '#b3a690']);
+      });
+    } else if (ghost && !ghost.valid && ghost.reason === 'BLOCKS_PATH') {
+      const f = ghost.cells[0];
+      const b = (ghost as { blockedSpawn?: number[] }).blockedSpawn;
+      if (f) pills.push([(f[0] + 0.5) * s, (f[1] - 0.2) * s, b?.length ? `길 막힘 · 입구 ${b.map((i) => i + 1).join('·')}` : '길 막힘 · 기지까지 길이 없어요', '#ff5a5a']);
+    }
 
     // 건물(그림 모드: 아래 줄이 앞에 오도록 y 순서로, 입구·기지 포함)
     if (art?.get('core_beacon')) {
@@ -432,6 +448,7 @@ export class BoardRenderer {
     const boss = v.enemies.find((e) => e.boss);
     // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
     if (boss) this.bossBar(boss, W * s, v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
+    for (const [x, y, t, col] of pills) this.pill(x, y, t, col, W, H); // 건물·적 위에
     if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns], [...paths.flat(), ...((gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat())]);
   }
 
@@ -616,6 +633,21 @@ export class BoardRenderer {
     const c = this.ctx, s = this.cell;
     c.save(); c.strokeStyle = '#fff'; c.lineWidth = Math.max(2, s * 0.06); c.setLineDash([s * 0.12, s * 0.08]);
     c.beginPath(); c.arc((cell[0] + 0.5) * s, (cell[1] + 0.5) * s, s * 0.32, 0, Math.PI * 2); c.stroke(); c.restore();
+  }
+
+  /** 판 위 알약 글자(숫자 외곽선). 판 밖으로 나가지 않게 안쪽으로 민다 */
+  private pill(cx: number, cy: number, text: string, color: string, W: number, H: number): void {
+    const c = this.ctx, s = this.cell;
+    const px = Math.max(12, Math.round(s * 0.36));
+    c.save();
+    c.font = `800 ${px}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const w = c.measureText(text).width + px * 0.9, h = px * 1.45;
+    const x = Math.min(Math.max(cx, w / 2 + 2), W * s - w / 2 - 2), y = Math.min(Math.max(cy, h / 2 + 2), H * s - h / 2 - 2);
+    c.fillStyle = 'rgba(20,16,12,0.88)'; c.strokeStyle = color; c.lineWidth = 2;
+    c.beginPath(); c.roundRect(x - w / 2, y - h / 2, w, h, h / 2); c.fill(); c.stroke();
+    c.lineJoin = 'round'; c.lineWidth = Math.max(2, px * 0.2); c.strokeStyle = '#000'; c.strokeText(text, x, y + 1);
+    c.fillStyle = color; c.fillText(text, x, y + 1);
+    c.restore();
   }
 
   private label(cell: Cell, bg: string, text: string, fg: string): void {

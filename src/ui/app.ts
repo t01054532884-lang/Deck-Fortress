@@ -10,7 +10,7 @@ import { trimLogLines } from '../platform/logTrim';
 import { setFakeAds } from '../platform/ads';
 import { DEV_MENU } from '../platform/buildFlags';
 import { buildInfo, buildLine } from '../platform/buildInfo';
-import { visScene, VIS_SEED } from './devCapture';
+import { visFrameScene, visScene, VIS_SEED } from './devCapture';
 import { openLoadScene, type LoadSceneFile, type LoadSceneRun } from '../core';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
@@ -220,15 +220,16 @@ export class GameApp {
       h('button', { textContent: 'G1 첫 플레이 안내로 새 게임', onclick: () => guard('안내를 켜고 새 게임을 시작합니다. 진행 중인 판이 사라집니다.', () => this.newGame(true)) }),
       h('button', { textContent: `로그 내보내기 (${this.logLines.length}줄)`, onclick: () => this.exportLog() }),
       h('button', { textContent: 'VIS 대표 장면 (1-3 · seed 7 · 배치 덮어쓰기, 저장 안 함)', onclick: () => guard('진행 중인 판은 그대로 두고 캡처용 판을 띄웁니다(저장 안 함).', () => this.visScene()) }),
+      h('button', { textContent: 'VIS 카드 프레임 5종 (손패 종류별, 저장 안 함)', onclick: () => guard('진행 중인 판은 그대로 두고 캡처용 판을 띄웁니다(저장 안 함).', () => this.visScene(true)) }),
       h('button', { textContent: '부하 장면: QA-036 (탑 20 · 적 60 · 2배속 60초)', onclick: () => void this.openLoad('qa036') }),
       h('button', { textContent: '부하 장면: 2-9 W8 보스 (2배속 60초)', onclick: () => void this.openLoad('boss29') }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
   }
 
   /** VIS 비교 캡처 전용 판(개발 메뉴). 보급·손패를 무시한 고정 배치라 저장하지 않는다. */
-  private visScene(): void {
+  private visScene(frames = false): void {
     let g;
-    try { g = visScene(); } catch (e) { this.toast(`VIS 장면 실패: ${(e as Error).message}`); return; }
+    try { g = frames ? visFrameScene() : visScene(); } catch (e) { this.toast(`VIS 장면 실패: ${(e as Error).message}`); return; }
     this.closeM1();
     this.log = this.newLog();
     this.game = instrumentGame(g, this.log, { seed: VIS_SEED });
@@ -783,6 +784,9 @@ export class GameApp {
     this.mulSel = null;
     if (this.mazeTipOn()) this.markMazeTip(); // 첫 준비에서 봤으면 그 스테이지는 끝(다시 안 띄움)
     this.simSec = 0; this.lastShot.clear(); this.notice = ''; // 전투 시작: 화면 시계·사격 위치·준비 중 설명 정리
+    // VIS-02: 웨이브 진행(남은 적/전체)의 전체 = combatStarted.enemies(execute 결과라 handleEvents를 거치지 않음)
+    const cs = res.events.find((e) => e.type === 'combatStarted') as { enemies?: number } | undefined;
+    this.waveCount = { total: cs?.enemies ?? 0, done: 0 };
     this.clearSel();
     this.userPaused = false;
     this.refresh();
@@ -1324,11 +1328,17 @@ export class GameApp {
         const b = art
           ? h('button', { cls: cls.join(' '), disabled: !prep, onclick: () => this.selectCard(c.instanceId, c.cardId) },
             h('span', { cls: 'cost' }, ...iconImg('supply', '보급'), h('b', { textContent: String(ci.cost) })),
+            h('span', { cls: 'gem ' + (RARITY_GEM[ci.rarity ?? ''] ?? 'r0'), title: ci.rarity ?? '' }),
             h('span', { cls: 'cn', textContent: ci.name }), tagRow(c.cardId))
           : h('button', { cls: cls.join(' '), disabled: !prep, onclick: () => this.selectCard(c.instanceId, c.cardId) },
-            h('span', { cls: 'cost', textContent: `◆${ci.cost}` }), h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
+            h('span', { cls: 'cost' }, ...iconImg('supply', '보급'), h('b', { textContent: String(ci.cost) })),
+            h('span', { cls: 'gem ' + (RARITY_GEM[ci.rarity ?? ''] ?? 'r0'), title: ci.rarity ?? '' }),
+            h('span', { cls: 'cn', textContent: ci.name }), h('span', { cls: 'ct', textContent: ci.type }));
         if (art) b.style.backgroundImage = `url("${art}")`;
-        if (c.reason) b.append(h('span', { cls: 'cr', textContent: R(c.reason) }));
+        // A4: 보급이 모자라 못 쓰는 카드는 흑백 + '보급 −n'
+        const short = ci.cost - v.supply;
+        if (!c.playable && short > 0) { b.classList.add('poor'); b.append(h('span', { cls: 'cr short', textContent: `보급 −${short}` })); }
+        else if (c.reason) b.append(h('span', { cls: 'cr', textContent: R(c.reason) }));
         b.dataset.inst = c.instanceId;
         hand.append(b);
       }
@@ -1786,7 +1796,10 @@ function tagRow(cardId: string, compact = false): HTMLElement {
 }
 
 /** VIS-07(VIS-02에 합침): 카드 틀 색을 정하는 종류. 타워·건설(방벽·덫·지원)·전술 */
-function cardKind(cardId: string): 'tower' | 'build' | 'tactic' {
+/** VIS-02 A4: 카드 프레임 5종(타워 청동·건설 돌·덫 녹슨 철·전술 보라 수정·지원 초록 나무) */
+function cardKind(cardId: string): 'tower' | 'build' | 'trap' | 'tactic' | 'support' {
   const t = cardInfo(cardId).type;
-  return t === '타워' ? 'tower' : t === '전술' ? 'tactic' : 'build';
+  return t === '타워' ? 'tower' : t === '전술' ? 'tactic' : t === '덫' ? 'trap' : t === '지원' ? 'support' : 'build';
 }
+/** 등급 보석(카드 보석 안에서만 쓰는 색) */
+const RARITY_GEM: Record<string, string> = { 기본: 'r0', 일반: 'r1', 희귀: 'r2', 영웅: 'r3', 전설: 'r4' };
