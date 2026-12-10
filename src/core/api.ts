@@ -80,7 +80,9 @@ export interface GameView {
    * frontShield: 앞 방패 배율(E04) — 진행 방향 앞쪽 탑에게 받는 피해 ×값.
    * auraArmor: 균열 갑옷(E07 오라)으로 오른 방어(오른 적에게 작은 방패 아이콘).
    */
-  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number; auraArmor?: number; leap?: { to: Cell; secondsLeft: number } }[];
+  enemies: { spawnId: number; enemyId: string; x: number; y: number; hp: number; maxHp: number; slowed: boolean; poisoned?: boolean; boss?: boolean; heading?: [number, number]; frontShield?: number; auraArmor?: number; leap?: { to: Cell; secondsLeft: number };
+    /** VIS-08: 감속 중일 때만(slowed = true와 같은 조건). amount = 실제 감속 비율(보스 감속 배율 반영, 0.4 = 40% 느림), secondsLeft = 남은 시간(1배속 기준 초) */
+    slow?: { amount: number; secondsLeft: number } }[];
   path: Cell[];
   /** 입구별 경로(입구 2개 맵에서만 있음). path = paths[0] */
   paths?: Cell[][];
