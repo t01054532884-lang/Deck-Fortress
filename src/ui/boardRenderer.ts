@@ -452,8 +452,8 @@ export class BoardRenderer {
     const boss = v.enemies.find((e) => e.boss);
     // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
     if (boss) this.bossBar(boss, W * s, v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
-    for (const [x, y, t, col] of pills) this.pill(x, y, t, col, W, H); // 건물·적 위에
     if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns], [...paths.flat(), ...((gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat())]);
+    for (const [x, y, t, col] of pills) this.pill(x, y, t, col, W, H); // 건물·적·확대경 위에(확대경이 글자를 복사하지 않게)
   }
 
   /** 앞 방패에 막힌 타격 시각(spawnId → performance.now). 앱이 enemyHit.shielded 때 기록 → 반원이 잠깐 밝아짐 */
