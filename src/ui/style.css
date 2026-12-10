@@ -764,11 +764,11 @@ button.ok { background: var(--btn-green); border-color: #5fd085; color: #fff; }
 button.primary { background: var(--btn-green); border-color: #5fd085; color: #fff; }
 button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
 /* 금 버튼: 준비 중 = 전투 시작. 카드를 고르는 동안은 확정이 금, 시작은 테두리 버튼으로 내려간다 */
-.actions .big.primary, .ctx button.ok:not(:disabled), .dialog button.primary:first-of-type {
+.actions .big.primary, .ctx button.ok:not(:disabled), .actions .selswap button.ok:not(:disabled), .dialog button.primary:first-of-type {
   background: var(--btn-gold); border-color: #ffe39a; color: #2a1c06; font-weight: 800; text-shadow: 0 1px 0 rgba(255, 255, 255, .35);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 3px 0 #8a6420; }
 .root:has(.card.sel-card) .actions .big.primary { background: var(--btn-face); border-color: #6a5a45; color: var(--text); text-shadow: none; box-shadow: inset 0 1px 0 rgba(255, 228, 180, .18), 0 2px 0 #120f0c; }
-.ctx button.ok:disabled { background: rgba(0, 0, 0, .25); border: 1px dashed #6a5a45; color: var(--muted); }
+.ctx button.ok:disabled, .actions .selswap button.ok:disabled { background: rgba(0, 0, 0, .25); border: 1px dashed #6a5a45; color: var(--muted); }
 /* 선택 표시는 하늘(아군·선택), 금테 아님 */
 .card.sel-card { outline: 3px solid var(--ally); outline-offset: 1px; background-color: var(--panel2); }
 /* 안내: 버튼 파랑 대신 따뜻한 패널 + 하늘 테두리, '확인'은 초록 보조 */
@@ -979,3 +979,28 @@ html.kbd-on .hint.keys.kbdonly { display: flex !important; flex-wrap: wrap; colu
   .root.r3d .side .next:not(.combat), .root.r3d .side .nextH { display: none; }
 }
 .top .topnext { display: none; }
+.actions .selswap, .actions .undomini { display: none; }
+/* 3D 세로 ⑥ 메모 교체형: 카드를 골라도 레이아웃 높이 변화 0(판 이동 0) */
+@media (orientation: portrait) and (max-width: 700px) {
+  .root.r3d { position: relative; }
+  /* 다음 웨이브/상태 줄은 늘 HUD 아래 한 줄(내용 길이로 줄 수가 바뀌지 않게) */
+  .root.r3d .top .topnext { flex-basis: 100%; height: 17px; line-height: 17px; }
+  /* 손패 카드의 "보급 −n"·사용 불가 글자는 카드 위에 겹쳐 그려 카드 높이를 바꾸지 않는다(배치 뒤 판이 줄지 않게) */
+  .root.r3d .hand .card { position: relative; }
+  .root.r3d .hand .card .cr { position: absolute; left: 3px; right: 3px; bottom: 3px; margin: 0; text-align: center; border-radius: 4px; }
+  .root.r3d .hand .card .cr:not(.short) { background: rgba(20, 16, 12, .82); }
+  .root.r3d .top .topnext.status b { color: var(--gold); font-weight: 700; }
+  .root.r3d .top .topnext.status .ok { color: var(--good, #6ae06a); }
+  .root.r3d .top .topnext.status .bad { color: var(--bad); }
+  /* 선택·첫 손패 교체 등 패널은 판 아래쪽에 띄움(배치에서 빠짐) — 고른 동안은 숨김(상태는 HUD, 단추는 아래 줄) */
+  /* 세로는 .side가 display: contents라 .ctx가 격자 칸 → .ctx를 판 칸 아래쪽에 띄운다(격자 칸을 차지하지 않음) */
+  .root.r3d .ctx { position: absolute; grid-area: board; align-self: end; justify-self: stretch; z-index: 3; margin: 0 4px 4px; }
+  .root.r3d .ctx.idle .btnrow { display: none; }
+  .root.r3d .ctx.idle:not(.extra), .root.r3d.selecting .ctx { display: none; }
+  .root.r3d .actions { flex-direction: row; }
+  .root.r3d .actions .undomini { display: block; flex: 0 0 var(--touch, 48px); padding: 0; font-size: 1.3em; }
+  .root.r3d.selecting .actions .startbtn { display: none; }
+  .root.r3d.selecting .actions .selswap { display: flex; flex: 1; gap: 6px; }
+  .root.r3d.selecting .actions .selswap > button { flex: 1; }
+  .root.r3d.selecting .actions .selswap > button.ok { flex: 1.4; }
+}

@@ -22,8 +22,12 @@ void main() {
   float core = exp(-pow(vAcross * 4.2, 2.0));          // center line
   float glow = exp(-pow(vAcross * 1.7, 2.0)) * 0.45;    // outer glow
   float flow = 0.7 + 0.3 * sin((vAlong * 2.2 - uTime * 2.4) * 3.14159); // brightness flowing toward core
-  float a = clamp((core + glow) * flow, 0.0, 1.0);
-  gl_FragColor = vec4(uColor * (0.8 + core * 0.6), a);
+  // chevrons pointing toward the core, about 1.1 cells apart, drifting slowly (memo: direction arrows)
+  float u = fract(vAlong * 0.9 - uTime * 0.7);
+  float d = abs(u - 0.5 + abs(vAcross) * 0.32);
+  float chev = (1.0 - smoothstep(0.035, 0.075, d)) * (1.0 - smoothstep(0.55, 0.8, abs(vAcross)));
+  float a = clamp((core + glow) * flow + chev * 0.9, 0.0, 1.0);
+  gl_FragColor = vec4(mix(uColor * (0.8 + core * 0.6), vec3(1.0), chev * 0.7), a);
 }`;
 
 /** 칸 가운데를 잇는 띠(꺾이는 곳은 마이터로 이어 겹침 없이). along = 길 시작부터 칸 거리, across = -1..1 */
