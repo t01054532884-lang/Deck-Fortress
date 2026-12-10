@@ -24,6 +24,7 @@
 | 기획팀 | 별도 세션 | 기획서 보완(모호한 규칙 확정안), 결정 기록, 플레이테스트 계획, P1 이후 명세 | `plan.json` |
 | 개발 1팀 | 별도 worktree | **코어**: `src/core` `src/sim` `src/content` + `tests` (도메인·명령·경로·덱·시뮬레이션·저장 직렬화) | `dev1.json` |
 | 개발 2팀 | 별도 worktree | **화면·플랫폼**: `src/ui` `src/platform` + Electron·Capacitor 셸, 입력/터치, 패키징·실기기 검증 | `dev2.json` |
+| 전장개선 기획 | 별도 세션 | **화면 개선(VIS) 기획만**: 요청서 해석·대표 장면·승인 기준·캡처 비교 판단. main 커밋·병합·팀 지시는 하지 않고 관리자팀(총괄)에 보낸다 (2026-12-10 제작자) | - |
 
 - 상태 파일 위치: `C:\Users\t0105\deckfortress-hq\status\` (저장소 밖, 모든 worktree에서 같은 파일). 형식은 그 폴더 README.md.
 - 상태 JSON은 **BOM 없이** 저장한다(PowerShell 5.1 `Out-File -Encoding utf8` 금지 → node 또는 `[IO.File]::WriteAllText(path, text, [Text.UTF8Encoding]::new($false))`).
