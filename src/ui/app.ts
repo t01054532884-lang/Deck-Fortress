@@ -1353,6 +1353,13 @@ export class GameApp {
         h('button', { cls: this.speed === 2 ? 'on' : '', textContent: '2x', onclick: () => this.setSpeed(2) })));
     }
     this.handbar.replaceChildren(hand, actions);
+    // VIS-02 V2-a: 안내가 가리키는 카드가 손패 스크롤 밖이면 그 카드로 스크롤(손패 칸 안에서만)
+    const tgt = hand.querySelector<HTMLElement>('.card.tut-hl');
+    if (tgt) {
+      const hb = hand.getBoundingClientRect(), tb = tgt.getBoundingClientRect();
+      if (tb.top < hb.top || tb.bottom > hb.bottom) hand.scrollTop += tb.top - hb.top - 8;
+      if (tb.left < hb.left || tb.right > hb.right) hand.scrollLeft += tb.left - hb.left - 8;
+    }
     requestAnimationFrame(() => this.layout());
   }
 

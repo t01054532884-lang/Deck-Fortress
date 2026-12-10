@@ -805,3 +805,16 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
   border-radius: 15px 15px 15px 4px; background: radial-gradient(circle at 35% 30%, #fff3c4 0, #f2c14e 35%, #a8741c 100%); border: 2px solid var(--frame-lo); }
 .card:not(.art) .cost b { font-size: 1.15em; font-weight: 900; color: #fff; -webkit-text-stroke: 3px #3a2408; paint-order: stroke fill; }
 .card:not(.art) .cost .ico { width: 14px; height: 14px; }
+
+/* ───────── VIS-02·03 판정 보완(f7d68f9) ───────── */
+/* V2-c: 덱·버림·보류 아이콘 — 크게·대비 높게(작은 알약) */
+.top .piles { font-size: .92em; color: var(--text); gap: 6px; }
+.top .piles > span { background: rgba(0, 0, 0, .32); border: 1px solid #5a4c3a; border-radius: 999px; padding: 1px 7px; line-height: 1.35; }
+/* VIS-03: 건너뛰기 누르는 자리 48px 이상(보이는 글자는 작게) */
+.tutpop .tutskip { position: relative; min-width: 48px; min-height: 48px !important; }
+.tutpop .tutskip::after { content: ''; position: absolute; inset: 0; min-width: 48px; min-height: 48px; }
+/* A3: 세로 = 손패·조작·시작을 화면 아래(한 손 영역)로 붙이고, 남는 높이는 판과 손패 사이에 */
+@media (orientation: portrait) and (max-width: 700px) {
+  .root { grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto auto auto; align-content: stretch;
+    grid-template-areas: 'top' 'board' 'tut' 'next' '.' 'hand' 'ctx' 'start' 'build'; }
+}
