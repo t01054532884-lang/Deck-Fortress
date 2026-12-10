@@ -646,6 +646,18 @@ export class BoardRenderer {
       return cs.length ? cs.reduce((b, q) => (n(q[0], q[1], pathCells) < n(b[0], b[1], pathCells) ? q : b)) : null;
     };
     let at = pick();
+    // 모서리가 모두 걸리면(가장자리를 도는 길) 판 안 빈 자리를 반 칸 간격으로 찾는다 — 고른 칸 반대쪽 위에 가까운 곳 우선
+    if (!at || n(at[0], at[1], pathCells) > 0) {
+      const tx = oppX === 'r' ? W * s : 0;
+      let best: [number, number] | null = null, bd = Infinity;
+      for (let y = m; y <= H * s - box - m; y += s / 2)
+        for (let x = m; x <= W * s - box - m; x += s / 2) {
+          if (hit(x, y, f) || n(x, y, avoid) || n(x, y, pathCells)) continue;
+          const dd = Math.hypot(x + box / 2 - tx, y);
+          if (dd < bd) { bd = dd; best = [x, y]; }
+        }
+      if (best) at = best;
+    }
     if (!at || n(at[0], at[1], pathCells) > 0) { const big = box; box = Math.min(box, span * s); const small = pick(); if (small) at = small; else if (at) box = big; }
     // 판 가장자리에 길이 도는 맵(2-3 등): 2칸 크기로, 고른 칸·기지·입구는 절대 피하고 경로를 가장 적게 덮는 모서리
     const cost = ([x, y]: [number, number]) => (hit(x, y, f) ? 1e6 : 0) + n(x, y, hard) * 1e4 + n(x, y, curCells) + n(x, y, pathCells);
