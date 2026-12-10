@@ -12,7 +12,8 @@ import { DEV_MENU } from '../platform/buildFlags';
 import { buildInfo, buildLine } from '../platform/buildInfo';
 import { visFrameScene, visScene, visStageScene, VIS_SEED } from './devCapture';
 import { openLoadScene, type LoadSceneFile, type LoadSceneRun } from '../core';
-import { Board3D } from './board3d';
+import type { Board3D } from './board3d';
+import type { BoardView, PickMode } from './boardView';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -69,7 +70,8 @@ export class GameApp {
   private game: Wrapped | null = null;
   private view: GameView | null = null;
   /** 3D 시험(dev2-3d-spike): 개발 메뉴에서 2D/3D를 고른다(df.render3d, 새로 고침). 둘 다 app이 쓰는 같은 겉모양 */
-  private renderer: BoardRenderer | Board3D = use3d() ? new Board3D() : new BoardRenderer();
+  /** 3D 1단계: 기본은 2D. 3D(개발 메뉴·?r3d=1)는 동적 import로 따로 받는다(2D 첫 화면 용량 그대로) */
+  private renderer: BoardView = new BoardRenderer();
   private sel: { inst: string; cardId: string } | null = null;
   private cand: Cell | null = null;
   /** 보드 누른 위치(관통탑 방향 끌기용) */
@@ -154,8 +156,9 @@ export class GameApp {
     if (DEV_MENU) { const tag = this.buildMeta(); tag.classList.add('buildtag'); this.root.append(tag); }
     host.append(this.root);
     new ResizeObserver(() => this.layout()).observe(this.boardWrap);
-    this.renderer.canvas.addEventListener('pointerdown', (e) => { this.downAt = { x: e.clientX, y: e.clientY }; });
-    this.renderer.canvas.addEventListener('pointerup', (e) => this.onBoardTap(e));
+    this.renderer.canvas.addEventListener('pointerdown', this.onCanvasDown);
+    this.renderer.canvas.addEventListener('pointerup', this.onCanvasUp);
+    if (use3d()) void this.load3d();
     window.addEventListener('keydown', (e) => this.onKey(e));
     // VIS-02: 단축키 글자 (Space)·(R)·(Esc)는 키보드가 있을 때만. 마우스 PC는 처음부터, 키를 누르면 켜고, 손가락으로 누르면 끈다
     const kbdRoot = document.documentElement;
@@ -233,10 +236,10 @@ export class GameApp {
       h('div', { cls: 'btnrow' }, ...(['C03', 'C04', 'C05', 'C06'] as const).map((id) => h('button', { textContent: `연출 시험장: ${cardInfo(id).name}`, onclick: () => void this.openArena(id) }))),
       h('button', { textContent: this.rec ? '녹화 멈추고 저장(webm)' : '판 녹화 시작(webm, 개발 빌드만)', onclick: () => { this.toggleRecord(); this.hideOverlay(); } }),
       h('button', { textContent: this.renderer.attack.showCone ? '화염 부채꼴 외곽선 끄기' : '화염 부채꼴 외곽선 보기(개발)', onclick: () => { this.renderer.attack.showCone = !this.renderer.attack.showCone; this.hideOverlay(); } }),
-      h('button', { textContent: use3d() ? '전장: 3D(시험) → 2D로 (다시 열림)' : '전장: 2D → 3D 시험으로 (다시 열림)', onclick: () => { try { localStorage.setItem('df.render3d', use3d() ? '0' : '1'); } catch { /* 저장소 없음 */ } location.reload(); } }),
-      ...(this.renderer instanceof Board3D ? [h('div', { cls: 'btnrow' },
-        h('button', { textContent: `3D 그림자: ${this.renderer.shadows ? '켬 → 끔' : '끔 → 켬'}`, onclick: () => { const r = this.renderer as Board3D; r.setShadows(!r.shadows); try { localStorage.setItem('df.3d.shadow', r.shadows ? '1' : '0'); } catch { /* */ } this.hideOverlay(); } }),
-        h('button', { textContent: `3D 화면 배율 상한: ${this.renderer.pixelRatio >= 2 ? '2 → 1' : '1 → 2'}`, onclick: () => { const r = this.renderer as Board3D; const n = r.pixelRatio >= 2 ? 1 : 2; r.setPixelRatioCap(n); try { localStorage.setItem('df.3d.dpr', String(n)); } catch { /* */ } this.hideOverlay(); } }),
+      h('button', { textContent: this.renderer.kind === '3d' ? '전장: 3D(시험) → 2D로' : '전장: 2D → 3D 시험으로', onclick: () => { const to3d = this.renderer.kind !== '3d'; try { localStorage.setItem('df.render3d', to3d ? '1' : '0'); } catch { /* 저장소 없음 */ } if (to3d) void this.load3d(); else this.setRenderer(new BoardRenderer()); this.hideOverlay(); } }),
+      ...(this.renderer.kind === '3d' ? [h('div', { cls: 'btnrow' },
+        h('button', { textContent: `3D 그림자: ${(this.renderer as Board3D).shadows ? '켬 → 끔' : '끔 → 켬'}`, onclick: () => { const r = this.renderer as Board3D; r.setShadows(!r.shadows); try { localStorage.setItem('df.3d.shadow', r.shadows ? '1' : '0'); } catch { /* */ } this.hideOverlay(); } }),
+        h('button', { textContent: `3D 화면 배율 상한: ${(this.renderer as Board3D).pixelRatio >= 2 ? '2 → 1' : '1 → 2'}`, onclick: () => { const r = this.renderer as Board3D; const n = r.pixelRatio >= 2 ? 1 : 2; r.setPixelRatioCap(n); try { localStorage.setItem('df.3d.dpr', String(n)); } catch { /* */ } this.hideOverlay(); } }),
         h('button', { textContent: 'GLB 불러오기 시험(직접 만든 모델)', onclick: () => { void (this.renderer as Board3D).loadGlb('models/sample.glb', [5, 3]).then((r) => { (window as unknown as { __glb: unknown }).__glb = r; console.info('GLB', JSON.stringify(r)); }, (e: unknown) => { (window as unknown as { __glb: unknown }).__glb = String(e); console.warn('GLB 실패', e); }); this.hideOverlay(); } }))] : []),
       h('button', { textContent: this.renderer.attack.lowQuality ? '연출 품질: 낮음 → 기본으로' : '연출 품질: 기본 → 낮음으로', onclick: () => { this.renderer.attack.setLowQuality(!this.renderer.attack.lowQuality); this.toast(this.renderer.attack.lowQuality ? '연출 품질 낮음(입자 50%, 반동 끔)' : '연출 품질 기본'); } }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
@@ -531,10 +534,54 @@ export class GameApp {
     else if (p === 'combat' || p === 'paused') this.togglePause();
   }
 
+  private readonly onCanvasDown = (e: PointerEvent): void => { this.downAt = { x: e.clientX, y: e.clientY }; };
+  private readonly onCanvasUp = (e: PointerEvent): void => this.onBoardTap(e);
+
+  /**
+   * 렌더러 바꿔 끼우기(2D ↔ 3D). 옛 렌더러는 dispose(GPU 자원·문맥 놓기), 캔버스 자리·입력·연출 설정은 이어받는다.
+   * 3D가 문맥을 잃고 못 되살리면(onFatal) 2D로 돌아간다.
+   */
+  private setRenderer(next: BoardView): void {
+    const old = this.renderer;
+    if (old === next) return;
+    old.canvas.removeEventListener('pointerdown', this.onCanvasDown);
+    old.canvas.removeEventListener('pointerup', this.onCanvasUp);
+    next.artMode = old.artMode;
+    next.attack.speed = old.attack.speed;
+    next.attack.setLowQuality(old.attack.lowQuality);
+    if (old.canvas.parentElement) old.canvas.replaceWith(next.canvas); else this.boardWrap.prepend(next.canvas);
+    old.dispose();
+    this.renderer = next;
+    next.canvas.addEventListener('pointerdown', this.onCanvasDown);
+    next.canvas.addEventListener('pointerup', this.onCanvasUp);
+    next.onFatal = (reason) => {
+      console.warn('3D 화면 중단 → 2D', reason);
+      this.setRenderer(new BoardRenderer());
+      this.toast('3D 화면을 계속 쓸 수 없어 2D 화면으로 바꿨어요');
+    };
+    this.hudKey = '';
+    this.layout();
+  }
+
+  /** 3D 렌더러를 받아서(동적 import) 끼운다. WebGL이 없거나 실패하면 2D 그대로 */
+  private async load3d(): Promise<boolean> {
+    try {
+      const m = await import('./board3d');
+      this.setRenderer(new m.Board3D());
+      return true;
+    } catch (e) {
+      console.warn('3D 화면 열기 실패', e);
+      this.toast('3D 화면을 열 수 없어 2D 화면으로 해요');
+      return false;
+    }
+  }
+
   private onBoardTap(e: PointerEvent): void {
     if (!this.view || this.overlay) return;
     const { width, height, core } = this.view.board;
-    const cell = this.renderer.cellAt(e.clientX, e.clientY, width, height);
+    // 3D-0 판정 2장: 카드를 고른 상태(배치)는 바닥 칸, 아니면 보이는 물체 먼저
+    const mode: PickMode = this.sel && needsCell(this.sel.cardId) ? 'place' : 'view';
+    const cell = this.renderer.cellAt(e.clientX, e.clientY, width, height, mode);
     if (!cell || this.view.phase !== 'prep' || this.mulSel) return;
     if (!this.sel) { this.inspect(cell); return; }
     if (needsTowerTarget(this.sel.cardId)) {
@@ -554,7 +601,7 @@ export class GameApp {
     if (down && isDirectional(this.sel.cardId)) {
       const dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (Math.hypot(dx, dy) >= this.renderer.cell * 0.5) {
-        const from = this.renderer.cellAt(down.x, down.y, width, height);
+        const from = this.renderer.cellAt(down.x, down.y, width, height, 'place');
         if (from) {
           this.cand = from;
           this.rot = (Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 180) : (dy > 0 ? 90 : 270)) as Rotation;

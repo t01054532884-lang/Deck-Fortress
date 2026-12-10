@@ -15,6 +15,7 @@ import { makeCamera, pickCell } from './board3dGeom';
 import { HIT_GLOW, type Fx } from './boardRenderer';
 import { cardKind } from './cardFrame';
 import { PK } from './fxParticles';
+import { newMarks, type BoardView, type PickMode } from './boardView';
 
 type Kind = 'arrow' | 'flame' | 'shell' | 'frost';
 const TOWER_LOOK: Record<string, Kind> = { C03: 'arrow', C04: 'flame', C05: 'shell', C06: 'frost' };
@@ -110,7 +111,11 @@ function particleHeight(kind: PK, rest: number): number {
 const colorCache = new Map<string, Color>();
 const col = (s: string): Color => { let c = colorCache.get(s); if (!c) { c = new Color(s); colorCache.set(s, c); } return c; };
 
-export class Board3D {
+export class Board3D implements BoardView {
+  readonly kind = '3d' as const;
+  onFatal?: (reason: string) => void;
+  private lostTimer = 0;
+  private disposed = false;
   readonly renderer: WebGLRenderer;
   readonly canvas: HTMLCanvasElement;
   readonly attack = new AttackFx();
@@ -121,13 +126,7 @@ export class Board3D {
   readonly shieldHit = new Map<number, number>();
   readonly spawnWarn = new Map<number, number>();
   readonly riftWarn = new Map<string, { cell: Cell; until: number }>();
-  readonly marks = {
-    pulse: new Map<string, 'on' | 'cool'>(),
-    pulseRings: [] as { cell: Cell; r: number; state: 'on' | 'cool' | 'prep'; left?: number }[],
-    overload: new Set<string>(),
-    targetable: new Set<string>(),
-    target: null as string | null,
-  };
+  readonly marks = newMarks();
 
   private scene = new Scene();
   /** 개발 확인용(탭 검사) */
@@ -173,6 +172,9 @@ export class Board3D {
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.02;
+    // 문맥 잃음: 기본 동작(영구 잃음)을 막아 되살릴 기회를 얻고, 3초 안에 안 돌아오면 2D로(app.onFatal)
+    this.canvas.addEventListener('webglcontextlost', this.onLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this.onRestored, false);
     this.scene.add(this.sun, this.sun.target, this.boardGroup, this.marksGroup, this.projGroup, this.normalPts.pts, this.addPts.pts);
   }
 
@@ -204,10 +206,11 @@ export class Board3D {
   }
 
   /** 탭 → 칸: 높이 있는 물체(탑·방벽·바위)를 먼저, 없으면 타일 윗면 평면 */
-  cellAt(clientX: number, clientY: number, cols: number, rows: number): Cell | null {
+  cellAt(clientX: number, clientY: number, cols: number, rows: number, mode: PickMode = 'view'): Cell | null {
     const r = this.canvas.getBoundingClientRect();
     const px = clientX - r.left, py = clientY - r.top;
-    const hit = this.pickObject(px, py);
+    // 배치 모드: 놓을 곳은 늘 빈 바닥 → 물체 무시하고 바닥 평면(3D-0 판정 2장)
+    const hit = mode === 'view' ? this.pickObject(px, py) : null;
     if (hit) return hit;
     return pickCell(this.cam, this.w, this.h, px, py, cols, rows);
   }
@@ -425,6 +428,7 @@ export class Board3D {
   }
 
   draw(v: GameView, ghost: PlacementPreview | null, _fx: Fx[], now: number, _coreSelected: boolean, hlCells: readonly Cell[] = [], focus: Cell | null = null): void {
+    if (this.lost || this.disposed) return;
     this.buildBoard(v);
     this.paintTiles(v);
     this.syncStructs(v, now);
@@ -473,7 +477,65 @@ export class Board3D {
     return { meshes, clips, ms: Math.round(performance.now() - t0) };
   }
 
-  dispose(): void {
-    this.renderer.dispose();
+  /** 문맥 잃음 상태(그리기 건너뜀) */
+  private lost = false;
+  private readonly onLost = (e: Event): void => {
+    e.preventDefault();
+    this.lost = true;
+    clearTimeout(this.lostTimer);
+    this.lostTimer = window.setTimeout(() => { if (this.lost && !this.disposed) this.onFatal?.('webglcontextlost: 3초 안에 되살아나지 않음'); }, 3000);
+  };
+  private readonly onRestored = (): void => {
+    // three가 GL 상태·셰이더·버퍼를 다시 만든다. 판 캐시만 비워 다음 draw에서 새로 짓게 한다
+    this.lost = false;
+    clearTimeout(this.lostTimer);
+    this.boardKey = ''; this.pathKey = '';
+  };
+
+  /** 개발 확인: 문맥 잃음 흉내(WEBGL_lose_context). restore=false면 되살리지 않아 2D 전환까지 본다 */
+  simulateContextLoss(restore = true): boolean {
+    const ext = this.renderer.getContext().getExtension('WEBGL_lose_context');
+    if (!ext) return false;
+    ext.loseContext();
+    if (restore) setTimeout(() => ext.restoreContext(), 500);
+    return true;
   }
+
+  /**
+   * dispose 규칙: 장면의 모든 geometry·material·texture를 놓고, 렌더러·문맥을 버린다.
+   * 공용 도형(G)·재질 캐시(mats)도 놓는다(다음 Board3D가 쓰면 three가 GPU에 다시 올림).
+   */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    clearTimeout(this.lostTimer);
+    this.canvas.removeEventListener('webglcontextlost', this.onLost, false);
+    this.canvas.removeEventListener('webglcontextrestored', this.onRestored, false);
+    const geos = new Set<BufferGeometry>(), mts = new Set<Material>();
+    this.scene.traverse((o) => {
+      const m = o as Mesh;
+      if (m.geometry) geos.add(m.geometry);
+      const mm = m.material as Material | Material[] | undefined;
+      if (Array.isArray(mm)) mm.forEach((x) => mts.add(x)); else if (mm) mts.add(mm);
+    });
+    for (const g of Object.values(G)) geos.add(g);
+    for (const m of mats.values()) mts.add(m);
+    mats.clear();
+    let tex = 0;
+    for (const m of mts) {
+      for (const v of Object.values(m as unknown as Record<string, unknown>)) if (v && typeof v === 'object' && (v as { isTexture?: boolean }).isTexture) { (v as { dispose(): void }).dispose(); tex++; }
+      m.dispose();
+    }
+    for (const g of geos) g.dispose();
+    this.disposedCounts = { geometries: geos.size, materials: mts.size, textures: tex };
+    for (const mx of this.mixers) mx.stopAllAction();
+    this.mixers = [];
+    this.scene.clear();
+    this.structs.clear(); this.enemies.clear();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.canvas.remove();
+  }
+  /** 개발 확인: 마지막 dispose에서 놓은 수 */
+  disposedCounts = { geometries: 0, materials: 0, textures: 0 };
 }
