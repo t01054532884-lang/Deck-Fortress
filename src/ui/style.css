@@ -639,10 +639,10 @@ button.on { outline: 2px solid var(--gold); }
 .top button.menu { position: relative; flex: none; min-height: 34px; padding: 0 10px; }
 /* 보이는 크기는 작게, 누르는 자리는 48px 이상 */
 .top .piles::after, .top button.menu::after { content: ''; position: absolute; inset: -8px -6px; }
-/* 단축키 글자는 키보드 쓸 때만(html.kbd) */
+/* 단축키 글자는 키보드 쓸 때만(html.kbd-on). 뿌리 클래스를 .kbd로 하면 아래 숨김 규칙이 html 자체에 걸려 화면 전체가 사라짐 */
 .kbd, .kbdonly { display: none !important; }
-html.kbd .kbd { display: inline !important; }
-html.kbd .kbdonly { display: block !important; }
+html.kbd-on .kbd { display: inline !important; }
+html.kbd-on .kbdonly { display: block !important; }
 /* 상황별 조작 줄: 고른 카드가 있을 때만 취소·(회전)·확정, 아니면 되돌리기 하나 */
 .ctx { display: flex; flex-direction: column; gap: 6px; }
 .ctx .btnrow { grid-template-columns: repeat(var(--n, 3), 1fr); }
@@ -958,3 +958,4 @@ h1, h2, h3, .m1title, .rhead, .ctitle, .srhead, .srtitle, .sohead, .enhead,
 /* 그림 위 카드 이름: 외곽선 없이 1px 어두운 갈색 그림자(60%)만. 대비는 카드 아래쪽 어두운 띠(.card.art inset 그림자)가 맡는다 */
 .card.art .cn, .ctile .cname, .dtile .dname { text-shadow: 0 1px 0 rgba(42, 26, 10, .6); -webkit-text-stroke: 0; }
 button, input, select, textarea { font-family: inherit; }
+.boardWrap canvas.board3d { box-shadow: none; border-radius: 0; } /* 3D 시험: 판 옆면은 3D로 그림 */
