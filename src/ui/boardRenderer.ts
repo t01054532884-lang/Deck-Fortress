@@ -48,6 +48,8 @@ type PreviewV = PlacementPreview & { line?: Cell[]; buffTargets?: string[] };
 /** 입구별 경로 색: 입구 1 노랑(기존), 입구 2 청록. 미리보기는 밝은 색 */
 export const SPAWN_COLORS = ['#f2c14e', '#5fd3c6'] as const;
 // VIS-05 B1: 바뀔 길 = 하늘(--ally #6ec8ff) 반투명. 입구 2는 조금 밝게
+// VIS-05 B2: 흙길 위 점선·화살표 색(금색 계열 안 씀). 입구 2는 청록
+const DIRT_TINT = ['rgba(246,236,214,0.85)', 'rgba(127,224,212,0.9)'] as const;
 const SPAWN_PREVIEW = ['rgba(110,200,255,0.85)', 'rgba(170,230,255,0.85)'] as const;
 /** 입구 목록·입구별 경로(입구 1개 맵이면 [spawn]·[path]) */
 export function spawnsOf(v: GameView): Cell[] { return v.board.spawns ?? [v.board.spawn]; }
@@ -111,6 +113,8 @@ export class BoardRenderer {
 
   /** 칸이 이 크기(CSS px)보다 작으면 고른 칸 주변을 확대해 보여 준다(기획서 13장 '선택 확대경'). */
   magnifyBelow = 46;
+  private bg: HTMLCanvasElement | null = null;
+  private bgKey = '';
 
   draw(v: GameView, ghost: PlacementPreview | null, fx: Fx[], now: number, coreSelected: boolean, hlCells: readonly Cell[] = [], focus: Cell | null = null, ghostCard: string | null = null): void {
     const c = this.ctx;
@@ -120,23 +124,43 @@ export class BoardRenderer {
     const { width: W, height: H, core } = v.board;
     const art = this.arts();
     const tiles = art?.tiles.filter((t) => t.complete && t.naturalWidth) ?? [];
-    // 바닥: 그림 모드는 타일 a/b를 칸 좌표 해시로 섞음, 도형 모드는 체커
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) {
-        if (tiles.length === 2) c.drawImage(tiles[hash2(x, y) & 1]!, x * s, y * s, s, s);
-        else { c.fillStyle = (x + y) % 2 ? '#1d2430' : '#1a202b'; c.fillRect(this.ox + x * s, this.oy + y * s, s, s); }
+    // 바닥 + 격자: VIS-05 B2 정적 캐시(판 크기·칸·dpr·타일·단계가 같으면 다시 그리지 않음)
+    // 그림 모드 격자는 준비 단계에만 은은하게, 전투 중에는 숨김. 도형 모드는 그대로
+    const gridOn = !tiles.length || v.phase === 'prep';
+    const bgKey = `${W}x${H}@${s}/${this.dpr}/${tiles.length}/${gridOn ? 1 : 0}`;
+    if (this.bgKey !== bgKey || !this.bg) {
+      const bg = this.bg ?? document.createElement('canvas');
+      bg.width = Math.round(W * s * this.dpr); bg.height = Math.round(H * s * this.dpr);
+      const b = bg.getContext('2d')!;
+      b.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          if (tiles.length === 2) b.drawImage(tiles[hash2(x, y) & 1]!, x * s, y * s, s, s);
+          else { b.fillStyle = (x + y) % 2 ? '#1d2430' : '#1a202b'; b.fillRect(x * s, y * s, s, s); }
+        }
+      if (gridOn) {
+        b.strokeStyle = tiles.length ? 'rgba(10,30,20,0.14)' : '#2a3342';
+        b.lineWidth = 1;
+        for (let x = 0; x <= W; x++) { b.beginPath(); b.moveTo(x * s + 0.5, 0); b.lineTo(x * s + 0.5, H * s); b.stroke(); }
+        for (let y = 0; y <= H; y++) { b.beginPath(); b.moveTo(0, y * s + 0.5); b.lineTo(W * s, y * s + 0.5); b.stroke(); }
       }
-    // VIS-05 B2: 그림 모드 격자는 준비 단계에만 은은하게(전투 중에는 숨김). 도형 모드는 그대로
-    if (!tiles.length || v.phase === 'prep') {
-      c.strokeStyle = tiles.length ? 'rgba(10,30,20,0.14)' : '#2a3342';
-      c.lineWidth = 1;
-      for (let x = 0; x <= W; x++) { c.beginPath(); c.moveTo(x * s + 0.5, 0); c.lineTo(x * s + 0.5, H * s); c.stroke(); }
-      for (let y = 0; y <= H; y++) { c.beginPath(); c.moveTo(0, y * s + 0.5); c.lineTo(W * s, y * s + 0.5); c.stroke(); }
+      this.bg = bg; this.bgKey = bgKey;
+    }
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.bg, this.ox * this.dpr, this.oy * this.dpr); c.restore();
+    // 카드를 고르면 관련 칸(고른 칸 둘레 사거리 안, 없으면 1칸)만 격자를 선명하게
+    if (tiles.length && v.phase === 'prep' && focus) {
+      const r = Math.max(1, Math.ceil(ghost?.range ?? 1));
+      c.save(); c.strokeStyle = 'rgba(235,245,255,0.35)'; c.lineWidth = 1;
+      for (let y = Math.max(0, focus[1] - r); y <= Math.min(H - 1, focus[1] + r); y++)
+        for (let x = Math.max(0, focus[0] - r); x <= Math.min(W - 1, focus[0] + r); x++) c.strokeRect(x * s + 0.5, y * s + 0.5, s - 1, s - 1);
+      c.restore();
     }
 
     // 장애물(바위): 지을 수 없고 적도 못 지나가는 칸
     for (const [ox, oy] of v.board.obstacles ?? []) {
       const x = ox * s, y = oy * s, m = Math.max(2, s * 0.08), rr = s * 0.22;
+      // VIS-06 C1: 바위 아래쪽 옆면 띠(4~6px) — 칸 안에서만
+      { const band = Math.max(4, Math.min(6, s * 0.12)); c.fillStyle = 'rgba(40,36,32,0.9)'; c.beginPath(); c.roundRect(x + m, y + s - m - band + 2, s - 2 * m, band, rr * 0.5); c.fill(); }
       c.fillStyle = 'rgba(0,0,0,0.35)'; c.beginPath(); c.roundRect(x + m + 2, y + m + 3, s - 2 * m, s - 2 * m, rr); c.fill();
       c.fillStyle = '#5b616b'; c.beginPath(); c.roundRect(x + m, y + m, s - 2 * m, s - 2 * m, rr); c.fill();
       c.fillStyle = '#737a85'; c.beginPath(); c.roundRect(x + m + s * 0.1, y + m + s * 0.08, s * 0.5, s * 0.3, rr * 0.7); c.fill();
@@ -186,7 +210,7 @@ export class BoardRenderer {
     for (const { cur, pv, i } of [...lines].reverse()) { // 입구 1이 위에 오도록 입구 2부터
       const col = SPAWN_COLORS[i] ?? SPAWN_COLORS[0];
       const cc = i ? clip(cur, paths[0]) : { p: cur, join: null };
-      if (this.art && this.artMode) this.dirtPath(cc.p, col, !!pv); else this.path(cc.p, pv ? col + '59' : col, false);
+      if (this.art && this.artMode) this.dirtPath(cc.p, DIRT_TINT[i] ?? DIRT_TINT[0], !!pv); else this.path(cc.p, pv ? col + '59' : col, false);
       if (cc.join) joins.push(cc.join);
       if (pv) {
         const pc = i ? clip(pv, prevPaths?.[0] ?? paths[0]) : { p: pv, join: null };
@@ -224,6 +248,17 @@ export class BoardRenderer {
         }
       }
       items.sort((a, b) => a.cell[1] - b.cell[1] || a.cell[0] - b.cell[0]);
+      // VIS-06 C1: 건물 바닥 접지 그림자(타원) + 방벽은 아래쪽 옆면 띠(4~6px). 그림은 그대로, 코드로 덧그림
+      c.save();
+      for (const it of items) {
+        const cx = (it.cell[0] + 0.5) * s, by = (it.cell[1] + 0.9) * s;
+        c.fillStyle = 'rgba(0,0,0,0.28)'; c.beginPath(); c.ellipse(cx, by, s * 0.38, s * 0.12, 0, 0, Math.PI * 2); c.fill();
+        if (it.name?.startsWith('wall_block')) {
+          const band = Math.max(4, Math.min(6, s * 0.12));
+          c.fillStyle = 'rgba(70,52,36,0.85)'; c.fillRect(it.cell[0] * s + s * 0.1, (it.cell[1] + 1) * s - band, s * 0.8, band);
+        }
+      }
+      c.restore();
       for (const it of items) {
         if (it.name) art.draw(c, it.name, (it.cell[0] + 0.5) * s, (it.cell[1] + 0.92) * s, s);
         const sty = it.card ? STRUCT_STYLE[it.card] : undefined;
@@ -455,7 +490,7 @@ export class BoardRenderer {
     const boss = v.enemies.find((e) => e.boss);
     // 맨 윗줄(막대가 덮는 줄)에 적이 있으면 막대를 흐리게 — 길이 윗줄로 지나는 맵에서 보스·적이 가려지지 않게
     if (boss) this.bossBar(boss, W * s, v.enemies.some((e) => e.y < 0.9) ? 0.35 : 1);
-    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns], [...paths.flat(), ...((gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat())]);
+    if (focus && s < this.magnifyBelow) this.magnifier(focus, W, H, ghost, [v.board.core, ...spawns, ...paths.flat()], (gv?.paths ?? (ghost?.valid ? [ghost.path] : [])).flat());
     for (const [x, y, t, col] of pills) this.pill(x, y, t, col, W, H); // 건물·적·확대경 위에(확대경이 글자를 복사하지 않게)
   }
 
@@ -584,22 +619,35 @@ export class BoardRenderer {
    * 선택 확대경: 고른 칸 둘레(2칸 폭, 위로 조금 더)를 확대해 모서리에 그린다.
    * 크기 = 전장 높이의 40% 이하. 고른 칸의 반대쪽(좌우) 위 모서리부터, 고른 칸이나 기지·입구와 겹치면 다음 모서리.
    */
+  /** avoid = 기지·입구·지금 경로 칸, pathCells = 바뀔 경로 칸 */
   private magnifier(f: Cell, W: number, H: number, ghost: PlacementPreview | null, avoid: Cell[], pathCells: Cell[] = []): void {
     const c = this.ctx, s = this.cell, d = this.dpr;
     const span = 2;
-    // VIS-02 P1: 2.5칸 이하(기존 3.2칸), 판 높이 40% 이하
-    const box = Math.min(span * s * 1.25, H * s * 0.4);
+    // VIS-02 P1: 2.5칸 이하(기존 3.2칸), 판 높이 40% 이하. 아래에서 다 겹치면 2칸으로 줄인다
+    let box = Math.min(span * s * 1.25, H * s * 0.4);
     const sx = Math.min(Math.max(f[0] + 0.5 - span / 2, 0), W - span);
     const sy = Math.min(Math.max(f[1] + 0.3 - span / 2, 0), H - span); // 건물 그림이 위로 솟아서 위쪽을 조금 더
     const m = 6;
-    const xs = { l: m, r: W * s - box - m }, ys = { t: m, b: H * s - box - m };
     const oppX = f[0] < W / 2 ? 'r' : 'l', sameX = oppX === 'r' ? 'l' : 'r';
     const hit = (bx: number, by: number, cell: Cell) => bx < (cell[0] + 1) * s && bx + box > cell[0] * s && by < (cell[1] + 1) * s && by + box > cell[1] * s;
     // 손가락은 보통 아래에서 오므로 위 모서리 우선: 반대쪽 위 → 반대쪽 아래 → 같은 쪽 위 → 같은 쪽 아래
-    const cands: [number, number][] = [[xs[oppX], ys.t], [xs[oppX], ys.b], [xs[sameX], ys.t], [xs[sameX], ys.b]];
-    // VIS-02 P1: 고른 칸·입구·기지는 절대 피하고, 그다음 지금 길·바뀔 길을 가장 적게 덮는 모서리(같으면 위 순서대로)
-    const cost = ([x, y]: [number, number]) => (hit(x, y, f) ? 1e6 : 0) + avoid.filter((a) => hit(x, y, a)).length * 1000 + pathCells.filter((q) => hit(x, y, q)).length;
-    const [bx, by] = cands.reduce((best, cnd) => (cost(cnd) < cost(best) ? cnd : best), cands[0]!);
+    const corners = (): [number, number][] => {
+      const xs = { l: m, r: W * s - box - m }, ys = { t: m, b: H * s - box - m };
+      return [[xs[oppX], ys.t], [xs[oppX], ys.b], [xs[sameX], ys.t], [xs[sameX], ys.b]];
+    };
+    // 총괄 판정(ad81aff) 순서: ① 고른 칸·지금 경로·기지·입구·바뀔 길을 하나도 안 덮는 모서리
+    // ② 없으면 고른 칸·지금 경로·기지·입구는 안 덮고 바뀔 길을 가장 적게 덮는 모서리 ③ 그래도 겹치면 2칸 크기로 줄여 다시
+    const n = (x: number, y: number, cells: Cell[]) => cells.filter((q) => hit(x, y, q)).length;
+    const pick = (): [number, number] | null => {
+      const cs = corners().filter(([x, y]) => !hit(x, y, f) && n(x, y, avoid) === 0);
+      const clean = cs.find(([x, y]) => n(x, y, pathCells) === 0);
+      if (clean) return clean;
+      return cs.length ? cs.reduce((b, q) => (n(q[0], q[1], pathCells) < n(b[0], b[1], pathCells) ? q : b)) : null;
+    };
+    let at = pick();
+    if (!at || n(at[0], at[1], pathCells) > 0) { const big = box; box = Math.min(box, span * s); const small = pick(); if (small) at = small; else box = big; }
+    const cost = ([x, y]: [number, number]) => (hit(x, y, f) ? 1e6 : 0) + n(x, y, avoid) * 1000 + n(x, y, pathCells);
+    const [bx, by] = at ?? corners().reduce((best, cnd) => (cost(cnd) < cost(best) ? cnd : best));
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = true;
