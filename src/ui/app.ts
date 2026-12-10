@@ -230,6 +230,7 @@ export class GameApp {
       h('button', { textContent: '부하 장면: 2-9 W8 보스 (2배속 60초)', onclick: () => void this.openLoad('boss29') }),
       h('div', { cls: 'btnrow' }, ...(['C03', 'C04', 'C05', 'C06'] as const).map((id) => h('button', { textContent: `연출 시험장: ${cardInfo(id).name}`, onclick: () => void this.openArena(id) }))),
       h('button', { textContent: this.rec ? '녹화 멈추고 저장(webm)' : '판 녹화 시작(webm, 개발 빌드만)', onclick: () => { this.toggleRecord(); this.hideOverlay(); } }),
+      h('button', { textContent: `글꼴 후보: ${document.documentElement.dataset.font ?? '-'} → 다음`, onclick: () => { const order = ['a', 'b', 'c', 'sys']; const cur = document.documentElement.dataset.font ?? 'sys'; const nx = order[(order.indexOf(cur) + 1) % order.length]!; if (nx === 'sys') delete document.documentElement.dataset.font; else document.documentElement.dataset.font = nx; try { localStorage.setItem('df.font', nx); } catch { /* 없음 */ } this.toast(`글꼴 후보 ${nx}`); } }), // A5 판정용(개발 빌드)
       h('button', { textContent: this.renderer.attack.lowQuality ? '연출 품질: 낮음 → 기본으로' : '연출 품질: 기본 → 낮음으로', onclick: () => { this.renderer.attack.setLowQuality(!this.renderer.attack.lowQuality); this.toast(this.renderer.attack.lowQuality ? '연출 품질 낮음(입자 50%, 반동 끔)' : '연출 품질 기본'); } }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
   }

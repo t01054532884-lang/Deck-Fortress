@@ -1,3 +1,11 @@
+/* A5 글꼴(OFL 1.1, google/fonts). 앱에서 쓰는 글자만 남긴 woff2 서브셋. 후보: data-font a/b/c(개발 메뉴에서 바꿈) */
+@font-face { font-family: 'DF Jua'; src: url('./fonts/jua.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'DF DoHyeon'; src: url('./fonts/dohyeon.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'DF BlackHanSans'; src: url('./fonts/blackhansans.woff2') format('woff2'); font-display: swap; }
+:root { --font-sys: system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; --font-body: var(--font-sys); --font-title: var(--font-sys); }
+:root[data-font='a'] { --font-title: 'DF BlackHanSans', var(--font-sys); --font-body: 'DF Jua', var(--font-sys); }
+:root[data-font='b'] { --font-title: 'DF Jua', var(--font-sys); --font-body: 'DF Jua', var(--font-sys); }
+:root[data-font='c'] { --font-title: 'DF DoHyeon', var(--font-sys); --font-body: 'DF DoHyeon', var(--font-sys); }
 :root {
   --bg: #12151c;
   --panel: #1b2029;
@@ -17,7 +25,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
-  font-family: system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; user-select: none; -webkit-user-select: none;
+  font-family: var(--font-body); user-select: none; -webkit-user-select: none;
   touch-action: manipulation; overscroll-behavior: none;
   -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* 아이폰 Safari: 100vh는 주소창 포함 높이라 아래가 잘림 → 보이는 높이(dvh) 우선 */
@@ -940,3 +948,7 @@ button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
 /* 없는 카드(그림 있음): 검은 구멍 대신 따뜻한 바탕 위 어두운 실루엣 */
 .ctile.cf.missing { background: var(--panel-face); }
 .ctile.cf.missing::before { filter: grayscale(1) brightness(.5) contrast(.9); opacity: .8; } /* 직사각형 그림이라 brightness(0) 실루엣은 검은 칸이 됨 → 흐린 흑백 */
+
+/* A5: 제목 글꼴 */
+h1, h2, h3, .m1title, .rhead, .dhead, .ctitle, .srhead, .srtitle, .sohead, .enhead { font-family: var(--font-title); font-weight: normal; letter-spacing: .01em; }
+button, input, select, textarea { font-family: inherit; }
