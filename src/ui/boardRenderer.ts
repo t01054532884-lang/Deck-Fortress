@@ -11,7 +11,7 @@ import { cardInfo, dirStep, enemyName, isDirectional } from './cardInfo';
 /** shield = 앞 방패에 막힌 타격(회색 숫자 text가 위로), warn = 공성 망치 경고, stun = 탑 멈춤 순간, summon = 그림자 부르기 */
 /** VIS-08 피격 물듦: 피해 유형 색(물리=흰, 화염=주황, 냉기=하늘) → canvas filter */
 /** VIS-08 피격 번쩍 색(물리=흰, 화염=주황, 냉기=하늘). canvas filter는 적마다 비싸서(QA-036 예산) 더하기 합성 빛 점으로 덮는다 */
-const HIT_GLOW: Record<string, string> = { white: '#ffffff', fire: '#ff8a2a', cold: '#8fe6ff' };
+export const HIT_GLOW: Record<string, string> = { white: '#ffffff', fire: '#ff8a2a', cold: '#8fe6ff' };
 
 export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison' | 'shield' | 'stun' | 'summon' | 'split' | 'chain' | 'flash'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string; text?: string }
 

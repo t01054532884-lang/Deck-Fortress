@@ -958,3 +958,4 @@ h1, h2, h3, .m1title, .rhead, .ctitle, .srhead, .srtitle, .sohead, .enhead,
 /* 그림 위 카드 이름: 외곽선 없이 1px 어두운 갈색 그림자(60%)만. 대비는 카드 아래쪽 어두운 띠(.card.art inset 그림자)가 맡는다 */
 .card.art .cn, .ctile .cname, .dtile .dname { text-shadow: 0 1px 0 rgba(42, 26, 10, .6); -webkit-text-stroke: 0; }
 button, input, select, textarea { font-family: inherit; }
+.boardWrap canvas.board3d { box-shadow: none; border-radius: 0; } /* 3D 시험: 판 옆면은 3D로 그림 */

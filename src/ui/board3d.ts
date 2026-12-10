@@ -1,0 +1,479 @@
+// 3D 시험(dev2-3d-spike): BoardRenderer와 같은 겉모양(app이 쓰는 부분만)으로 전장을 Three.js로 그린다.
+// - 규칙·시뮬레이션·저장은 그대로. core가 낸 GameView·이벤트(AttackFx로 들어온 것)만 읽는다.
+// - 모양은 시험용 맨 도형(타일·상자·원기둥·캡슐). GLB 모델은 loadGlb(개발 메뉴 시험)로 따로 확인.
+// - 고정 3/4 시점(board3dGeom.makeCamera), 방향광 1개 + 그림자(켬·끔), 픽셀 비율 상한(1·2).
+import {
+  ACESFilmicToneMapping, AdditiveBlending, Box3, AmbientLight, AnimationMixer, BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, Clock, Color,
+  ConeGeometry, CylinderGeometry, DirectionalLight, DodecahedronGeometry, Group, HemisphereLight, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
+  MeshLambertMaterial, NormalBlending, Object3D, OctahedronGeometry, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Points, Raycaster, Scene,
+  ShaderMaterial, SphereGeometry, TorusGeometry, Vector2, Vector3, WebGLRenderer, type Material,
+} from 'three';
+import type { Cell, GameView, PlacementPreview } from '../core/api';
+import { ADDITIVE, AttackFx, tint } from './attackFx';
+import { fitBoard, type BoardGeom } from './boardGeom';
+import { makeCamera, pickCell } from './board3dGeom';
+import { HIT_GLOW, type Fx } from './boardRenderer';
+import { cardKind } from './cardFrame';
+import { PK } from './fxParticles';
+
+type Kind = 'arrow' | 'flame' | 'shell' | 'frost';
+const TOWER_LOOK: Record<string, Kind> = { C03: 'arrow', C04: 'flame', C05: 'shell', C06: 'frost' };
+const ENEMY_COLOR: Record<string, number> = { E01: 0x5b3f8c, E02: 0xb5483a, E03: 0x6d7480, E04: 0x8a6a3a, E05: 0x3f8c6a, E06: 0x8c3f7a, E07: 0x4a3fa0 };
+
+/** 재질은 색마다 1개만(그리기 호출·메모리 절약) */
+const mats = new Map<string, MeshLambertMaterial>();
+function lam(color: number, emissive = 0): MeshLambertMaterial {
+  const k = `${color}:${emissive}`;
+  let m = mats.get(k);
+  if (!m) { m = new MeshLambertMaterial({ color, emissive }); mats.set(k, m); }
+  return m;
+}
+const G = {
+  wall: new BoxGeometry(0.92, 0.7, 0.92).translate(0, 0.35, 0),
+  trap: new BoxGeometry(0.8, 0.06, 0.8).translate(0, 0.03, 0),
+  base: new CylinderGeometry(0.38, 0.42, 0.22, 8).translate(0, 0.11, 0),
+  arrowBody: new CylinderGeometry(0.22, 0.28, 0.85, 8).translate(0, 0.62, 0),
+  arrowRoof: new ConeGeometry(0.34, 0.35, 8).translate(0, 1.2, 0),
+  flameBody: new CylinderGeometry(0.3, 0.34, 0.6, 10).translate(0, 0.52, 0),
+  flameTop: new SphereGeometry(0.2, 12, 8).translate(0, 0.9, 0),
+  mortarBody: new CylinderGeometry(0.4, 0.42, 0.32, 10).translate(0, 0.38, 0),
+  mortarTube: new CylinderGeometry(0.12, 0.15, 0.5, 8).rotateX(-0.6).translate(0, 0.68, -0.08),
+  frostBody: new CylinderGeometry(0.2, 0.26, 1.1, 6).translate(0, 0.77, 0),
+  frostTop: new OctahedronGeometry(0.2).translate(0, 1.45, 0),
+  tower: new BoxGeometry(0.6, 0.8, 0.6).translate(0, 0.6, 0),
+  enemy: new CapsuleGeometry(0.17, 0.22, 4, 10).translate(0, 0.32, 0),
+  rock: new DodecahedronGeometry(0.42).scale(1, 0.75, 1).translate(0, 0.25, 0),
+  core: new OctahedronGeometry(0.32).translate(0, 0.95, 0),
+  corePed: new CylinderGeometry(0.36, 0.44, 0.5, 8).translate(0, 0.25, 0),
+  gate: new TorusGeometry(0.36, 0.08, 6, 16, Math.PI).translate(0, 0.1, 0),
+  shell: new SphereGeometry(0.11, 8, 6),
+  arrow: new CylinderGeometry(0.025, 0.025, 0.4, 4).rotateZ(Math.PI / 2),
+  ice: new OctahedronGeometry(0.1).scale(1.8, 0.7, 0.7),
+  bar: new PlaneGeometry(0.6, 0.07),
+  mark: new PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2).translate(0, 0.012, 0),
+};
+
+/** 입자 셰이더: 부드러운 점(크기는 칸 단위 → 화면 px로) */
+function pointsMaterial(additive: boolean): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: { uScale: { value: 400 } },
+    vertexShader: `attribute float size; attribute vec4 rgba; varying vec4 vC;
+      uniform float uScale;
+      void main(){ vC = rgba; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying vec4 vC;
+      void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; gl_FragColor = vec4(vC.rgb, vC.a * (1.0 - d * d)); }`,
+    transparent: true, depthWrite: false, blending: additive ? AdditiveBlending : NormalBlending,
+  });
+}
+
+class PointBatch {
+  readonly geo = new BufferGeometry();
+  readonly pts: Points;
+  readonly pos: Float32Array; readonly col: Float32Array; readonly size: Float32Array;
+  n = 0;
+  constructor(cap: number, additive: boolean) {
+    this.pos = new Float32Array(cap * 3); this.col = new Float32Array(cap * 4); this.size = new Float32Array(cap);
+    this.geo.setAttribute('position', new BufferAttribute(this.pos, 3));
+    this.geo.setAttribute('rgba', new BufferAttribute(this.col, 4));
+    this.geo.setAttribute('size', new BufferAttribute(this.size, 1));
+    this.pts = new Points(this.geo, pointsMaterial(additive));
+    this.pts.frustumCulled = false;
+    this.pts.renderOrder = additive ? 3 : 2;
+  }
+  push(x: number, y: number, z: number, c: Color, a: number, s: number): void {
+    const i = this.n++;
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
+    this.col[i * 4] = c.r; this.col[i * 4 + 1] = c.g; this.col[i * 4 + 2] = c.b; this.col[i * 4 + 3] = a;
+    this.size[i] = s;
+  }
+  commit(): void {
+    this.geo.setDrawRange(0, this.n);
+    for (const k of ['position', 'rgba', 'size']) (this.geo.getAttribute(k) as BufferAttribute).needsUpdate = true;
+    this.n = 0;
+  }
+}
+
+/** 입자 종류별 높이(칸): 2D에서 y를 당겨 흉내 내던 높이를 3D에서는 실제 높이로 */
+function particleHeight(kind: PK, rest: number): number {
+  switch (kind) {
+    case PK.Flame: return 0.62 + (1 - rest) * 0.15;
+    case PK.Smoke: return 0.5 + (1 - rest) * 0.7;
+    case PK.Ember: case PK.Spark: return 0.5;
+    case PK.Dust: return 0.08 + (1 - rest) * 0.25;
+    case PK.Scorch: return 0.02;
+    case PK.Shadow: return 0.3 + (1 - rest) * 0.4;
+    case PK.Ice: case PK.Crystal: return 0.15;
+    default: return 0.3;
+  }
+}
+
+const colorCache = new Map<string, Color>();
+const col = (s: string): Color => { let c = colorCache.get(s); if (!c) { c = new Color(s); colorCache.set(s, c); } return c; };
+
+export class Board3D {
+  readonly renderer: WebGLRenderer;
+  readonly canvas: HTMLCanvasElement;
+  readonly attack = new AttackFx();
+  cell = 40;
+  artMode = true;
+  geom: BoardGeom = { cell: 1, cols: 12, rows: 8 };
+  magnifyBelow = 0;
+  readonly shieldHit = new Map<number, number>();
+  readonly spawnWarn = new Map<number, number>();
+  readonly riftWarn = new Map<string, { cell: Cell; until: number }>();
+  readonly marks = {
+    pulse: new Map<string, 'on' | 'cool'>(),
+    pulseRings: [] as { cell: Cell; r: number; state: 'on' | 'cool' | 'prep'; left?: number }[],
+    overload: new Set<string>(),
+    targetable: new Set<string>(),
+    target: null as string | null,
+  };
+
+  private scene = new Scene();
+  /** 개발 확인용(탭 검사) */
+  cam: PerspectiveCamera = new PerspectiveCamera();
+  private w = 1; private h = 1;
+  private sun = new DirectionalLight(0xfff1dc, 2.2);
+  private boardKey = '';
+  private pathKey = '';
+  private boardGroup = new Group();
+  private tiles: InstancedMesh | null = null;
+  private structs = new Map<string, { key: string; obj: Group; cell: Cell }>();
+  private enemies = new Map<number, { mesh: Mesh; bar: Mesh; barBg: Mesh }>();
+  private coreObj: Group | null = null;
+  private marksGroup = new Group();
+  private markPool: Mesh[] = [];
+  private projGroup = new Group();
+  private projPool: { shell: Mesh[]; arrow: Mesh[]; ice: Mesh[] } = { shell: [], arrow: [], ice: [] };
+  private normalPts = new PointBatch(400, false);
+  private addPts = new PointBatch(400, true);
+  private shadowsOn = true;
+  private dprCap = 2;
+  private mixers: AnimationMixer[] = [];
+  private clock = new Clock();
+  /** 개발 확인: 마지막 그리기 정보(그리기 호출·삼각형) */
+  info = { calls: 0, triangles: 0, geometries: 0, textures: 0 };
+
+  constructor() {
+    this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.canvas = this.renderer.domElement;
+    this.canvas.classList.add('board3d');
+    this.canvas.width = 0; // app은 너비 0이면 배치를 다시 잡는다(판 영역이 아직 0일 때)
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    try {
+      this.shadowsOn = localStorage.getItem('df.3d.shadow') !== '0';
+      this.dprCap = Number(localStorage.getItem('df.3d.dpr') ?? 2) || 2;
+    } catch { /* 저장소 없음 */ }
+    this.renderer.shadowMap.enabled = this.shadowsOn;
+    this.scene.add(new HemisphereLight(0xdfe8ff, 0x3a3326, 1.1));
+    this.scene.add(new AmbientLight(0xffffff, 0.25));
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 0.02;
+    this.scene.add(this.sun, this.sun.target, this.boardGroup, this.marksGroup, this.projGroup, this.normalPts.pts, this.addPts.pts);
+  }
+
+  // ── 개발 토글(측정용) ──
+  setShadows(on: boolean): void { this.shadowsOn = on; this.renderer.shadowMap.enabled = on; this.sun.castShadow = on; for (const m of mats.values()) m.needsUpdate = true; }
+  get shadows(): boolean { return this.shadowsOn; }
+  setPixelRatioCap(cap: number): void { this.dprCap = cap; this.applySize(); }
+  get pixelRatio(): number { return this.renderer.getPixelRatio(); }
+
+  resize(w: number, h: number, cols: number, rows: number): void {
+    // 3D는 받은 영역 전체를 캔버스로 쓴다(기울여 보면 판이 납작해져 12:8 상자보다 가로가 넓게 맞음)
+    const fit = fitBoard(w, h, cols, rows);
+    this.geom = { cell: fit.cell, cols, rows };
+    this.cell = fit.cell;
+    // 판 영역이 아직 0이면 2D처럼 최소 판 크기로(배치가 자라면 ResizeObserver가 다시 부름)
+    w = Math.max(w, fit.width); h = Math.max(h, fit.height);
+    if (this.canvas.width > 0 && this.w === Math.round(w) && this.h === Math.round(h) && this.cam.aspect === w / h) return;
+    this.w = Math.max(1, Math.round(w)); this.h = Math.max(1, Math.round(h));
+    this.cam = makeCamera(this.w, this.h, cols, rows);
+    this.applySize();
+  }
+
+  private applySize(): void {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.dprCap));
+    this.renderer.setSize(this.w, this.h, true);
+    const s = (this.h * this.renderer.getPixelRatio()) / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
+    (this.normalPts.pts.material as ShaderMaterial).uniforms.uScale!.value = s;
+    (this.addPts.pts.material as ShaderMaterial).uniforms.uScale!.value = s;
+  }
+
+  /** 탭 → 칸: 높이 있는 물체(탑·방벽·바위)를 먼저, 없으면 타일 윗면 평면 */
+  cellAt(clientX: number, clientY: number, cols: number, rows: number): Cell | null {
+    const r = this.canvas.getBoundingClientRect();
+    const px = clientX - r.left, py = clientY - r.top;
+    const hit = this.pickObject(px, py);
+    if (hit) return hit;
+    return pickCell(this.cam, this.w, this.h, px, py, cols, rows);
+  }
+
+  private ray = new Raycaster();
+  private pickObject(px: number, py: number): Cell | null {
+    const objs: Object3D[] = [];
+    for (const s of this.structs.values()) objs.push(s.obj);
+    for (const c of this.boardGroup.children) if (c.userData.cell) objs.push(c);
+    if (!objs.length) return null;
+    this.ray.setFromCamera(new Vector2((px / this.w) * 2 - 1, -((py / this.h) * 2 - 1)), this.cam);
+    const hits = this.ray.intersectObjects(objs, true);
+    for (const h of hits) {
+      let o: Object3D | null = h.object;
+      while (o && !o.userData.cell) o = o.parent;
+      if (o?.userData.cell && h.point.y > 0.05) {
+        // 여러 칸 물체(ㄴ자 방벽)는 맞은 지점 아래 칸
+        if (o.userData.multi) return [Math.floor(h.point.x), Math.floor(h.point.z)];
+        return o.userData.cell as Cell;
+      }
+    }
+    return null;
+  }
+
+  // ── 판(바닥·옆면·바위·입구) ──
+  private buildBoard(v: GameView): void {
+    const { width: W, height: H } = v.board;
+    const key = `${W}x${H}:${JSON.stringify(v.board.obstacles ?? [])}:${JSON.stringify(v.board.spawns ?? [v.board.spawn])}:${v.board.core}`;
+    if (key === this.boardKey) return;
+    this.boardKey = key;
+    for (const c of [...this.boardGroup.children]) this.boardGroup.remove(c);
+    // 판 옆면(흙 단면) + 바깥 바닥
+    const side = new Mesh(new BoxGeometry(W + 0.24, 0.45, H + 0.24).translate(W / 2, -0.225 - 0.06, H / 2), lam(0x6b4a2e));
+    side.receiveShadow = true;
+    // 타일: 인스턴스 하나(그리기 호출 1번), 체크 무늬 + 길 색
+    this.tiles = new InstancedMesh(new BoxGeometry(0.97, 0.12, 0.97).translate(0, -0.06, 0), new MeshLambertMaterial({ color: 0xffffff }), W * H);
+    const m = new Matrix4();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) this.tiles.setMatrixAt(y * W + x, m.makeTranslation(x + 0.5, 0, y + 0.5));
+    this.tiles.receiveShadow = true;
+    this.pathKey = '';
+    this.boardGroup.add(side, this.tiles); // 판 밖은 투명(화면 배경이 보임)
+    for (const o of v.board.obstacles ?? []) {
+      const r = new Mesh(G.rock, lam(0x7c7a74));
+      r.position.set(o[0] + 0.5, 0, o[1] + 0.5); r.rotation.y = (o[0] * 7 + o[1] * 13) % 6;
+      r.castShadow = true; r.receiveShadow = true; r.userData.cell = [o[0], o[1]];
+      this.boardGroup.add(r);
+    }
+    for (const s of v.board.spawns ?? [v.board.spawn]) {
+      const g = new Mesh(G.gate, lam(0x6a3fa8, 0x2a1050));
+      g.position.set(s[0] + 0.5, 0, s[1] + 0.5); g.castShadow = true;
+      this.boardGroup.add(g);
+    }
+    const core = new Group();
+    const ped = new Mesh(G.corePed, lam(0x5a5f6a)); ped.castShadow = true; ped.receiveShadow = true;
+    const gem = new Mesh(G.core, lam(0x3fa8ff, 0x1a5aa0)); gem.castShadow = true;
+    core.add(ped, gem); core.position.set(v.board.core[0] + 0.5, 0, v.board.core[1] + 0.5);
+    core.userData.cell = [v.board.core[0], v.board.core[1]];
+    this.coreObj = core;
+    this.boardGroup.add(core);
+    // 그림자 상자: 판을 덮게
+    const sc = this.sun.shadow.camera;
+    const R = Math.hypot(W, H) / 2 + 1;
+    sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 0.5; sc.far = 60; sc.updateProjectionMatrix();
+    this.sun.target.position.set(W / 2, 0, H / 2);
+    this.sun.position.set(W / 2 - 6, 14, H / 2 + 4); // 왼쪽 위 뒤에서(그림자가 오른쪽 아래로)
+  }
+
+  private paintTiles(v: GameView): void {
+    if (!this.tiles) return;
+    const path = new Set<string>();
+    for (const p of v.paths ?? [v.path]) for (const c of p) path.add(`${c[0]},${c[1]}`);
+    const key = [...path].join(';');
+    if (key === this.pathKey) return;
+    this.pathKey = key;
+    const { width: W, height: H } = v.board;
+    const c = new Color();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const onPath = path.has(`${x},${y}`);
+      c.setHex(onPath ? ((x + y) % 2 ? 0xb08a5a : 0xa98354) : (x + y) % 2 ? 0x5f8f4e : 0x588848);
+      this.tiles.setColorAt(y * W + x, c);
+    }
+    if (this.tiles.instanceColor) this.tiles.instanceColor.needsUpdate = true;
+  }
+
+  // ── 건물 ──
+  private makeStruct(s: GameView['structures'][number]): Group {
+    const g = new Group();
+    const look = TOWER_LOOK[s.cardId];
+    const add = (geo: BufferGeometry, m: Material): Mesh => { const x = new Mesh(geo, m); x.castShadow = true; x.receiveShadow = true; g.add(x); return x; };
+    if (look) {
+      add(G.base, lam(0x8a8478));
+      if (look === 'arrow') { add(G.arrowBody, lam(0xb08a5a)); add(G.arrowRoof, lam(0xa8453a)); }
+      if (look === 'flame') { add(G.flameBody, lam(0x7a2e22)); add(G.flameTop, lam(0xff8a2a, 0x8a3000)); }
+      if (look === 'shell') { add(G.mortarBody, lam(0x5a5f6a)); add(G.mortarTube, lam(0x2e3138)); }
+      if (look === 'frost') { add(G.frostBody, lam(0x9fd8ee)); add(G.frostTop, lam(0xd8f6ff, 0x3a8aa8)); }
+    } else if (cardKind(s.cardId) === 'tower') {
+      add(G.base, lam(0x8a8478)); add(G.tower, lam(0x8c8c96));
+    } else if (s.passable) {
+      for (const c of s.cells) { const m = add(G.trap, lam(0x8a6a3a)); m.position.set(c[0] - s.cells[0]![0], 0, c[1] - s.cells[0]![1]); }
+    } else {
+      for (const c of s.cells) { const m = add(G.wall, lam(0x9a8c78)); m.position.set(c[0] - s.cells[0]![0], 0, c[1] - s.cells[0]![1]); }
+    }
+    g.userData.cell = [s.cells[0]![0], s.cells[0]![1]];
+    g.userData.multi = s.cells.length > 1;
+    return g;
+  }
+
+  private syncStructs(v: GameView, now: number): void {
+    const seen = new Set<string>();
+    for (const s of v.structures) {
+      seen.add(s.entityId);
+      const key = `${s.cardId}:${s.cells.map((c) => c.join(',')).join(';')}:${s.passable ? 1 : 0}`;
+      let e = this.structs.get(s.entityId);
+      if (!e || e.key !== key) {
+        if (e) this.scene.remove(e.obj);
+        const obj = this.makeStruct(s);
+        obj.position.set(s.cells[0]![0] + 0.5, 0, s.cells[0]![1] + 0.5);
+        this.scene.add(obj);
+        e = { key, obj, cell: [s.cells[0]![0], s.cells[0]![1]] };
+        this.structs.set(s.entityId, e);
+      }
+      // 반동·눌림(AttackFx 2D 값: dx,dy px → 칸으로 대략 /cell)
+      const xf = this.attack.towerXform(s.entityId, now);
+      const k = 1 / Math.max(20, this.cell);
+      e.obj.position.set(e.cell[0] + 0.5 + (xf ? xf.dx * k : 0), 0, e.cell[1] + 0.5 + (xf ? xf.dy * k : 0));
+      e.obj.scale.set(1, xf ? xf.sy : 1, 1);
+    }
+    for (const [id, e] of this.structs) if (!seen.has(id)) { this.scene.remove(e.obj); this.structs.delete(id); }
+  }
+
+  // ── 적 ──
+  private syncEnemies(v: GameView, now: number): void {
+    const seen = new Set<number>();
+    const camQ = this.cam.quaternion;
+    for (const en of v.enemies) {
+      seen.add(en.spawnId);
+      let e = this.enemies.get(en.spawnId);
+      if (!e) {
+        const mesh = new Mesh(G.enemy, new MeshLambertMaterial({ color: ENEMY_COLOR[en.enemyId] ?? 0x6a4a8a }));
+        mesh.castShadow = true;
+        if (en.boss) mesh.scale.setScalar(1.8); else if (en.enemyId === 'E03') mesh.scale.setScalar(1.3); else if (en.enemyId === 'E02') mesh.scale.setScalar(0.85);
+        const barBg = new Mesh(G.bar, new MeshBasicMaterial({ color: 0x1a1a1a, depthTest: false, transparent: true, opacity: 0.8 }));
+        const bar = new Mesh(G.bar, new MeshBasicMaterial({ color: 0x5ad25a, depthTest: false }));
+        barBg.renderOrder = 5; bar.renderOrder = 6;
+        this.scene.add(mesh, barBg, bar);
+        e = { mesh, bar, barBg };
+        this.enemies.set(en.spawnId, e);
+      }
+      const xf = this.attack.enemyXform(en.spawnId, now);
+      const k = 1 / Math.max(20, this.cell);
+      const x = en.x + 0.5 + (xf ? xf.dx * k : 0), z = en.y + 0.5 + (xf ? xf.dy * k : 0);
+      e.mesh.position.set(x, 0, z);
+      if (en.heading) e.mesh.rotation.y = Math.atan2(en.heading[0], en.heading[1]);
+      const mat = e.mesh.material as MeshLambertMaterial;
+      if (xf) mat.emissive.set(HIT_GLOW[xf.color] ?? xf.color).multiplyScalar(xf.a * 0.9); else mat.emissive.setHex(en.slowed ? 0x10303a : 0);
+      const top = 0.85 * e.mesh.scale.y;
+      const f = Math.max(0, Math.min(1, en.hp / en.maxHp));
+      e.barBg.position.set(x, top, z); e.barBg.quaternion.copy(camQ);
+      e.bar.position.set(x, top, z); e.bar.quaternion.copy(camQ);
+      e.bar.scale.set(f, 1, 1); e.bar.translateX(-(1 - f) * 0.3); e.bar.translateZ(0.001);
+      (e.bar.material as MeshBasicMaterial).color.setHex(f > 0.5 ? 0x5ad25a : f > 0.25 ? 0xe6c040 : 0xe0503a);
+    }
+    for (const [id, e] of this.enemies) if (!seen.has(id)) { this.scene.remove(e.mesh, e.bar, e.barBg); (e.mesh.material as Material).dispose(); (e.bar.material as Material).dispose(); (e.barBg.material as Material).dispose(); this.enemies.delete(id); }
+  }
+
+  // ── 화살·얼음·포탄 ──
+  private syncProjectiles(now: number): void {
+    const used = { shell: 0, arrow: 0, ice: 0 };
+    const pool = this.projPool;
+    this.attack.eachProjectile(now, (kind, x, y, h, dx, dy) => {
+      const list = pool[kind];
+      let m = list[used[kind]];
+      if (!m) {
+        m = new Mesh(kind === 'shell' ? G.shell : kind === 'arrow' ? G.arrow : G.ice, kind === 'shell' ? lam(0x2a2622) : kind === 'arrow' ? lam(0x5a3d22) : lam(0xc9f3ff, 0x4aa0c0));
+        m.castShadow = true; // 포탄 그림자 = 착탄 예고(2D drawShellShadows 대신 진짜 그림자)
+        list.push(m); this.projGroup.add(m);
+      }
+      used[kind]++;
+      m.visible = true;
+      // 2D는 탑 꼭대기를 y로 당겨 흉내 냄 → 3D에서는 높이로: 출발 0.9칸 → 도착 0.35칸
+      const base = kind === 'shell' ? 0.7 : 0.6;
+      m.position.set(x, base + h, y);
+      m.rotation.set(0, -Math.atan2(dy, dx), 0);
+    });
+    for (const k of ['shell', 'arrow', 'ice'] as const) for (let i = used[k]; i < pool[k].length; i++) pool[k][i]!.visible = false;
+  }
+
+  // ── 입자(AttackFx 풀 그대로, 위치만 3D) ──
+  private syncParticles(now: number): void {
+    let alive = 0;
+    this.attack.pool.each(now, (kind, x, y, size, rest) => {
+      const isAdd = ADDITIVE.has(kind) || (kind === PK.Flame && rest > 0.15);
+      const a = Math.min(0.85, kind === PK.Flame ? (rest > 0.15 ? 0.85 : rest * 4) : rest * 0.85);
+      (isAdd ? this.addPts : this.normalPts).push(x, particleHeight(kind, rest), y, col(tint(kind, rest)), a, size * 2);
+      alive++;
+    });
+    this.normalPts.commit(); this.addPts.commit();
+    (this.attack as unknown as { lastAlive: number }).lastAlive = alive;
+  }
+
+  // ── 표시(고스트·안내 칸·고른 칸) ──
+  private syncMarks(ghost: PlacementPreview | null, hl: readonly Cell[], focus: Cell | null): void {
+    let i = 0;
+    const put = (c: Cell, color: number, opacity: number): void => {
+      let m = this.markPool[i];
+      if (!m) { m = new Mesh(G.mark, new MeshBasicMaterial({ transparent: true, depthWrite: false })); this.markPool.push(m); this.marksGroup.add(m); }
+      i++;
+      m.visible = true; m.position.set(c[0] + 0.5, 0, c[1] + 0.5);
+      const mm = m.material as MeshBasicMaterial; mm.color.setHex(color); mm.opacity = opacity;
+    };
+    if (ghost) for (const c of ghost.cells) put(c, ghost.valid ? 0x6ae06a : 0xe05a4a, 0.55);
+    for (const c of hl) put(c, 0xffd65a, 0.4);
+    if (focus) put(focus, 0xffffff, 0.35);
+    for (let k = i; k < this.markPool.length; k++) this.markPool[k]!.visible = false;
+  }
+
+  draw(v: GameView, ghost: PlacementPreview | null, _fx: Fx[], now: number, _coreSelected: boolean, hlCells: readonly Cell[] = [], focus: Cell | null = null): void {
+    this.buildBoard(v);
+    this.paintTiles(v);
+    this.syncStructs(v, now);
+    this.syncEnemies(v, now);
+    this.syncProjectiles(now);
+    this.syncParticles(now);
+    this.syncMarks(ghost, hlCells, focus);
+    if (this.coreObj) {
+      const p = this.attack.coreGlow(now);
+      const gem = this.coreObj.children[1] as Mesh;
+      gem.rotation.y = now / 900;
+      gem.scale.setScalar(1 + 0.25 * p);
+      (gem.material as MeshLambertMaterial).emissive.setHex(p > 0.05 ? 0xa02a1a : 0x1a5aa0);
+    }
+    const dt = this.clock.getDelta();
+    for (const m of this.mixers) m.update(dt);
+    this.renderer.render(this.scene, this.cam);
+    const r = this.renderer.info;
+    this.info = { calls: r.render.calls, triangles: r.render.triangles, geometries: r.memory.geometries, textures: r.memory.textures };
+  }
+
+  /**
+   * GLB 불러오기 시험(개발 메뉴): 판 가운데 칸에 모델을 올리고 첫 애니메이션을 돈다.
+   * 반환: 메시 수·애니메이션 이름·불러온 시간(ms)
+   */
+  async loadGlb(url: string, cell: Cell, height = 1.2): Promise<{ meshes: number; clips: string[]; ms: number }> {
+    const t0 = performance.now();
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const gltf = await new GLTFLoader().loadAsync(url);
+    const root = gltf.scene;
+    let meshes = 0;
+    root.traverse((o) => { if ((o as Mesh).isMesh) { meshes++; o.castShadow = true; o.receiveShadow = true; } });
+    // 크기 맞추기: 높이 height칸
+    const box = new Box3().setFromObject(root);
+    const size = new Vector3(); box.getSize(size);
+    const s = height / Math.max(0.001, size.y);
+    root.scale.setScalar(s);
+    root.position.set(cell[0] + 0.5, -box.min.y * s, cell[1] + 0.5);
+    this.scene.add(root);
+    const clips = gltf.animations.map((a) => a.name);
+    if (gltf.animations.length) {
+      const mx = new AnimationMixer(root);
+      mx.clipAction(gltf.animations[0]!).play();
+      this.mixers.push(mx);
+    }
+    return { meshes, clips, ms: Math.round(performance.now() - t0) };
+  }
+
+  dispose(): void {
+    this.renderer.dispose();
+  }
+}

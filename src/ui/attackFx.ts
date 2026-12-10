@@ -14,7 +14,7 @@ interface EnemyHit { t: number; dur: number; color: string; dx: number; dy: numb
 export interface Xform { dx: number; dy: number; sx: number; sy: number; glow?: { color: string; a: number } }
 
 /** 입자 종류별 그리기 색(남은 비율 rest 1→0) */
-function tint(kind: PK, rest: number): string {
+export function tint(kind: PK, rest: number): string {
   switch (kind) {
     case PK.Flame: return rest > 0.7 ? '#ffd65a' : rest > 0.4 ? '#ff9a26' : rest > 0.15 ? '#ff4a1a' : '#3a2a24'; // 0~60% 노랑~주황, 60~85% 빨강, 뒤는 연기
     case PK.Smoke: return '#cfcac2';
@@ -31,7 +31,7 @@ function tint(kind: PK, rest: number): string {
   return '#fff';
 }
 /** 더하기 섞기(빛) 종류 */
-const ADDITIVE: ReadonlySet<PK> = new Set<PK>([PK.Spark, PK.Ember, PK.Ice]);
+export const ADDITIVE: ReadonlySet<PK> = new Set<PK>([PK.Spark, PK.Ember, PK.Ice]);
 const SHARP: ReadonlySet<PK> = new Set<PK>([PK.Chip, PK.Splinter, PK.Crystal]); // 파편은 작은 각진 조각
 
 /** 화염 입자를 그림의 불 입구 높이로 올리는 양(칸). 판정 원뿔은 칸 중심 기준 그대로 */
@@ -362,6 +362,30 @@ export class AttackFx {
   }
 
   /** 입자 그리기(적·효과 위, 경고·체력 막대 아래). 알파 0.85 이하 */
+  /**
+   * 3D 시험(dev2-3d-spike): 날아가는 화살·얼음·포탄 위치를 판 좌표(칸)와 높이(칸)로 넘긴다. 2D drawShells·drawBolts와 같은 식·같은 정리.
+   * dx, dy = 진행 방향(판 좌표). 높이 h는 포탄 포물선만 의미가 있고 화살·얼음은 0.
+   */
+  eachProjectile(now: number, cb: (kind: 'arrow' | 'ice' | 'shell', x: number, y: number, h: number, dx: number, dy: number) => void): void {
+    for (let i = this.shells.length - 1; i >= 0; i--) {
+      const sh = this.shells[i]!;
+      if (now - sh.t > sh.flight + 600) { this.shells.splice(i, 1); continue; }
+      const k = Math.min(1, (now - sh.t) / sh.flight);
+      if (k >= 1) continue;
+      const dist = Math.hypot(sh.to[0] - sh.from[0], sh.to[1] - sh.from[1]);
+      const hgt = 0.9 + dist * 0.35;
+      cb('shell', sh.from[0] + (sh.to[0] - sh.from[0]) * k, sh.from[1] + (sh.to[1] - sh.from[1]) * k, hgt * 4 * k * (1 - k), sh.to[0] - sh.from[0], sh.to[1] - sh.from[1]);
+    }
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      const b = this.bolts[i]!;
+      const k = (now - b.t) / b.flight;
+      if (k >= 1) { this.bolts.splice(i, 1); continue; }
+      if (k < 0) continue;
+      const dx = b.to[0] - b.from[0], dy = b.to[1] - b.from[1];
+      cb(b.kind, b.from[0] + dx * k, b.from[1] + dy * k, 0, dx, dy);
+    }
+  }
+
   drawParticles(c: CanvasRenderingContext2D, g: BoardGeom, now: number): void {
     if (this.shells.length) this.drawShells(c, g, now);
     if (this.bolts.length) this.drawBolts(c, g, now);

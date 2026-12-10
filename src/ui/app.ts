@@ -12,6 +12,7 @@ import { DEV_MENU } from '../platform/buildFlags';
 import { buildInfo, buildLine } from '../platform/buildInfo';
 import { visFrameScene, visScene, visStageScene, VIS_SEED } from './devCapture';
 import { openLoadScene, type LoadSceneFile, type LoadSceneRun } from '../core';
+import { Board3D } from './board3d';
 import { BoardRenderer, BUFF_NAME, buffText, SPAWN_COLORS, spawnsOf, STRUCT_STYLE, type Fx } from './boardRenderer';
 import { canRotate, cardInfo, cardTags, DIR_NAME, dirStep, enemyName, enemyRole, isDirectional, isAttackTower, isLegend, needsCell, needsHandTarget, needsTowerTarget } from './cardInfo';
 import { cardArtUrl, iconUrl } from './art';
@@ -67,7 +68,8 @@ type Wrapped = InstrumentedGame;
 export class GameApp {
   private game: Wrapped | null = null;
   private view: GameView | null = null;
-  private renderer = new BoardRenderer();
+  /** 3D 시험(dev2-3d-spike): 개발 메뉴에서 2D/3D를 고른다(df.render3d, 새로 고침). 둘 다 app이 쓰는 같은 겉모양 */
+  private renderer: BoardRenderer | Board3D = use3d() ? new Board3D() : new BoardRenderer();
   private sel: { inst: string; cardId: string } | null = null;
   private cand: Cell | null = null;
   /** 보드 누른 위치(관통탑 방향 끌기용) */
@@ -231,6 +233,11 @@ export class GameApp {
       h('div', { cls: 'btnrow' }, ...(['C03', 'C04', 'C05', 'C06'] as const).map((id) => h('button', { textContent: `연출 시험장: ${cardInfo(id).name}`, onclick: () => void this.openArena(id) }))),
       h('button', { textContent: this.rec ? '녹화 멈추고 저장(webm)' : '판 녹화 시작(webm, 개발 빌드만)', onclick: () => { this.toggleRecord(); this.hideOverlay(); } }),
       h('button', { textContent: this.renderer.attack.showCone ? '화염 부채꼴 외곽선 끄기' : '화염 부채꼴 외곽선 보기(개발)', onclick: () => { this.renderer.attack.showCone = !this.renderer.attack.showCone; this.hideOverlay(); } }),
+      h('button', { textContent: use3d() ? '전장: 3D(시험) → 2D로 (다시 열림)' : '전장: 2D → 3D 시험으로 (다시 열림)', onclick: () => { try { localStorage.setItem('df.render3d', use3d() ? '0' : '1'); } catch { /* 저장소 없음 */ } location.reload(); } }),
+      ...(this.renderer instanceof Board3D ? [h('div', { cls: 'btnrow' },
+        h('button', { textContent: `3D 그림자: ${this.renderer.shadows ? '켬 → 끔' : '끔 → 켬'}`, onclick: () => { const r = this.renderer as Board3D; r.setShadows(!r.shadows); try { localStorage.setItem('df.3d.shadow', r.shadows ? '1' : '0'); } catch { /* */ } this.hideOverlay(); } }),
+        h('button', { textContent: `3D 화면 배율 상한: ${this.renderer.pixelRatio >= 2 ? '2 → 1' : '1 → 2'}`, onclick: () => { const r = this.renderer as Board3D; const n = r.pixelRatio >= 2 ? 1 : 2; r.setPixelRatioCap(n); try { localStorage.setItem('df.3d.dpr', String(n)); } catch { /* */ } this.hideOverlay(); } }),
+        h('button', { textContent: 'GLB 불러오기 시험(직접 만든 모델)', onclick: () => { void (this.renderer as Board3D).loadGlb('models/sample.glb', [5, 3]).then((r) => { (window as unknown as { __glb: unknown }).__glb = r; console.info('GLB', JSON.stringify(r)); }, (e: unknown) => { (window as unknown as { __glb: unknown }).__glb = String(e); console.warn('GLB 실패', e); }); this.hideOverlay(); } }))] : []),
       h('button', { textContent: this.renderer.attack.lowQuality ? '연출 품질: 낮음 → 기본으로' : '연출 품질: 기본 → 낮음으로', onclick: () => { this.renderer.attack.setLowQuality(!this.renderer.attack.lowQuality); this.toast(this.renderer.attack.lowQuality ? '연출 품질 낮음(입자 50%, 반동 끔)' : '연출 품질 기본'); } }),
       h('button', { textContent: '뒤로', onclick: () => void this.showTitle() })));
   }
@@ -1896,6 +1903,9 @@ function tagRow(cardId: string, compact = false): HTMLElement {
 // cardKind·gemEl은 cardFrame.ts(덱·팩·결과 화면과 같은 프레임)
 
 /** VIS-08: 탑 cardId → 연출 형태(기준 2장). M2 탑은 아직 기존 연출 */
+/** 3D 시험 렌더 사용 여부(개발 메뉴 토글, 저장소 df.render3d = '1') */
+function use3d(): boolean { try { const q = new URLSearchParams(location.search).get('r3d'); if (q) return q === '1'; return localStorage.getItem('df.render3d') === '1'; } catch { return false; } }
+
 const TOWER_LOOK: Record<string, 'arrow' | 'flame' | 'shell' | 'frost'> = { C03: 'arrow', C04: 'flame', C05: 'shell', C06: 'frost' };
 let towerDefs: ReturnType<typeof defaultContent> | null = null;
 /** 탑 수치(데이터 그대로, 연출 시간용) */
