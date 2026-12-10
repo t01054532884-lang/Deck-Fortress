@@ -2,6 +2,7 @@
 // 그림 모드(기본, 묶음 A 스프라이트)와 도형 모드(도형·색·문자, G1 비교용)를 artMode로 바꾼다.
 // 점유·사거리·고스트는 두 모드 모두 논리 격자(칸) 기준.
 import { AttackFx } from './attackFx';
+import { newMarks, type BoardView, type PickMode } from './boardView';
 import { boardLen, boardPt, boxHitsCell, cellCenter, cellRect, fitBoard, inBoard as onBoard, screenToCell, type BoardGeom } from './boardGeom';
 import type { Cell, GameView, PlacementPreview } from '../core/api';
 import { ArtSet, CARD_ART, ENEMY_ART } from './art';
@@ -11,7 +12,7 @@ import { cardInfo, dirStep, enemyName, isDirectional } from './cardInfo';
 /** shield = 앞 방패에 막힌 타격(회색 숫자 text가 위로), warn = 공성 망치 경고, stun = 탑 멈춤 순간, summon = 그림자 부르기 */
 /** VIS-08 피격 물듦: 피해 유형 색(물리=흰, 화염=주황, 냉기=하늘) → canvas filter */
 /** VIS-08 피격 번쩍 색(물리=흰, 화염=주황, 냉기=하늘). canvas filter는 적마다 비싸서(QA-036 예산) 더하기 합성 빛 점으로 덮는다 */
-const HIT_GLOW: Record<string, string> = { white: '#ffffff', fire: '#ff8a2a', cold: '#8fe6ff' };
+export const HIT_GLOW: Record<string, string> = { white: '#ffffff', fire: '#ff8a2a', cold: '#8fe6ff' };
 
 export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison' | 'shield' | 'stun' | 'summon' | 'split' | 'chain' | 'flash'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string; text?: string }
 
@@ -78,7 +79,8 @@ export const ENEMY_STYLE: Record<string, { color: string; r: number; glyph: stri
 /** 보스 오라 반경(칸) — 데이터(enemies.json bossPatterns.aura)에서. 화면 표시용 */
 const AURA_R = new Map((enemiesData as { id: string; bossPatterns?: { aura?: { radius: number } } }[]).filter((e) => e.bossPatterns?.aura).map((e) => [e.id, e.bossPatterns!.aura!.radius]));
 
-export class BoardRenderer {
+export class BoardRenderer implements BoardView {
+  readonly kind = '2d' as const;
   readonly canvas = document.createElement('canvas');
   private ctx = this.canvas.getContext('2d')!;
   cell = 40;
@@ -104,6 +106,9 @@ export class BoardRenderer {
   /** VIS-08 공격 연출 공통 장치(입자 풀·탑/적 변형·기지 맥동). app이 이벤트를 넣고 여기서 그린다 */
   readonly attack = new AttackFx();
 
+  /** 2D 캔버스는 GPU 자원이 없어 놓을 것이 거의 없다(그림 캐시만 비움) */
+  dispose(): void { this.bg = null; }
+
   resize(w: number, h: number, cols: number, rows: number): void {
     this.dpr = window.devicePixelRatio || 1;
     const fit = fitBoard(w, h, cols, rows);
@@ -119,7 +124,8 @@ export class BoardRenderer {
     this.canvas.height = Math.round(ch * this.dpr);
   }
 
-  cellAt(clientX: number, clientY: number, cols: number, rows: number): Cell | null {
+  /** 2D는 위에서 보므로 배치·보기 모드가 같다 */
+  cellAt(clientX: number, clientY: number, cols: number, rows: number, _mode?: PickMode): Cell | null {
     const r = this.canvas.getBoundingClientRect();
     return screenToCell({ cell: this.cell, cols, rows }, r.left, r.top, clientX, clientY);
   }
@@ -555,13 +561,7 @@ export class BoardRenderer {
    * pulse — L04 본체·효과 받는 탑의 켜짐/냉각(전투 중), pulseRings — L04 반경 원,
    * overload — 과부하 걸린 탑(이번 웨이브), targetable/target — C11 대상 고르기
    */
-  readonly marks = {
-    pulse: new Map<string, 'on' | 'cool'>(),
-    pulseRings: [] as { cell: Cell; r: number; state: 'on' | 'cool' | 'prep'; left?: number }[],
-    overload: new Set<string>(),
-    targetable: new Set<string>(),
-    target: null as string | null,
-  };
+  readonly marks = newMarks();
 
   /** 균열 갑옷으로 방어가 오른 적: 머리 위 작은 보라 방패(앞 방패 반원과 다른 모양) */
   /** VIS-08 누출: 기지 그림이 2회 맥동(커졌다 돌아옴) + 빨간 빛 */
