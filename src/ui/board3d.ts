@@ -15,6 +15,7 @@ import { makeCamera, pickCell } from './board3dGeom';
 import { HIT_GLOW, type Fx } from './boardRenderer';
 import { cardKind } from './cardFrame';
 import { PK } from './fxParticles';
+import { Batch, mergedLook } from './board3dBatch';
 import { newMarks, type BoardView, type PickMode, type RenderInfo } from './boardView';
 
 type Kind = 'arrow' | 'flame' | 'shell' | 'frost';
@@ -53,6 +54,27 @@ const G = {
   bar: new PlaneGeometry(0.6, 0.07),
   mark: new PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2).translate(0, 0.012, 0),
 };
+
+/** 탑·건물 모양(부품 합친 도형, 정점 색). 처음 쓸 때 만든다 */
+type Look = Kind | 'tower' | 'wall' | 'trap';
+const looks = new Map<Look, BufferGeometry>();
+function lookGeo(k: Look): BufferGeometry {
+  let g = looks.get(k);
+  if (g) return g;
+  const base: [BufferGeometry, number] = [G.base, 0x8a8478];
+  g = k === 'arrow' ? mergedLook([base, [G.arrowBody, 0xb08a5a], [G.arrowRoof, 0xa8453a]])
+    : k === 'flame' ? mergedLook([base, [G.flameBody, 0x7a2e22], [G.flameTop, 0xffa040]])
+    : k === 'shell' ? mergedLook([base, [G.mortarBody, 0x5a5f6a], [G.mortarTube, 0x2e3138]])
+    : k === 'frost' ? mergedLook([base, [G.frostBody, 0x9fd8ee], [G.frostTop, 0xe8fbff]])
+    : k === 'tower' ? mergedLook([base, [G.tower, 0x8c8c96]])
+    : k === 'wall' ? mergedLook([[G.wall, 0x9a8c78]])
+    : mergedLook([[G.trap, 0x8a6a3a]]);
+  looks.set(k, g);
+  return g;
+}
+/** 정점 색 재질(모든 건물 배치가 같이 씀) */
+let vcMat: MeshLambertMaterial | null = null;
+const vertexColorMat = (): MeshLambertMaterial => (vcMat ??= new MeshLambertMaterial({ vertexColors: true }));
 
 /** 입자 셰이더: 부드러운 점(크기는 칸 단위 → 화면 px로) */
 function pointsMaterial(additive: boolean): ShaderMaterial {
@@ -154,13 +176,18 @@ export class Board3D implements BoardView {
   private pathKey = '';
   private boardGroup = new Group();
   private tiles: InstancedMesh | null = null;
-  private structs = new Map<string, { key: string; obj: Group; cell: Cell }>();
-  private enemies = new Map<number, { mesh: Mesh; bar: Mesh; barBg: Mesh }>();
+  /** ③ 인스턴싱: 건물 모양별 배치, 적·체력 막대·바위·포탄 배치(그리기 호출 ≤ 50) */
+  private looks = new Map<Look, Batch>();
+  private rocks: Batch | null = null;
+  private enemyBatch: Batch | null = null;
+  private barBg: Batch | null = null;
+  private barFill: Batch | null = null;
+  private projBatch = new Map<'shell' | 'arrow' | 'ice', Batch>();
+  private structCount = 0;
   private coreObj: Group | null = null;
   private marksGroup = new Group();
   private markPool: Mesh[] = [];
   private projGroup = new Group();
-  private projPool: { shell: Mesh[]; arrow: Mesh[]; ice: Mesh[] } = { shell: [], arrow: [], ice: [] };
   private normalPts = new PointBatch(400, false);
   private addPts = new PointBatch(400, true);
   private shadowsOn = true;
@@ -240,21 +267,23 @@ export class Board3D implements BoardView {
   }
 
   private ray = new Raycaster();
+  /** 보기 모드 피킹: 높이 있는 물체(건물·바위·기지) 중 레이에 처음 맞는 것의 칸 */
   private pickObject(px: number, py: number): Cell | null {
-    const objs: Object3D[] = [];
-    for (const s of this.structs.values()) objs.push(s.obj);
-    for (const c of this.boardGroup.children) if (c.userData.cell) objs.push(c);
+    const batches: Batch[] = [...this.looks.values()];
+    if (this.rocks) batches.push(this.rocks);
+    const objs: Object3D[] = batches.filter((b) => b.n > 0).map((b) => b.mesh);
+    if (this.coreObj) objs.push(this.coreObj);
     if (!objs.length) return null;
+    for (const b of batches) if (b.n > 0 && !b.mesh.boundingSphere) b.mesh.computeBoundingSphere();
     this.ray.setFromCamera(new Vector2((px / this.w) * 2 - 1, -((py / this.h) * 2 - 1)), this.cam);
     const hits = this.ray.intersectObjects(objs, true);
     for (const h of hits) {
+      if (h.point.y <= 0.05) continue;
+      const b = batches.find((x) => x.mesh === h.object);
+      if (b && h.instanceId !== undefined) { const c = b.cells[h.instanceId]; if (c) return c; continue; }
       let o: Object3D | null = h.object;
       while (o && !o.userData.cell) o = o.parent;
-      if (o?.userData.cell && h.point.y > 0.05) {
-        // 여러 칸 물체(ㄴ자 방벽)는 맞은 지점 아래 칸
-        if (o.userData.multi) return [Math.floor(h.point.x), Math.floor(h.point.z)];
-        return o.userData.cell as Cell;
-      }
+      if (o?.userData.cell) return o.userData.cell as Cell;
     }
     return null;
   }
@@ -276,12 +305,14 @@ export class Board3D implements BoardView {
     this.tiles.receiveShadow = true;
     this.pathKey = '';
     this.boardGroup.add(side, this.tiles); // 판 밖은 투명(화면 배경이 보임)
+    this.rocks?.dispose();
+    this.rocks = new Batch(this.boardGroup, G.rock, lam(0x7c7a74), Math.max(4, (v.board.obstacles ?? []).length), { cast: true, receive: true });
+    this.rocks.begin();
     for (const o of v.board.obstacles ?? []) {
-      const r = new Mesh(G.rock, lam(0x7c7a74));
-      r.position.set(o[0] + 0.5, 0, o[1] + 0.5); r.rotation.y = (o[0] * 7 + o[1] * 13) % 6;
-      r.castShadow = true; r.receiveShadow = true; r.userData.cell = [o[0], o[1]];
-      this.boardGroup.add(r);
+      this.tmpO.position.set(o[0] + 0.5, 0, o[1] + 0.5); this.tmpO.rotation.set(0, (o[0] * 7 + o[1] * 13) % 6, 0); this.tmpO.scale.set(1, 1, 1); this.tmpO.updateMatrix();
+      this.rocks.add(this.tmpO.matrix, undefined, [o[0], o[1]]);
     }
+    this.rocks.end();
     for (const s of v.board.spawns ?? [v.board.spawn]) {
       const g = new Mesh(G.gate, lam(0x6a3fa8, 0x2a1050));
       g.position.set(s[0] + 0.5, 0, s[1] + 0.5); g.castShadow = true;
@@ -319,107 +350,93 @@ export class Board3D implements BoardView {
     if (this.tiles.instanceColor) this.tiles.instanceColor.needsUpdate = true;
   }
 
-  // ── 건물 ──
-  private makeStruct(s: GameView['structures'][number]): Group {
-    const g = new Group();
-    const look = TOWER_LOOK[s.cardId];
-    const add = (geo: BufferGeometry, m: Material): Mesh => { const x = new Mesh(geo, m); x.castShadow = true; x.receiveShadow = true; g.add(x); return x; };
-    if (look) {
-      add(G.base, lam(0x8a8478));
-      if (look === 'arrow') { add(G.arrowBody, lam(0xb08a5a)); add(G.arrowRoof, lam(0xa8453a)); }
-      if (look === 'flame') { add(G.flameBody, lam(0x7a2e22)); add(G.flameTop, lam(0xff8a2a, 0x8a3000)); }
-      if (look === 'shell') { add(G.mortarBody, lam(0x5a5f6a)); add(G.mortarTube, lam(0x2e3138)); }
-      if (look === 'frost') { add(G.frostBody, lam(0x9fd8ee)); add(G.frostTop, lam(0xd8f6ff, 0x3a8aa8)); }
-    } else if (cardKind(s.cardId) === 'tower') {
-      add(G.base, lam(0x8a8478)); add(G.tower, lam(0x8c8c96));
-    } else if (s.passable) {
-      for (const c of s.cells) { const m = add(G.trap, lam(0x8a6a3a)); m.position.set(c[0] - s.cells[0]![0], 0, c[1] - s.cells[0]![1]); }
-    } else {
-      for (const c of s.cells) { const m = add(G.wall, lam(0x9a8c78)); m.position.set(c[0] - s.cells[0]![0], 0, c[1] - s.cells[0]![1]); }
-    }
-    g.userData.cell = [s.cells[0]![0], s.cells[0]![1]];
-    g.userData.multi = s.cells.length > 1;
-    return g;
+  // ── 건물(모양별 배치) ──
+  private tmpO = new Object3D();
+  private tmpM = new Matrix4();
+  private tmpC = new Color();
+  private lookBatch(k: Look): Batch {
+    let b = this.looks.get(k);
+    if (!b) { b = new Batch(this.scene, lookGeo(k), vertexColorMat(), 32, { cast: true, receive: true }); this.looks.set(k, b); }
+    return b;
   }
 
   private syncStructs(v: GameView, now: number): void {
-    const seen = new Set<string>();
+    for (const b of this.looks.values()) b.begin();
+    const k = 1 / Math.max(20, this.cell);
+    const o = this.tmpO;
     for (const s of v.structures) {
-      seen.add(s.entityId);
-      const key = `${s.cardId}:${s.cells.map((c) => c.join(',')).join(';')}:${s.passable ? 1 : 0}`;
-      let e = this.structs.get(s.entityId);
-      if (!e || e.key !== key) {
-        if (e) this.scene.remove(e.obj);
-        const obj = this.makeStruct(s);
-        obj.position.set(s.cells[0]![0] + 0.5, 0, s.cells[0]![1] + 0.5);
-        this.scene.add(obj);
-        e = { key, obj, cell: [s.cells[0]![0], s.cells[0]![1]] };
-        this.structs.set(s.entityId, e);
-      }
-      // 반동·눌림(AttackFx 2D 값: dx,dy px → 칸으로 대략 /cell)
+      const look: Look = TOWER_LOOK[s.cardId] ?? (cardKind(s.cardId) === 'tower' ? 'tower' : s.passable ? 'trap' : 'wall');
+      const b = this.lookBatch(look);
+      // 반동·눌림(AttackFx 2D 값: dx,dy px → 칸으로 대략 /cell). 여러 칸 건물(ㄴ자)은 칸마다 1개, 피킹도 그 칸
       const xf = this.attack.towerXform(s.entityId, now);
-      const k = 1 / Math.max(20, this.cell);
-      e.obj.position.set(e.cell[0] + 0.5 + (xf ? xf.dx * k : 0), 0, e.cell[1] + 0.5 + (xf ? xf.dy * k : 0));
-      e.obj.scale.set(1, xf ? xf.sy : 1, 1);
+      for (const c of s.cells) {
+        o.position.set(c[0] + 0.5 + (xf ? xf.dx * k : 0), 0, c[1] + 0.5 + (xf ? xf.dy * k : 0));
+        o.rotation.set(0, 0, 0);
+        o.scale.set(1, xf ? xf.sy : 1, 1);
+        o.updateMatrix();
+        b.add(o.matrix, undefined, [c[0], c[1]]);
+      }
     }
-    for (const [id, e] of this.structs) if (!seen.has(id)) { this.scene.remove(e.obj); this.structs.delete(id); }
+    for (const b of this.looks.values()) b.end();
+    this.structCount = v.structures.length;
   }
 
-  // ── 적 ──
+  // ── 적(캡슐 배치 + 체력 막대 배치 2개) ──
   private syncEnemies(v: GameView, now: number): void {
-    const seen = new Set<number>();
-    const camQ = this.cam.quaternion;
-    for (const en of v.enemies) {
-      seen.add(en.spawnId);
-      let e = this.enemies.get(en.spawnId);
-      if (!e) {
-        const mesh = new Mesh(G.enemy, new MeshLambertMaterial({ color: ENEMY_COLOR[en.enemyId] ?? 0x6a4a8a }));
-        mesh.castShadow = true;
-        if (en.boss) mesh.scale.setScalar(1.8); else if (en.enemyId === 'E03') mesh.scale.setScalar(1.3); else if (en.enemyId === 'E02') mesh.scale.setScalar(0.85);
-        const barBg = new Mesh(G.bar, new MeshBasicMaterial({ color: 0x1a1a1a, depthTest: false, transparent: true, opacity: 0.8 }));
-        const bar = new Mesh(G.bar, new MeshBasicMaterial({ color: 0x5ad25a, depthTest: false }));
-        barBg.renderOrder = 5; bar.renderOrder = 6;
-        this.scene.add(mesh, barBg, bar);
-        e = { mesh, bar, barBg };
-        this.enemies.set(en.spawnId, e);
-      }
-      const xf = this.attack.enemyXform(en.spawnId, now);
-      const k = 1 / Math.max(20, this.cell);
-      const x = en.x + 0.5 + (xf ? xf.dx * k : 0), z = en.y + 0.5 + (xf ? xf.dy * k : 0);
-      e.mesh.position.set(x, 0, z);
-      if (en.heading) e.mesh.rotation.y = Math.atan2(en.heading[0], en.heading[1]);
-      const mat = e.mesh.material as MeshLambertMaterial;
-      if (xf) mat.emissive.set(HIT_GLOW[xf.color] ?? xf.color).multiplyScalar(xf.a * 0.9); else mat.emissive.setHex(en.slowed ? 0x10303a : 0);
-      const top = 0.85 * e.mesh.scale.y;
-      const f = Math.max(0, Math.min(1, en.hp / en.maxHp));
-      e.barBg.position.set(x, top, z); e.barBg.quaternion.copy(camQ);
-      e.bar.position.set(x, top, z); e.bar.quaternion.copy(camQ);
-      e.bar.scale.set(f, 1, 1); e.bar.translateX(-(1 - f) * 0.3); e.bar.translateZ(0.001);
-      (e.bar.material as MeshBasicMaterial).color.setHex(f > 0.5 ? 0x5ad25a : f > 0.25 ? 0xe6c040 : 0xe0503a);
+    if (!this.enemyBatch) {
+      this.enemyBatch = new Batch(this.scene, G.enemy, new MeshLambertMaterial({ color: 0xffffff }), 64, { cast: true, color: true });
+      this.barBg = new Batch(this.scene, G.bar, new MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.8 }), 64, { color: true, order: 5 });
+      this.barFill = new Batch(this.scene, G.bar, new MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }), 64, { color: true, order: 6 }); // 투명 목록에 같이 넣어야 renderOrder로 배경 위에 그려짐
     }
-    for (const [id, e] of this.enemies) if (!seen.has(id)) { this.scene.remove(e.mesh, e.bar, e.barBg); (e.mesh.material as Material).dispose(); (e.bar.material as Material).dispose(); (e.barBg.material as Material).dispose(); this.enemies.delete(id); }
+    const eb = this.enemyBatch, bg = this.barBg!, fill = this.barFill!;
+    eb.begin(); bg.begin(); fill.begin();
+    const camQ = this.cam.quaternion;
+    const right = this.tmpV.set(1, 0, 0).applyQuaternion(camQ);
+    const k = 1 / Math.max(20, this.cell);
+    const o = this.tmpO, c = this.tmpC, dark = this.tmpC2.setHex(0x1a1a1a);
+    for (const en of v.enemies) {
+      const xf = this.attack.enemyXform(en.spawnId, now);
+      const x = en.x + 0.5 + (xf ? xf.dx * k : 0), z = en.y + 0.5 + (xf ? xf.dy * k : 0);
+      const sc = en.boss ? 1.8 : en.enemyId === 'E03' ? 1.3 : en.enemyId === 'E02' ? 0.85 : 1;
+      o.position.set(x, 0, z); o.rotation.set(0, en.heading ? Math.atan2(en.heading[0], en.heading[1]) : 0, 0); o.scale.setScalar(sc); o.updateMatrix();
+      // 피격 번쩍(발광 대신 인스턴스 색을 피해 색 쪽으로) · 감속(푸른 기운)
+      c.setHex(ENEMY_COLOR[en.enemyId] ?? 0x6a4a8a);
+      if (en.slowed) c.lerp(this.tmpC3.setHex(0x8fe6ff), 0.3);
+      if (xf) c.lerp(this.tmpC3.set(HIT_GLOW[xf.color] ?? xf.color), Math.min(1, xf.a * 0.8));
+      eb.add(o.matrix, c);
+      // 체력 막대: 카메라를 보게(카메라 회전 그대로), 채움은 왼쪽 기준으로 줄어듦
+      const top = 0.85 * sc, f = Math.max(0, Math.min(1, en.hp / en.maxHp));
+      o.position.set(x, top, z); o.quaternion.copy(camQ); o.scale.set(1, 1, 1); o.updateMatrix();
+      bg.add(o.matrix, dark);
+      o.position.addScaledVector(right, -(1 - f) * 0.3); o.scale.set(Math.max(0.001, f), 1, 1); o.updateMatrix();
+      fill.add(o.matrix, c.setHex(f > 0.5 ? 0x5ad25a : f > 0.25 ? 0xe6c040 : 0xe0503a));
+    }
+    eb.end(); bg.end(); fill.end();
   }
+  private tmpV = new Vector3();
+  private tmpC2 = new Color();
+  private tmpC3 = new Color();
 
-  // ── 화살·얼음·포탄 ──
+  // ── 화살·얼음·포탄(종류별 배치) ──
   private syncProjectiles(now: number): void {
-    const used = { shell: 0, arrow: 0, ice: 0 };
-    const pool = this.projPool;
-    this.attack.eachProjectile(now, (kind, x, y, h, dx, dy) => {
-      const list = pool[kind];
-      let m = list[used[kind]];
-      if (!m) {
-        m = new Mesh(kind === 'shell' ? G.shell : kind === 'arrow' ? G.arrow : G.ice, kind === 'shell' ? lam(0x2a2622) : kind === 'arrow' ? lam(0x5a3d22) : lam(0xc9f3ff, 0x4aa0c0));
-        m.castShadow = true; // 포탄 그림자 = 착탄 예고(2D drawShellShadows 대신 진짜 그림자)
-        list.push(m); this.projGroup.add(m);
+    const get = (kind: 'shell' | 'arrow' | 'ice'): Batch => {
+      let b = this.projBatch.get(kind);
+      if (!b) {
+        // 포탄 그림자 = 착탄 예고(2D drawShellShadows 대신 진짜 그림자)
+        b = new Batch(this.projGroup, kind === 'shell' ? G.shell : kind === 'arrow' ? G.arrow : G.ice, kind === 'shell' ? lam(0x2a2622) : kind === 'arrow' ? lam(0x5a3d22) : lam(0xc9f3ff, 0x4aa0c0), 32, { cast: true });
+        this.projBatch.set(kind, b);
       }
-      used[kind]++;
-      m.visible = true;
-      // 2D는 탑 꼭대기를 y로 당겨 흉내 냄 → 3D에서는 높이로: 출발 0.9칸 → 도착 0.35칸
+      return b;
+    };
+    for (const k of ['shell', 'arrow', 'ice'] as const) get(k).begin();
+    const o = this.tmpO;
+    this.attack.eachProjectile(now, (kind, x, y, h, dx, dy) => {
+      // 2D는 탑 꼭대기를 y로 당겨 흉내 냄 → 3D에서는 높이로
       const base = kind === 'shell' ? 0.7 : 0.6;
-      m.position.set(x, base + h, y);
-      m.rotation.set(0, -Math.atan2(dy, dx), 0);
+      o.position.set(x, base + h, y); o.rotation.set(0, -Math.atan2(dy, dx), 0); o.scale.set(1, 1, 1); o.updateMatrix();
+      get(kind).add(o.matrix);
     });
-    for (const k of ['shell', 'arrow', 'ice'] as const) for (let i = used[k]; i < pool[k].length; i++) pool[k][i]!.visible = false;
+    for (const b of this.projBatch.values()) b.end();
   }
 
   // ── 입자(AttackFx 풀 그대로, 위치만 3D) ──
@@ -543,6 +560,11 @@ export class Board3D implements BoardView {
       if (Array.isArray(mm)) mm.forEach((x) => mts.add(x)); else if (mm) mts.add(mm);
     });
     for (const g of Object.values(G)) geos.add(g);
+    for (const g of looks.values()) geos.add(g);
+    looks.clear();
+    if (vcMat) { mts.add(vcMat); vcMat = null; }
+    for (const b of [...this.looks.values(), ...this.projBatch.values(), this.rocks, this.enemyBatch, this.barBg, this.barFill]) b?.dispose();
+    this.looks.clear(); this.projBatch.clear();
     for (const m of mats.values()) mts.add(m);
     mats.clear();
     let tex = 0;
@@ -555,7 +577,6 @@ export class Board3D implements BoardView {
     for (const mx of this.mixers) mx.stopAllAction();
     this.mixers = [];
     this.scene.clear();
-    this.structs.clear(); this.enemies.clear();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();
