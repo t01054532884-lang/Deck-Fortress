@@ -10,11 +10,8 @@ import { cardInfo, dirStep, enemyName, isDirectional } from './cardInfo';
 
 /** shield = 앞 방패에 막힌 타격(회색 숫자 text가 위로), warn = 공성 망치 경고, stun = 탑 멈춤 순간, summon = 그림자 부르기 */
 /** VIS-08 피격 물듦: 피해 유형 색(물리=흰, 화염=주황, 냉기=하늘) → canvas filter */
-const HIT_FILTER: Record<string, string> = {
-  white: 'brightness(2.4) saturate(0.2)',
-  fire: 'sepia(1) saturate(6) hue-rotate(-18deg) brightness(1.35)',
-  cold: 'sepia(1) saturate(3) hue-rotate(150deg) brightness(1.45)',
-};
+/** VIS-08 피격 번쩍 색(물리=흰, 화염=주황, 냉기=하늘). canvas filter는 적마다 비싸서(QA-036 예산) 더하기 합성 빛 점으로 덮는다 */
+const HIT_GLOW: Record<string, string> = { white: '#ffffff', fire: '#ff8a2a', cold: '#8fe6ff' };
 
 export interface Fx { kind: 'shot' | 'boom' | 'die' | 'place' | 'leak' | 'trap' | 'poison' | 'shield' | 'stun' | 'summon' | 'split' | 'chain' | 'flash'; a: [number, number]; b?: [number, number]; r?: number; t: number; dur: number; color: string; text?: string }
 
@@ -439,8 +436,10 @@ export class BoardRenderer {
         const hx = this.attack.enemyXform(e.spawnId, now);
         let d: { top: number } | null;
         if (hx) { // VIS-08 피격: 피해 유형 색으로 물듦 + 맞은 반대쪽으로 1~2px 밀림
-          c.save(); c.filter = HIT_FILTER[hx.color] ?? 'none';
           d = art.draw(c, name, px + hx.dx, py + this.len(0.26) - bob + hx.dy, s, dir < 0, crowd ? 0.82 : 1);
+          const gr = this.len(0.42), gy = d ? (d.top + py + this.len(0.26)) / 2 : py;
+          c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.8;
+          c.drawImage(this.attack.dot(HIT_GLOW[hx.color] ?? '#ffffff'), px + hx.dx - gr, gy + hx.dy - gr, gr * 2, gr * 2);
           c.restore();
         } else d = art.draw(c, name, px, py + this.len(0.26) - bob, s, dir < 0, crowd ? 0.82 : 1);
         if (d) { top = d.top; r = this.len(0.3); }
@@ -602,13 +601,17 @@ export class BoardRenderer {
     c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.28 * a;
     const gr = this.len(0.3); c.drawImage(this.attack.dot('#8fe6ff'), px - gr, py - gr * 0.9, gr * 2, gr * 2); // 몸 살짝 하늘색
     c.globalCompositeOperation = 'source-over';
+    // 결정 n개를 한 경로로 모아 한 번에 채우고 그림(적마다 상태 변경 줄임, QA-036 예산)
+    const rx = this.len(0.22), ry = this.len(0.06), h0 = this.len(0.1);
+    c.globalAlpha = 0.9 * a; c.fillStyle = '#d8f6ff'; c.strokeStyle = '#5fc8e8'; c.lineWidth = 1;
+    c.beginPath();
     for (let i = 0; i < n; i++) {
       const an = (i / n) * Math.PI * 2 + e.spawnId;
-      const cx = px + Math.cos(an) * this.len(0.22), cy = fy + Math.sin(an) * this.len(0.06);
-      const h = this.len(0.1) * (0.8 + 0.2 * Math.sin(now / 300 + i)), w = h * 0.45;
-      c.globalAlpha = 0.9 * a; c.fillStyle = '#d8f6ff'; c.strokeStyle = '#5fc8e8'; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(cx, cy - h); c.lineTo(cx + w, cy - h * 0.35); c.lineTo(cx, cy); c.lineTo(cx - w, cy - h * 0.35); c.closePath(); c.fill(); c.stroke();
+      const cx = px + Math.cos(an) * rx, cy = fy + Math.sin(an) * ry;
+      const h = h0 * (0.8 + 0.2 * Math.sin(now / 300 + i)), w = h * 0.45;
+      c.moveTo(cx, cy - h); c.lineTo(cx + w, cy - h * 0.35); c.lineTo(cx, cy); c.lineTo(cx - w, cy - h * 0.35); c.closePath();
     }
+    c.fill(); c.stroke();
     c.restore();
   }
 

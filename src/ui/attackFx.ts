@@ -70,7 +70,8 @@ export class AttackFx {
 
   /** 입자 n개(품질 반영) */
   burst(n: number, now: number, make: (i: number) => ParticleSpawn, ownerCap = 0): void {
-    const k = this.pool.count(n);
+    // 부하 조절: 지난 프레임에 살아 있던 입자가 150개를 넘으면 새로 만드는 수만 60%로(상한 400은 그대로, QA-036 예산)
+    const k = this.lastAlive > 150 ? Math.max(1, Math.round(this.pool.count(n) * 0.6)) : this.pool.count(n);
     for (let i = 0; i < k; i++) this.pool.spawn(make(i), now, ownerCap);
   }
 
@@ -246,6 +247,8 @@ export class AttackFx {
   }
   /** 개발 확인용: 화염 입자 묶음 수(맞은 적 수와 무관해야 함) */
   flameBursts = 0;
+  /** 지난 그리기에서 살아 있던 입자 수(부하 조절용) */
+  private lastAlive = 0;
   /** 개발 메뉴 전용: 실제 부채꼴(100°·사거리) 외곽선 보기. 출시 빌드에서는 그리지 않는다 */
   showCone = false;
   private lastCone = new Map<string, { cx: number; cy: number; base: number; range: number; t: number }>();
@@ -361,19 +364,25 @@ export class AttackFx {
     if (this.shells.length) this.drawShells(c, g, now);
     if (this.bolts.length) this.drawBolts(c, g, now);
     if (import.meta.env.DEV && this.showCone) this.drawCones(c, g);
-    let add = false;
+    // 두 번에 나눠 그림(보통 → 더하기 합성): 입자마다 합성 모드를 바꾸지 않게(QA-036 예산)
     c.save();
-    this.pool.each(now, (kind, x, y, size, rest) => {
-      const [px, py] = boardPt(g, x, y);
-      const r = Math.max(1, boardLen(g, size));
-      const a = Math.min(0.85, kind === PK.Flame ? (rest > 0.15 ? 0.85 : rest * 4) : rest * 0.85);
-      const wantAdd = ADDITIVE.has(kind) || (kind === PK.Flame && rest > 0.15);
-      if (wantAdd !== add) { c.globalCompositeOperation = wantAdd ? 'lighter' : 'source-over'; add = wantAdd; }
-      c.globalAlpha = a;
-      const col = tint(kind, rest);
-      if (SHARP.has(kind)) { c.fillStyle = col; c.fillRect(px - r / 2, py - r / 2, r, r * 0.7); return; }
-      c.drawImage(this.dot(col), px - r, py - r, r * 2, r * 2);
-    });
+    const cell = g.cell;
+    let alive = 0;
+    for (const additive of [false, true]) {
+      c.globalCompositeOperation = additive ? 'lighter' : 'source-over';
+      this.pool.each(now, (kind, x, y, size, rest) => {
+        const isAdd = ADDITIVE.has(kind) || (kind === PK.Flame && rest > 0.15);
+        if (isAdd !== additive) return;
+        if (!additive) alive++;
+        const px = x * cell, py = y * cell; // boardPt와 같음(배열 할당 없이)
+        const r = Math.max(1, size * cell);
+        c.globalAlpha = Math.min(0.85, kind === PK.Flame ? (rest > 0.15 ? 0.85 : rest * 4) : rest * 0.85);
+        const col = tint(kind, rest);
+        if (SHARP.has(kind)) { c.fillStyle = col; c.fillRect(px - r / 2, py - r / 2, r, r * 0.7); return; }
+        c.drawImage(this.dot(col), px - r, py - r, r * 2, r * 2);
+      });
+    }
+    this.lastAlive = alive;
     c.restore();
   }
 }
