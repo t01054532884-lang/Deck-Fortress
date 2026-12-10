@@ -113,6 +113,7 @@ export class DeckFortressGame implements Game {
       enemies: (cs?.enemies ?? []).map((e) => {
         const [x, y] = enemyPos(e);
         const ev: GameView['enemies'][number] = { spawnId: e.spawnId, enemyId: e.enemyId, x, y, hp: e.hp, maxHp: e.maxHp, slowed: e.slowAmount > 0 && e.slowUntilTick > cs!.tick };
+        if (ev.slowed) ev.slow = { amount: e.slowAmount, secondsLeft: (e.slowUntilTick - cs!.tick) / cs!.hz };
         if (isPoisoned(e, cs!.tick)) ev.poisoned = true;
         if (e.boss) ev.boss = true;
         if (e.auraArmor) ev.auraArmor = e.auraArmor;
