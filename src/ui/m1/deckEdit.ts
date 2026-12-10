@@ -3,6 +3,7 @@
 // 프로필은 코어가 새 객체로 돌려준다(setDeck/renameDeck/setActiveDeck) → 바뀔 때마다 onChange로 저장.
 import type { CollectionCard, DeckCardEntry, ProfileData, StoryService } from '../../core/api';
 import { cardArtUrl } from '../art';
+import { applyCardFrame } from '../cardFrame';
 import { cardInfo } from '../cardInfo';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { cls?: string } = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -45,6 +46,7 @@ export function renderDeckEdit(start: ProfileData, story: StoryService, act: Dec
       h('span', { cls: 'dname', textContent: ci.name }),
       h('span', { cls: 'dtype', textContent: ci.type }),
       h('span', { cls: 'dcount', textContent: extra }));
+    applyCardFrame(b, id);
     const dots = levelDots(profile.enhance?.[id]?.level ?? 0);
     if (dots) b.append(dots);
     if (art) b.style.backgroundImage = `linear-gradient(180deg, rgba(14,18,24,.62), rgba(14,18,24,.9) 75%), url("${art}")`;
