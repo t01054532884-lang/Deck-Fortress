@@ -725,3 +725,77 @@ html.kbd .kbdonly { display: block !important; }
   .hand { grid-auto-rows: 78px; }
   .hand .card.art { min-height: 78px; padding-top: 24px; }
 }
+
+/* ───────── VIS-02 P0(S): 색 토큰 한 곳 + A1 패널 재질(코드) + A2 버튼 위계 — docs/plan/전장개선/참고게임-반영판단-VIS-기준추가.md 1장 ─────────
+   금 --gold   : 기지, 화면당 가장 중요한 버튼 1개(준비=전투 시작, 배치 중=확정)
+   초록 --ok   : 보조 버튼, 설치 가능
+   빨강 --bad  : 위험·피해·길 막힘
+   하늘 --ally : 아군 사거리·후보 길·선택(버튼에는 쓰지 않음). --accent는 --ally로 통합
+   등급 보석색 : 카드 보석 안에서만 */
+:root {
+  --bg: #14110e;
+  --panel: #29231c;
+  --panel2: #362e25;
+  --line: #4d4234;
+  --text: #f1e9dc;
+  --muted: #b3a690;
+  --ally: #6ec8ff;
+  --accent: var(--ally);
+  --panel-face: linear-gradient(180deg, #342b21 0%, #29231c 45%, #221d18 100%);
+  --panel-edge: inset 0 1px 0 rgba(255, 228, 180, .14), inset 0 -2px 6px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .35);
+  --btn-face: linear-gradient(180deg, #43382b, #352c22);
+  --btn-gold: linear-gradient(180deg, #ffd977 0%, #f2c14e 55%, #d9a23a 100%);
+  --btn-green: linear-gradient(180deg, #3d9a5c, #2a7444);
+}
+/* A1: 패널 = 따뜻한 짙은 나무·돌 톤 한 장(그라데이션·밝은 윗선·안쪽 그림자). 재질 그림이 오면 --panel-face만 바꾼다 */
+.top, .side, .handbar, .side .next, .ctx, .hand, .dialog, .rinfo, .srleft, .srright, .cdetail, .pkaskbox, .spack, .scraft, .soddssheet, .rtabs {
+  background: var(--panel-face); box-shadow: var(--panel-edge); border-color: var(--line); }
+.sel { background: rgba(0, 0, 0, .22); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .4); }
+/* A2: 회색 웹 버튼 없앰 → 테두리 버튼(기본) · 초록(보조 강조) · 금(화면당 1개). 눌림 = 1~2px 내려감 */
+button { background: var(--btn-face); border: 1px solid #6a5a45; color: var(--text); box-shadow: inset 0 1px 0 rgba(255, 228, 180, .18), 0 2px 0 #120f0c;
+  transition: transform .05s, box-shadow .05s; }
+button:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 228, 180, .1), 0 0 0 #120f0c; }
+button:disabled { box-shadow: none; }
+button.ok { background: var(--btn-green); border-color: #5fd085; color: #fff; }
+button.primary { background: var(--btn-green); border-color: #5fd085; color: #fff; }
+button.on { outline: 2px solid #e8d6b0; outline-offset: -2px; }
+/* 금 버튼: 준비 중 = 전투 시작. 카드를 고르는 동안은 확정이 금, 시작은 테두리 버튼으로 내려간다 */
+.actions .big.primary, .ctx button.ok:not(:disabled), .dialog button.primary:first-of-type {
+  background: var(--btn-gold); border-color: #ffe39a; color: #2a1c06; font-weight: 800; text-shadow: 0 1px 0 rgba(255, 255, 255, .35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 3px 0 #8a6420; }
+.root:has(.card.sel-card) .actions .big.primary { background: var(--btn-face); border-color: #6a5a45; color: var(--text); text-shadow: none; box-shadow: inset 0 1px 0 rgba(255, 228, 180, .18), 0 2px 0 #120f0c; }
+.ctx button.ok:disabled { background: rgba(0, 0, 0, .25); border: 1px dashed #6a5a45; color: var(--muted); }
+/* 선택 표시는 하늘(아군·선택), 금테 아님 */
+.card.sel-card { outline: 3px solid var(--ally); outline-offset: 1px; background-color: var(--panel2); }
+/* 안내: 버튼 파랑 대신 따뜻한 패널 + 하늘 테두리, '확인'은 초록 보조 */
+.tutpop { background: rgba(41, 35, 28, .97); border-color: var(--ally); }
+.tutok { background: var(--btn-green); border-color: #5fd085; }
+.tutskip { color: var(--ally); box-shadow: none; }
+.top .piles, .tutskip { background: none; box-shadow: none; }
+
+/* ───────── VIS-02 P1(S) A4: 카드 프레임 5종(코드) · 큰 보급 방울 · 등급 보석 · 고르면 떠오름 · 보급 부족 흑백 ───────── */
+.card { --frame: #8a7a64; --frame-hi: #cbb894; --frame-lo: #3a3026; position: relative; border: 3px solid var(--frame) !important;
+  box-shadow: inset 0 0 0 1px var(--frame-lo), 0 0 0 1px var(--frame-lo), 0 2px 0 rgba(0, 0, 0, .5), inset 0 1px 0 1px color-mix(in srgb, var(--frame-hi) 45%, transparent);
+  transition: transform .12s ease-out, box-shadow .12s; }
+.card.k-tower   { --frame: #b07a3c; --frame-hi: #f0c27a; --frame-lo: #4a2e10; } /* 청동 */
+.card.k-build   { --frame: #8c8a84; --frame-hi: #d4d0c6; --frame-lo: #3a3934; } /* 돌 */
+.card.k-trap    { --frame: #8a5a3a; --frame-hi: #c98a5a; --frame-lo: #3a2214; } /* 녹슨 철 */
+.card.k-tactic  { --frame: #8a5fd0; --frame-hi: #d2b8ff; --frame-lo: #2e1a52; } /* 보라 수정 */
+.card.k-support { --frame: #5a8a44; --frame-hi: #a8d48a; --frame-lo: #22381a; } /* 초록 나무 */
+.card.legend { border-color: var(--frame) !important; }
+/* 큰 보급 방울(숫자 외곽선) */
+.card.art .cost { left: -2px; top: -2px; min-width: 30px; height: 30px; padding: 0 6px 0 3px; border-radius: 15px 15px 15px 4px;
+  background: radial-gradient(circle at 35% 30%, #fff3c4 0, #f2c14e 35%, #a8741c 100%); border: 2px solid var(--frame-lo); color: #fff; }
+.card.art .cost b { font-size: 1.15em; font-weight: 900; color: #fff; -webkit-text-stroke: 3px #3a2408; paint-order: stroke fill; }
+.card.art .cost .ico { width: 14px; height: 14px; }
+/* 등급 보석: 윗테 가운데 */
+.card .gem { position: absolute; top: -6px; left: 50%; width: 11px; height: 11px; margin-left: -5.5px; transform: rotate(45deg);
+  border: 1.5px solid var(--frame-lo); box-shadow: inset -2px -2px 0 rgba(0, 0, 0, .25), inset 1px 1px 0 rgba(255, 255, 255, .6); }
+.card .gem.r0 { background: #8f9499; } .card .gem.r1 { background: #f4f4f0; } .card .gem.r2 { background: #3f8cff; }
+.card .gem.r3 { background: #a259ff; } .card .gem.r4 { background: #ff9a2e; }
+/* 고르면 떠오름(하늘 선택선은 토큰 블록) */
+.card.sel-card { transform: translateY(-4px) scale(1.04); z-index: 2; box-shadow: inset 0 0 0 1px var(--frame-lo), 0 6px 10px rgba(0, 0, 0, .55); }
+/* 보급 부족: 흑백 + '보급 −n' */
+.card.poor { filter: grayscale(1) brightness(.75); border-style: solid !important; }
+.card .cr.short { color: #fff; background: rgba(160, 30, 30, .9); border-radius: 4px; padding: 0 4px; font-weight: 800; filter: none; }
+.hand { overflow-y: auto; padding-top: 8px !important; }

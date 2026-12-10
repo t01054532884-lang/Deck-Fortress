@@ -66,3 +66,17 @@ export function visScene(): DeckFortressGame {
   s.supply = Math.max(supply0, 3);
   return factory.restore(makeSave(content, 'PrepCheckpoint', s, [], []));
 }
+
+/** VIS-02 A4: 카드 프레임 5종 비교용 — 1-3 빈 판, 손패 = 종류별 1장 + 영웅 1장, 보급 2(영웅은 '보급 −2'로 보이게) */
+export const VIS_FRAME_HAND = ['C03', 'C01', 'R04', 'C12', 'C09', 'H01'];
+export function visFrameScene(): DeckFortressGame {
+  content ??= contentForStage(defaultContent(), VIS_STAGE);
+  factory ??= createGameFactory(content, { skipDeckRules: true });
+  const g = factory.newGameWithDeck(VIS_SEED, VIS_FRAME_HAND.map((cardId) => ({ cardId, count: 1 })));
+  const s = JSON.parse(JSON.stringify(g.debugState())) as DomainState;
+  const order = (i: string) => VIS_FRAME_HAND.indexOf(s.cards.find((c) => c.instanceId === i)!.cardId);
+  s.zones.hand = [...s.zones.hand, ...s.zones.draw, ...s.zones.discard].sort((a, b) => order(a) - order(b));
+  s.zones.draw = []; s.zones.discard = [];
+  s.supply = 2;
+  return factory.restore(makeSave(content, 'PrepCheckpoint', s, [], []));
+}
