@@ -713,3 +713,15 @@ html.kbd .kbdonly { display: block !important; }
   .actions { grid-area: start; }
   .tutbox { font-size: .85em; }
 }
+/* 가로 낮은 화면(800×360 등): 안내가 떠 있으면 다음 적 줄을 접고, 선택 설명을 한 줄로 — 손패 칸이 잘리지 않게 */
+@media (max-height: 560px) and (orientation: landscape) {
+  .root:has(.tutbox:not([hidden])) .side .next { display: none; }
+}
+@media (max-height: 400px) and (orientation: landscape) {
+  .ctx .sel { font-size: .85em; padding: 2px 6px; }
+  .ctx .sel:has(.name) > :not(.name) { display: none; }
+  .tutbox { font-size: .72em; }
+  /* 카드 높이를 지켜 비용 배지가 이름을 덮지 않게(손패 칸은 스크롤) */
+  .hand { grid-auto-rows: 78px; }
+  .hand .card.art { min-height: 78px; padding-top: 24px; }
+}
